@@ -1,0 +1,1411 @@
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"net/http"
+	"slices"
+)
+
+const (
+	waiting      = "waiting"
+	choosing     = "choosing"
+	playing      = "playing"
+	finished     = "finished"
+	computerID   = -1
+	computerName = "电脑对手"
+	seatLimit    = 4
+	roomVersion  = 2
+)
+
+type card struct {
+	ID   int    `json:"id"`
+	Kind string `json:"kind"`
+	Suit string `json:"suit,omitempty"`
+	Rank int    `json:"rank,omitempty"`
+}
+
+func (c card) suit() string {
+	if c.Suit != "" {
+		return c.Suit
+	}
+	return []string{spade, heart, club, diamond}[(c.ID-1)%4]
+}
+
+func (c card) rank() int {
+	if c.Rank != 0 {
+		return c.Rank
+	}
+	return (c.ID-1)%13 + 1
+}
+
+type combatEvent struct {
+	ID       int    `json:"id"`
+	Source   int    `json:"source"`
+	Target   int    `json:"target"`
+	Card     string `json:"card,omitempty"`
+	Skill    string `json:"skill,omitempty"`
+	Response bool   `json:"response,omitempty"`
+}
+
+type player struct {
+	ID               int64
+	Name             string
+	Role             string
+	HP               int
+	MaxHP            int
+	Hand             []card
+	Weapon           *card `json:",omitempty"`
+	Armor            *card `json:",omitempty"`
+	HorsePlus        *card `json:",omitempty"`
+	HorseMinus       *card `json:",omitempty"`
+	Fields           []card
+	Buqu             []card
+	Delayed          []card
+	UsedSkills       []string
+	LimitedSkills    []string
+	AcquiredSkills   []string
+	Incarnations     []string
+	IncarnationSkill string
+	FaceDown         bool
+	Broken           bool
+	SlashUsed        int
+	ExtraSlash       int
+	NoStrike         bool
+	Drunk            bool
+	Luoyi            bool
+	Zhaxiang         bool
+	SkipDiscard      bool
+	SkipPlay         bool
+	SkipDraw         bool
+	Jushou           bool
+	ExtraTurn        bool
+	Shuangxiong      bool
+	JudgementColor   string
+	HandGiven        int
+	SlashPlayed      bool
+	TishenHP         int
+	Rematch          bool
+	Dead             bool
+}
+
+func (p *player) slot(kind string) **card {
+	switch cardByID(kind).Type {
+	case typeWeapon:
+		return &p.Weapon
+	case typeArmor:
+		return &p.Armor
+	case typeHorseUp:
+		return &p.HorsePlus
+	case typeHorseDown:
+		return &p.HorseMinus
+	}
+	return nil
+}
+
+func (p *player) hasEquip(kind string) bool {
+	slot := p.slot(kind)
+	if slot != nil {
+		return *slot != nil
+	}
+	return false
+}
+
+func (p *player) equipment() []card {
+	var list []card
+	for _, slot := range []*card{p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus} {
+		if slot != nil {
+			list = append(list, *slot)
+		}
+	}
+	return list
+}
+
+func (p *player) weaponRange() int {
+	if p.Weapon != nil {
+		return weaponRange(p.Weapon.Kind)
+	}
+	return 1
+}
+
+func (p *player) removeDelayed(kind string) (card, bool) {
+	for i, c := range p.Delayed {
+		if c.Kind == kind {
+			p.Delayed = slices.Delete(p.Delayed, i, i+1)
+			return c, true
+		}
+	}
+	return card{}, false
+}
+
+type pendingState struct {
+	Kind     string
+	Source   int
+	Target   int
+	Aim      int
+	Damage   int
+	Guard    int
+	Declared string
+	Card     *card
+	Followup bool
+}
+
+type room struct {
+	Version          int
+	Code             string
+	Revision         int
+	Phase            string
+	Choices          [seatLimit][]string `json:",omitempty"`
+	Solo             bool
+	TwoVTwo          bool
+	Players          [seatLimit]player
+	Turn             int
+	TurnNumber       int
+	Pending          bool
+	PendingKind      string
+	PendingSource    int
+	PendingTarget    int
+	PendingAim       int
+	PendingDamage    int
+	PendingGuard     int
+	PendingCard      *card
+	PendingDeclared  string
+	PendingNullCount int
+	PendingQueue     []pendingState `json:",omitempty"`
+	AwaitingDraw     bool
+	DrawCount        int
+	Deck             []card
+	Discard          []card
+	TurnDiscards     []card
+	LastDamageCard   *card `json:",omitempty"`
+	Log              []string
+	CombatEvents     []combatEvent `json:",omitempty"`
+	Winner           int
+	Surrendered      bool
+	Closed           bool
+}
+
+type move struct {
+	Code      string `json:"code"`
+	Revision  int    `json:"revision"`
+	Action    string `json:"action"`
+	Role      string `json:"role"`
+	CardID    int    `json:"cardId"`
+	CardIDs   []int  `json:"cardIds"`
+	DiscardID []int  `json:"discardIds"`
+	Skill     string `json:"skill"`
+	Choice    string `json:"choice"`
+	Target    int    `json:"target"`
+}
+
+func (g *room) seatCount() int {
+	if g.TwoVTwo {
+		return seatLimit
+	}
+	return 2
+}
+
+func (g *room) sameTeam(a, b int) bool {
+	if !g.TwoVTwo {
+		return a == b
+	}
+	return (a < 2) == (b < 2)
+}
+
+func (g *room) alive(seat int) bool {
+	if seat < 0 || seat >= g.seatCount() {
+		return false
+	}
+	return !g.Players[seat].Dead
+}
+
+func (g *room) enemies(seat int) []int {
+	seats := make([]int, 0, 3)
+	for i := range g.seatCount() {
+		if i != seat && g.alive(i) && !g.sameTeam(i, seat) {
+			seats = append(seats, i)
+		}
+	}
+	return seats
+}
+
+func (g *room) allies(seat int) []int {
+	seats := make([]int, 0, 1)
+	for i := range g.seatCount() {
+		if i != seat && g.alive(i) && g.sameTeam(i, seat) {
+			seats = append(seats, i)
+		}
+	}
+	return seats
+}
+
+func (g *room) defaultEnemy(seat int) int {
+	best, bestHP := -1, 0
+	for _, i := range g.enemies(seat) {
+		hp := g.Players[i].HP
+		if best < 0 || hp < bestHP {
+			best, bestHP = i, hp
+		}
+	}
+	return best
+}
+
+func (g *room) targetEnemy(seat, requested int) (int, error) {
+	foes := g.enemies(seat)
+	if len(foes) == 0 {
+		return -1, requestError{http.StatusConflict, "当前没有可选的目标"}
+	}
+	if slices.Contains(foes, requested) {
+		return requested, nil
+	}
+	return foes[0], nil
+}
+
+func (g *room) targetOther(seat, requested int) (int, error) {
+	others := make([]int, 0, 3)
+	for i := range g.seatCount() {
+		if i != seat && g.alive(i) {
+			others = append(others, i)
+		}
+	}
+	if len(others) == 0 {
+		return -1, requestError{http.StatusConflict, "当前没有可选的目标"}
+	}
+	if slices.Contains(others, requested) {
+		return requested, nil
+	}
+	if mates := g.allies(seat); len(mates) > 0 {
+		return mates[0], nil
+	}
+	return others[0], nil
+}
+
+func (g *room) allyTarget(seat int) int {
+	if mates := g.allies(seat); len(mates) > 0 {
+		return mates[0]
+	}
+	if foes := g.enemies(seat); len(foes) > 0 {
+		return foes[0]
+	}
+	return -1
+}
+
+func (g *room) teamAlive(seat int) bool {
+	for i := range g.seatCount() {
+		if g.alive(i) && g.sameTeam(i, seat) {
+			return true
+		}
+	}
+	return false
+}
+
+// 2v2 座次按 0 → 2 → 1 → 3 交替两队行动。
+func (g *room) nextSeat(seat int) int {
+	if !g.TwoVTwo {
+		return 1 - seat
+	}
+	switch seat {
+	case 0:
+		return 2
+	case 2:
+		return 1
+	case 1:
+		return 3
+	default:
+		return 0
+	}
+}
+
+func (g *room) nextAliveSeat(seat int) int {
+	next := g.nextSeat(seat)
+	for range g.seatCount() {
+		if g.alive(next) {
+			return next
+		}
+		next = g.nextSeat(next)
+	}
+	return -1
+}
+
+func (g *room) victorySeat(defeated int) int {
+	for i := range g.seatCount() {
+		if g.alive(i) && !g.sameTeam(i, defeated) {
+			return i
+		}
+	}
+	if g.TwoVTwo {
+		if defeated < 2 {
+			return 2
+		}
+		return 0
+	}
+	return 1 - defeated
+}
+
+func (g *room) maxEnemyHP(seat int) int {
+	best := 0
+	for _, i := range g.enemies(seat) {
+		best = max(best, g.Players[i].HP)
+	}
+	return best
+}
+
+func (g *room) ringDistance(a, b int) int {
+	n := g.seatCount()
+	d := a - b
+	if d < 0 {
+		d = -d
+	}
+	if n-d < d {
+		d = n - d
+	}
+	return d
+}
+
+func (g *room) distance(from, to int) int {
+	d := g.ringDistance(from, to)
+	if g.hasSkill(from, "mashu") {
+		d--
+	}
+	if g.Players[from].HorseMinus != nil {
+		d--
+	}
+	if g.Players[to].HorsePlus != nil {
+		d++
+	}
+	if d < 1 {
+		d = 1
+	}
+	return d
+}
+
+func (g *room) attackRange(seat int) int {
+	return g.Players[seat].weaponRange()
+}
+
+func (g *room) startGame(first int) {
+	g.Deck = nil
+	for _, entry := range standardDeck {
+		g.Deck = append(g.Deck, card{ID: len(g.Deck) + 1, Kind: entry.kind, Suit: entry.suit, Rank: entry.rank})
+	}
+	rand.Shuffle(len(g.Deck), func(i, j int) { g.Deck[i], g.Deck[j] = g.Deck[j], g.Deck[i] })
+	for i := range g.seatCount() {
+		g.draw(i, 4)
+	}
+	g.Phase = playing
+	if g.TwoVTwo {
+		g.record("四方入席，对战开始")
+	} else {
+		g.record("双方已选定武将，对战开始")
+	}
+	g.startTurn(first)
+}
+
+// normalizeRoom 把旧版存档迁移到当前规则；旧牌局无法兼容时回到等待或选将。
+func normalizeRoom(g *room) {
+	if g.Version == roomVersion {
+		if g.Phase == choosing {
+			need := false
+			for i := range g.seatCount() {
+				if g.Players[i].ID != 0 && len(g.Choices[i]) == 0 {
+					need = true
+					break
+				}
+			}
+			if need {
+				g.dealChoices()
+			}
+		}
+		queue := g.PendingQueue[:0]
+		for _, spec := range g.PendingQueue {
+			if spec.Target >= 0 && spec.Target < g.seatCount() && g.alive(spec.Target) {
+				queue = append(queue, spec)
+			}
+		}
+		g.PendingQueue = queue
+		if len(g.PendingQueue) == 0 {
+			g.PendingQueue = nil
+		}
+		if g.Pending && (g.PendingTarget < 0 || g.PendingTarget >= g.seatCount() || !g.alive(g.PendingTarget)) {
+			g.advancePending()
+		}
+		if g.AwaitingDraw && g.DrawCount == 0 {
+			g.AwaitingDraw = false
+		}
+		return
+	}
+	players := [seatLimit]player{}
+	occupied := 0
+	for i := range seatLimit {
+		if p := &g.Players[i]; p.ID != 0 {
+			players[i] = player{ID: p.ID, Name: p.Name}
+			occupied++
+		}
+	}
+	solo, team := g.Solo, g.TwoVTwo
+	phase := waiting
+	switch {
+	case solo:
+		phase = choosing
+	case team && occupied == seatLimit:
+		phase = choosing
+	case !team && occupied == 2:
+		phase = choosing
+	}
+	*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: phase, Solo: solo, TwoVTwo: team,
+		Players: players, Log: []string{"牌局已按新版规则重置，请重新选择武将"}}
+}
+
+func (g *room) maybeStartGame() {
+	if g.Phase != choosing {
+		return
+	}
+	if g.TwoVTwo {
+		for i := range seatLimit {
+			if g.Players[i].ID == 0 || g.Players[i].Role == "" {
+				return
+			}
+		}
+		g.startGame(rand.IntN(seatLimit))
+		return
+	}
+	if g.Players[0].Role != "" && g.Players[1].Role != "" {
+		g.startGame(rand.IntN(2))
+	}
+}
+
+func (g *room) maybeStartChoosing() {
+	if g.Phase != waiting || !g.TwoVTwo {
+		return
+	}
+	if g.Players[1].ID == 0 || g.Players[2].ID == 0 || g.Players[3].ID == 0 {
+		return
+	}
+	g.Phase = choosing
+	g.dealChoices()
+	g.record("四方入席，请从五名候选武将中选择")
+}
+
+// dealChoices 为每名在座玩家分发 5 名随机候选武将，各席位之间不重复。
+func (g *room) dealChoices() {
+	pool := make([]string, 0, len(roles))
+	for i := range roles {
+		pool = append(pool, roles[i].ID)
+	}
+	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+	g.Choices = [seatLimit][]string{}
+	next := 0
+	for i := range g.seatCount() {
+		if g.Players[i].ID == 0 {
+			continue
+		}
+		count := min(5, len(pool)-next)
+		if count <= 0 {
+			break
+		}
+		g.Choices[i] = append([]string(nil), pool[next:next+count]...)
+		next += count
+	}
+}
+
+func (g *room) humanLocked() bool {
+	for i := range g.seatCount() {
+		p := &g.Players[i]
+		if p.ID > 0 && p.ID != computerID && p.Role != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *room) addComputer(seat int, action move) error {
+	conflict := func(message string) error { return requestError{http.StatusConflict, message} }
+	if seat != 0 {
+		return conflict("只有房主可以添加电脑")
+	}
+	if g.TwoVTwo {
+		if g.Phase != waiting && g.Phase != choosing {
+			return conflict("当前无法添加电脑")
+		}
+		if g.humanLocked() {
+			return conflict("开局前可添加电脑")
+		}
+		targets := []int{2, 3}
+		if action.Target >= 1 && action.Target <= 3 {
+			targets = []int{action.Target}
+		}
+		for _, i := range targets {
+			if g.Players[i].ID != 0 {
+				if len(targets) == 1 {
+					return conflict("该席位已有角色")
+				}
+				continue
+			}
+			name := "电脑队友"
+			if i >= 2 {
+				name = computerName
+			}
+			g.Players[i] = player{ID: computerID, Name: name}
+		}
+		g.record("电脑已入席")
+		g.maybeStartChoosing()
+		return nil
+	}
+	if g.Phase != waiting || g.Players[1].ID != 0 {
+		return conflict("房主可在席位空闲时添加电脑")
+	}
+	g.Solo, g.Phase = true, choosing
+	g.Players[1] = player{ID: computerID, Name: computerName}
+	g.dealChoices()
+	g.record("电脑对手已入席，请从五名候选武将中选择")
+	return nil
+}
+
+func (g *room) removeComputer(seat int, action move) error {
+	conflict := func(message string) error { return requestError{http.StatusConflict, message} }
+	if seat != 0 {
+		return conflict("只有房主可以移除电脑")
+	}
+	if g.TwoVTwo {
+		if g.Phase != waiting && g.Phase != choosing {
+			return conflict("开局前可移除电脑")
+		}
+		if g.humanLocked() {
+			return conflict("开局前可移除电脑")
+		}
+		targets := []int{1, 2, 3}
+		if action.Target >= 1 && action.Target <= 3 {
+			targets = []int{action.Target}
+		}
+		removed := false
+		for _, i := range targets {
+			if g.Players[i].ID == computerID {
+				g.Players[i] = player{}
+				removed = true
+			}
+		}
+		if !removed {
+			return conflict("席位上没有电脑")
+		}
+		g.Phase = waiting
+		g.record("电脑已离席")
+		return nil
+	}
+	if !g.Solo || g.Phase != choosing || g.Players[1].ID != computerID {
+		return conflict("开局前可移除电脑")
+	}
+	host := g.Players[0]
+	*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: waiting,
+		Players: [seatLimit]player{{ID: host.ID, Name: host.Name}}, Log: []string{"电脑已离席，等待好友加入"}}
+	return nil
+}
+
+func (g *room) apply(seat int, action move) error {
+	err := g.applyAction(seat, action)
+	if err == nil && g.Phase == playing && !g.Pending && g.Turn >= 0 && g.Turn < seatLimit && !g.alive(g.Turn) {
+		g.startTurn(g.nextSeat(g.Turn))
+	}
+	return err
+}
+
+func (g *room) applyAction(seat int, action move) error {
+	conflict := func(message string) error { return requestError{http.StatusConflict, message} }
+	self := &g.Players[seat]
+	switch action.Action {
+	case "add-ai":
+		return g.addComputer(seat, action)
+	case "remove-ai":
+		return g.removeComputer(seat, action)
+	case "choose":
+		if g.Phase != choosing || self.Role != "" {
+			return conflict("当前无法更换武将")
+		}
+		role := roleByID(action.Role)
+		if role == nil {
+			return conflict("请选择有效武将")
+		}
+		if choices := g.Choices[seat]; len(choices) > 0 && !slices.Contains(choices, role.ID) {
+			return requestError{http.StatusBadRequest, "请从本次分发的候选武将中选择"}
+		}
+		self.Role = role.ID
+		self.HP, self.MaxHP = role.HP, role.HP
+		if g.hasSkill(seat, "huashen") {
+			g.addIncarnations(seat, 2)
+		}
+		g.maybeStartGame()
+		return nil
+	case "rematch":
+		if g.Phase != finished || g.Closed || self.Rematch {
+			return conflict("当前无法发起再战")
+		}
+		self.Rematch = true
+		if g.Solo {
+			g.Players[1].Rematch = true
+		}
+		if g.TwoVTwo {
+			for i := range seatLimit {
+				p := &g.Players[i]
+				if p.ID > 0 && p.ID != computerID && !p.Rematch {
+					return nil
+				}
+			}
+			players := [seatLimit]player{}
+			for i := range seatLimit {
+				if p := &g.Players[i]; p.ID != 0 {
+					players[i] = player{ID: p.ID, Name: p.Name}
+				}
+			}
+			*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: choosing, TwoVTwo: true,
+				Players: players, Log: []string{"双方同意再战，请选择武将"}}
+			g.dealChoices()
+			return nil
+		}
+		if g.Players[1-seat].Rematch {
+			*g = room{
+				Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: choosing, Solo: g.Solo,
+				Players: [seatLimit]player{{ID: g.Players[0].ID, Name: g.Players[0].Name}, {ID: g.Players[1].ID, Name: g.Players[1].Name}},
+				Log:     []string{"双方同意再战，请选择武将"},
+			}
+			g.dealChoices()
+		}
+		return nil
+	case "surrender":
+		if g.Phase != playing {
+			return conflict("当前没有进行中的对战")
+		}
+		if !g.alive(seat) {
+			return conflict("你已阵亡，只能观战")
+		}
+		g.clearPending()
+		g.Phase, g.Surrendered = finished, true
+		g.Winner = g.victorySeat(seat)
+		g.record(fmt.Sprintf("%s 认输", self.Name))
+		g.record(fmt.Sprintf("%s 所在的队伍获胜", g.Players[g.Winner].Name))
+		return nil
+	}
+	if g.Phase != playing {
+		return conflict("对战尚未开始或已经结束")
+	}
+	if !g.alive(seat) {
+		return conflict("你已阵亡，只能观战")
+	}
+	if g.Pending {
+		return g.applyPending(seat, action)
+	}
+	if seat != g.Turn {
+		return conflict("还没轮到你出牌")
+	}
+	if g.AwaitingDraw {
+		switch action.Action {
+		case "draw":
+			g.normalDraw(seat)
+			return nil
+		case "skill":
+			return g.useSkill(seat, action)
+		default:
+			return conflict("请先选择摸牌或发动阶段技能")
+		}
+	}
+
+	switch action.Action {
+	case "play":
+		return g.playCard(seat, action.CardID, action.Target)
+	case "skill":
+		return g.useSkill(seat, action)
+	case "end":
+		return g.endTurn(seat, action.DiscardID)
+	default:
+		return requestError{http.StatusBadRequest, "未知的对战操作"}
+	}
+}
+
+func (g *room) playCard(seat, id, requested int) error {
+	self := &g.Players[seat]
+	index := slices.IndexFunc(self.Hand, func(c card) bool { return c.ID == id })
+	if index < 0 {
+		return requestError{http.StatusBadRequest, "这张牌不在你的手牌中"}
+	}
+	played := self.Hand[index]
+	if !g.canPlay(seat, played) {
+		return requestError{http.StatusConflict, "当前不能使用这张牌"}
+	}
+	info := cardByID(played.Kind)
+	target := seat
+	switch played.Kind {
+	case "slash", "snatch", "dismantlement", "duel", "collateral", "indulgence":
+		resolved, err := g.cardTarget(seat, played, requested)
+		if err != nil {
+			return err
+		}
+		target = resolved
+	}
+	self.Hand = slices.Delete(self.Hand, index, index+1)
+	g.afterHandLost(seat)
+	g.record(fmt.Sprintf("%s 使用「%s」", self.Name, info.Name))
+	g.recordCombat(combatEvent{Source: seat, Target: target, Card: played.Kind})
+	switch played.Kind {
+	case "slash":
+		g.Discard = append(g.Discard, played)
+		self.SlashUsed++
+		self.SlashPlayed = true
+		g.startAttack(seat, target, &played)
+		g.halberdFollowups(seat, target)
+	case "peach":
+		g.Discard = append(g.Discard, played)
+		g.heal(seat, 1)
+	case "jink", "nullification", "supply_shortage":
+		g.Discard = append(g.Discard, played)
+	default:
+		if isEquipKind(played.Kind) {
+			g.equipCard(seat, played)
+			g.record(self.Name + " 装备了「" + info.Name + "」")
+		} else if isDelayedKind(played.Kind) {
+			copy := played
+			if played.Kind == "lightning" {
+				self.Delayed = append(self.Delayed, played)
+				g.record(self.Name + " 将「闪电」置入判定区")
+			} else {
+				g.PendingCard = &copy
+				g.startTrick(seat, target, played.Kind)
+			}
+		} else if isTrickKind(played.Kind) {
+			g.onTrickUsed(seat, played.Kind)
+			g.LastDamageCard = &played
+			switch played.Kind {
+			case "savage_assault":
+				victims := g.areaVictims(seat, played.Kind)
+				juxiangSeat := -1
+				for i := range g.seatCount() {
+					if i != seat && g.alive(i) && g.hasSkill(i, "juxiang") {
+						juxiangSeat = i
+						break
+					}
+				}
+				if juxiangSeat >= 0 {
+					g.Players[juxiangSeat].Hand = append(g.Players[juxiangSeat].Hand, played)
+					g.record(g.Players[juxiangSeat].Name + " 发动「巨象」，获得南蛮入侵")
+				} else {
+					g.Discard = append(g.Discard, played)
+				}
+				g.startAreaTrick(seat, played.Kind, victims)
+			case "archery_attack":
+				g.Discard = append(g.Discard, played)
+				g.startAreaTrick(seat, played.Kind, g.areaVictims(seat, played.Kind))
+			case "god_salvation", "amazing_grace":
+				g.Discard = append(g.Discard, played)
+				g.startAreaTrick(seat, played.Kind, g.areaVictims(seat, played.Kind))
+			default:
+				g.Discard = append(g.Discard, played)
+				g.startTrick(seat, target, played.Kind)
+			}
+		}
+	}
+	return nil
+}
+
+// cardTarget 校验出牌目标并处理不合法目标。
+func (g *room) cardTarget(seat int, played card, requested int) (int, error) {
+	kind := played.Kind
+	switch kind {
+	case "slash":
+		foes := g.enemies(seat)
+		valid := make([]int, 0, 2)
+		ignoreRange := g.Players[seat].Zhaxiang && g.hasSkill(seat, "zhaxiang") && g.isRed(seat, played)
+		for _, foe := range foes {
+			if !ignoreRange && g.distance(seat, foe) > g.attackRange(seat) {
+				continue
+			}
+			if g.hasSkill(foe, "kongcheng") && len(g.Players[foe].Hand) == 0 {
+				continue
+			}
+			valid = append(valid, foe)
+		}
+		if len(valid) == 0 {
+			return -1, requestError{http.StatusConflict, "攻击范围内没有可选的目标"}
+		}
+		if slices.Contains(valid, requested) {
+			return requested, nil
+		}
+		return valid[0], nil
+	case "duel":
+		foes := g.enemies(seat)
+		valid := make([]int, 0, 2)
+		for _, foe := range foes {
+			if g.hasSkill(foe, "kongcheng") && len(g.Players[foe].Hand) == 0 {
+				continue
+			}
+			valid = append(valid, foe)
+		}
+		if len(valid) == 0 {
+			return -1, requestError{http.StatusConflict, "当前没有可选的目标"}
+		}
+		if slices.Contains(valid, requested) {
+			return requested, nil
+		}
+		return valid[0], nil
+	case "indulgence":
+		foes := g.enemies(seat)
+		valid := make([]int, 0, 2)
+		for _, foe := range foes {
+			if g.canIndulge(seat, foe) {
+				valid = append(valid, foe)
+			}
+		}
+		if len(valid) == 0 {
+			return -1, requestError{http.StatusConflict, "当前没有可选的目标"}
+		}
+		if slices.Contains(valid, requested) {
+			return requested, nil
+		}
+		return valid[0], nil
+	case "snatch", "dismantlement":
+		foes := g.enemies(seat)
+		valid := make([]int, 0, 2)
+		for _, foe := range foes {
+			if kind == "snatch" && !g.canSnatch(seat, foe) {
+				continue
+			}
+			if kind == "dismantlement" && !g.canDismantle(seat, foe) {
+				continue
+			}
+			valid = append(valid, foe)
+		}
+		if len(valid) == 0 {
+			return -1, requestError{http.StatusConflict, "当前没有可选的目标"}
+		}
+		if slices.Contains(valid, requested) {
+			return requested, nil
+		}
+		return valid[0], nil
+	case "collateral":
+		foes := g.enemies(seat)
+		valid := make([]int, 0, 2)
+		for _, foe := range foes {
+			if g.Players[foe].Weapon != nil {
+				valid = append(valid, foe)
+			}
+		}
+		if len(valid) == 0 {
+			return -1, requestError{http.StatusConflict, "目标没有武器"}
+		}
+		if slices.Contains(valid, requested) {
+			return requested, nil
+		}
+		return valid[0], nil
+	}
+	return seat, nil
+}
+
+func (g *room) canSnatch(seat, target int) bool {
+	if g.hasSkill(target, "qianxun") {
+		return false
+	}
+	p := &g.Players[target]
+	if len(p.Hand)+len(p.equipment()) == 0 {
+		return false
+	}
+	if !g.hasSkill(seat, "qicai") && g.distance(seat, target) > 1 {
+		return false
+	}
+	return true
+}
+
+func (g *room) canDismantle(seat, target int) bool {
+	if g.hasSkill(target, "qianxun") {
+		return false
+	}
+	return len(g.Players[target].Hand)+len(g.Players[target].equipment()) > 0
+}
+
+func (g *room) canIndulge(seat, target int) bool {
+	if g.hasSkill(target, "qianxun") {
+		return false
+	}
+	return !g.hasSkill(target, "weimu")
+}
+
+func (g *room) playableAs(seat int, c card) string {
+	if !g.Pending {
+		switch {
+		case c.Kind == "slash":
+			if g.canStrike(seat) {
+				return "slash"
+			}
+		case c.Kind == "peach":
+			if p := &g.Players[seat]; p.HP < p.MaxHP {
+				return "peach"
+			}
+		case isEquipKind(c.Kind):
+			return c.Kind
+		case c.Kind == "jink" || c.Kind == "nullification" || c.Kind == "supply_shortage":
+			return ""
+		case c.Kind == "duel", c.Kind == "snatch", c.Kind == "dismantlement":
+			return c.Kind
+		case c.Kind == "collateral":
+			for _, foe := range g.enemies(seat) {
+				if g.Players[foe].Weapon != nil {
+					return c.Kind
+				}
+			}
+			return ""
+		case c.Kind == "indulgence", c.Kind == "lightning":
+			return c.Kind
+		case c.Kind == "savage_assault", c.Kind == "archery_attack", c.Kind == "ex_nihilo",
+			c.Kind == "god_salvation", c.Kind == "amazing_grace":
+			return c.Kind
+		}
+		return ""
+	}
+	switch g.PendingKind {
+	case "strike", "archery":
+		if c.Kind == "jink" {
+			return "jink"
+		}
+		if g.hasSkill(seat, "longdan") && c.Kind == "slash" {
+			return "jink"
+		}
+		if g.hasSkill(seat, "qingguo") && g.isBlack(seat, c) {
+			return "jink"
+		}
+	case "savage", "duel", "luanwu", "tiaoxin", "collateral":
+		if c.Kind == "slash" || c.Kind == "strike" {
+			return "slash"
+		}
+		if g.hasSkill(seat, "longdan") && c.Kind == "jink" {
+			return "slash"
+		}
+		if g.hasSkill(seat, "wusheng") && g.isRed(seat, c) {
+			return "slash"
+		}
+	case "nullify":
+		if c.Kind == "nullification" {
+			return "nullification"
+		}
+		if g.hasSkill(seat, "kanpo") && g.isBlack(seat, c) {
+			return "nullification"
+		}
+	case "dying":
+		if c.Kind == "peach" {
+			return "peach"
+		}
+		if g.hasSkill(seat, "jijiu") && g.Turn != seat && g.isRed(seat, c) {
+			return "peach"
+		}
+	}
+	return ""
+}
+
+func (g *room) canPlay(seat int, c card) bool {
+	if g.Phase != playing || g.Players[seat].Dead {
+		return false
+	}
+	if g.Pending {
+		if seat != g.PendingTarget {
+			return false
+		}
+		return g.playableAs(seat, c) != ""
+	}
+	if seat != g.Turn || g.AwaitingDraw || g.Players[seat].SkipPlay {
+		return false
+	}
+	p := &g.Players[seat]
+	as := g.playableAs(seat, c)
+	if as == "" {
+		return false
+	}
+	if c.Kind == "slash" {
+		foes := g.enemies(seat)
+		ignoreRange := p.Zhaxiang && g.hasSkill(seat, "zhaxiang") && g.isRed(seat, c)
+		reachable := false
+		for _, foe := range foes {
+			if !ignoreRange && g.distance(seat, foe) > g.attackRange(seat) {
+				continue
+			}
+			if g.hasSkill(foe, "kongcheng") && len(g.Players[foe].Hand) == 0 {
+				continue
+			}
+			reachable = true
+			break
+		}
+		if !reachable {
+			return false
+		}
+	}
+	if c.Kind == "snatch" || c.Kind == "dismantlement" {
+		valid := false
+		for _, foe := range g.enemies(seat) {
+			if c.Kind == "snatch" && g.canSnatch(seat, foe) {
+				valid = true
+				break
+			}
+			if c.Kind == "dismantlement" && g.canDismantle(seat, foe) {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return false
+		}
+	}
+	if c.Kind == "duel" {
+		valid := false
+		for _, foe := range g.enemies(seat) {
+			if g.hasSkill(foe, "kongcheng") && len(g.Players[foe].Hand) == 0 {
+				continue
+			}
+			valid = true
+			break
+		}
+		if !valid {
+			return false
+		}
+	}
+	if c.Kind == "indulgence" {
+		valid := false
+		for _, foe := range g.enemies(seat) {
+			if g.canIndulge(seat, foe) {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return false
+		}
+	}
+	if c.Kind == "collateral" {
+		valid := false
+		for _, foe := range g.enemies(seat) {
+			if g.Players[foe].Weapon != nil {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return false
+		}
+	}
+	_ = p
+	return true
+}
+
+func (g *room) canStrike(seat int) bool {
+	p := &g.Players[seat]
+	if p.NoStrike {
+		return false
+	}
+	if g.hasSkill(seat, "paoxiao") || p.hasEquip("crossbow") {
+		return true
+	}
+	return p.SlashUsed < 1+p.ExtraSlash
+}
+
+func (g *room) handLimitFor(seat int) int {
+	p := &g.Players[seat]
+	if p.SkipDiscard {
+		return max(0, len(p.Hand))
+	}
+	if g.hasSkill(seat, "keji") && !p.SlashPlayed {
+		return max(0, len(p.Hand))
+	}
+	limit := max(0, p.HP)
+	if g.hasSkill(seat, "yingzi") {
+		limit = max(0, p.MaxHP)
+	}
+	return limit
+}
+
+func cardSuit(c card) string { return c.suit() }
+
+func cardRank(c card) int { return c.rank() }
+
+func isBasic(kind string) bool { return isBasicKind(kind) }
+
+func (g *room) isComputer(seat int) bool {
+	return seat >= 0 && seat < seatLimit && g.Players[seat].ID == computerID
+}
+
+func (g *room) aiSeat() int {
+	switch g.Phase {
+	case choosing:
+		if g.Solo {
+			if g.Players[1].Role == "" {
+				return 1
+			}
+			return -1
+		}
+		for i := range g.seatCount() {
+			if g.Players[i].ID == computerID && g.Players[i].Role == "" {
+				return i
+			}
+		}
+	case playing:
+		if g.Pending {
+			t := g.PendingTarget
+			if !g.alive(t) {
+				return -1
+			}
+			if g.isComputer(t) || (g.Solo && t == 1) {
+				return t
+			}
+			return -1
+		}
+		if g.Solo && g.Turn == 1 && g.alive(1) {
+			return 1
+		}
+		if g.isComputer(g.Turn) && g.alive(g.Turn) {
+			return g.Turn
+		}
+	}
+	return -1
+}
+
+func hostileCard(kind string) bool {
+	switch kind {
+	case "slash", "snatch", "dismantlement", "duel", "savage_assault", "archery_attack", "collateral", "indulgence":
+		return true
+	}
+	return false
+}
+
+type pileCardView struct {
+	Kind string `json:"kind"`
+	Suit string `json:"suit"`
+	Rank int    `json:"rank"`
+}
+
+type playerView struct {
+	Name             string         `json:"name"`
+	Role             string         `json:"role,omitempty"`
+	Ready            bool           `json:"ready"`
+	HP               int            `json:"hp"`
+	MaxHP            int            `json:"maxHp"`
+	HandCount        int            `json:"handCount"`
+	Gear             []string       `json:"gear,omitempty"`
+	Fields           int            `json:"fields"`
+	FieldCards       []pileCardView `json:"fieldCards,omitempty"`
+	Buqu             int            `json:"buqu"`
+	BuquCards        []pileCardView `json:"buquCards,omitempty"`
+	Delayed          []string       `json:"delayed,omitempty"`
+	FaceDown         bool           `json:"faceDown"`
+	Broken           bool           `json:"broken"`
+	Drunk            bool           `json:"drunk"`
+	IncarnationSkill string         `json:"incarnationSkill,omitempty"`
+	Rematch          bool           `json:"rematch"`
+	Dead             bool           `json:"dead,omitempty"`
+}
+
+type seatView struct {
+	Seat       int            `json:"seat"`
+	Name       string         `json:"name"`
+	Role       string         `json:"role,omitempty"`
+	Ready      bool           `json:"ready"`
+	HP         int            `json:"hp"`
+	MaxHP      int            `json:"maxHp"`
+	HandCount  int            `json:"handCount"`
+	Gear       []string       `json:"gear,omitempty"`
+	Fields     int            `json:"fields,omitempty"`
+	FieldCards []pileCardView `json:"fieldCards,omitempty"`
+	Zaoxian    string         `json:"zaoxian,omitempty"`
+	Buqu       int            `json:"buqu,omitempty"`
+	BuquCards  []pileCardView `json:"buquCards,omitempty"`
+	Delayed    []string       `json:"delayed,omitempty"`
+	FaceDown   bool           `json:"faceDown,omitempty"`
+	Broken     bool           `json:"broken,omitempty"`
+	Drunk      bool           `json:"drunk,omitempty"`
+	Dead       bool           `json:"dead,omitempty"`
+	InTurn     bool           `json:"inTurn,omitempty"`
+	Responding bool           `json:"responding,omitempty"`
+	IsYou      bool           `json:"isYou,omitempty"`
+	IsAlly     bool           `json:"isAlly,omitempty"`
+	Bot        bool           `json:"bot,omitempty"`
+	Rematch    bool           `json:"rematch,omitempty"`
+}
+
+type handView struct {
+	card
+	Suit     string `json:"suit"`
+	Rank     int    `json:"rank"`
+	Playable bool   `json:"playable"`
+}
+
+type skillAction struct {
+	ID     string `json:"id"`
+	Choice string `json:"choice,omitempty"`
+	Name   string `json:"name"`
+	Text   string `json:"text"`
+	Cards  int    `json:"cards"`
+	Min    int    `json:"min,omitempty"`
+	Max    int    `json:"max,omitempty"`
+	Aim    string `json:"aim,omitempty"`
+}
+
+type roomView struct {
+	Code              string        `json:"code"`
+	Revision          int           `json:"revision"`
+	Phase             string        `json:"phase"`
+	Solo              bool          `json:"solo"`
+	TwoVTwo           bool          `json:"twoVTwo,omitempty"`
+	Choices           []string      `json:"choices,omitempty"`
+	Seats             []seatView    `json:"seats"`
+	You               playerView    `json:"you"`
+	Rival             *playerView   `json:"rival"`
+	YourTeam          int           `json:"yourTeam"`
+	Hand              []handView    `json:"hand"`
+	TurnNumber        int           `json:"turnNumber"`
+	YourTurn          bool          `json:"yourTurn"`
+	Pending           bool          `json:"pending"`
+	PendingKind       string        `json:"pendingKind,omitempty"`
+	PendingDeclared   string        `json:"pendingDeclared,omitempty"`
+	PendingName       string        `json:"pendingName,omitempty"`
+	PendingDamage     int           `json:"pendingDamage,omitempty"`
+	PendingGuards     int           `json:"pendingGuards,omitempty"`
+	PendingSourceSeat int           `json:"pendingSourceSeat"`
+	PendingTargetSeat int           `json:"pendingTargetSeat"`
+	Responding        bool          `json:"responding"`
+	CanQuestion       bool          `json:"canQuestion"`
+	CanDraw           bool          `json:"canDraw"`
+	Skills            []skillAction `json:"skills"`
+	HandLimit         int           `json:"handLimit"`
+	SkipPlay          bool          `json:"skipPlay,omitempty"`
+	DeckCount         int           `json:"deckCount"`
+	DiscardCount      int           `json:"discardCount"`
+	LastDiscard       string        `json:"lastDiscard,omitempty"`
+	Winner            string        `json:"winner,omitempty"`
+	WinnerTeam        *int          `json:"winnerTeam,omitempty"`
+	Won               bool          `json:"won"`
+	Surrendered       bool          `json:"surrendered"`
+	Closed            bool          `json:"closed"`
+	Log               []string      `json:"log"`
+	CombatEvents      []combatEvent `json:"combatEvents,omitempty"`
+}
+
+func pileCards(list []card) []pileCardView {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]pileCardView, 0, len(list))
+	for _, c := range list {
+		out = append(out, pileCardView{Kind: c.Kind, Suit: c.suit(), Rank: c.rank()})
+	}
+	return out
+}
+
+func (g *room) view(seat int) *roomView {
+	public := func(p player, showRole bool) playerView {
+		v := playerView{Name: p.Name, Ready: p.Role != "", HandCount: len(p.Hand), Rematch: p.Rematch, Dead: p.Dead}
+		if showRole {
+			v.Role, v.HP, v.MaxHP = p.Role, p.HP, p.MaxHP
+			v.Fields, v.Buqu = len(p.Fields), len(p.Buqu)
+			v.FieldCards = pileCards(p.Fields)
+			v.BuquCards = pileCards(p.Buqu)
+			v.FaceDown, v.Broken, v.Drunk, v.IncarnationSkill = p.FaceDown, p.Broken, p.Drunk, p.IncarnationSkill
+			for _, c := range p.equipment() {
+				v.Gear = append(v.Gear, c.Kind)
+			}
+			for _, c := range p.Delayed {
+				v.Delayed = append(v.Delayed, c.Kind)
+			}
+		}
+		return v
+	}
+	teamIndex := func(i int) int {
+		if !g.TwoVTwo {
+			return i
+		}
+		if i < 2 {
+			return 0
+		}
+		return 1
+	}
+	self := g.Players[seat]
+	v := &roomView{
+		Code: g.Code, Revision: g.Revision, Phase: g.Phase, Solo: g.Solo, TwoVTwo: g.TwoVTwo, You: public(self, true),
+		Hand:       make([]handView, 0, len(self.Hand)),
+		TurnNumber: g.TurnNumber, YourTurn: g.Turn == seat, Pending: g.Pending, PendingKind: g.PendingKind,
+		Responding: g.Pending && g.PendingTarget == seat, CanQuestion: g.Pending && g.PendingKind == "guhuo" && g.PendingTarget == seat,
+		CanDraw: g.Phase == playing && g.AwaitingDraw && g.Turn == seat && !g.Pending,
+		Skills:  g.skillActions(seat), HandLimit: g.handLimitFor(seat), Choices: g.Choices[seat],
+		SkipPlay:  g.Phase == playing && g.Turn == seat && self.SkipPlay,
+		DeckCount: len(g.Deck), DiscardCount: len(g.Discard), Surrendered: g.Surrendered, Closed: g.Closed, Log: g.Log,
+	}
+	if g.TwoVTwo {
+		v.YourTeam = teamIndex(seat)
+	}
+	for i := range g.seatCount() {
+		p := &g.Players[i]
+		if p.ID == 0 {
+			continue
+		}
+		sv := seatView{Seat: i, Name: p.Name, Ready: p.Role != "", HandCount: len(p.Hand), Dead: p.Dead,
+			IsYou: i == seat, IsAlly: i != seat && g.sameTeam(i, seat), Bot: p.ID == computerID, Rematch: p.Rematch,
+			InTurn: g.Phase == playing && g.Turn == i, Responding: g.Pending && g.PendingTarget == i,
+		}
+		showRole := i == seat || g.Phase == playing || g.Phase == finished || (g.TwoVTwo && g.sameTeam(i, seat))
+		if showRole {
+			sv.Role, sv.HP, sv.MaxHP = p.Role, p.HP, p.MaxHP
+			sv.Fields, sv.Buqu = len(p.Fields), len(p.Buqu)
+			sv.FieldCards = pileCards(p.Fields)
+			if slices.Contains(p.AcquiredSkills, "jixi") {
+				sv.Zaoxian = "awakened"
+			} else if g.Phase == playing && !p.Dead && sv.Fields >= zaoxianFieldThreshold && g.hasSkill(i, "zaoxian") {
+				sv.Zaoxian = "ready"
+			}
+			sv.BuquCards = pileCards(p.Buqu)
+			sv.FaceDown, sv.Broken, sv.Drunk = p.FaceDown, p.Broken, p.Drunk
+			for _, c := range p.equipment() {
+				sv.Gear = append(sv.Gear, c.Kind)
+			}
+			for _, c := range p.Delayed {
+				sv.Delayed = append(sv.Delayed, c.Kind)
+			}
+		}
+		v.Seats = append(v.Seats, sv)
+	}
+	if !g.TwoVTwo {
+		if other := g.Players[1-seat]; other.ID != 0 {
+			rival := public(other, g.Phase != choosing)
+			v.Rival = &rival
+		}
+	}
+	// 1v1 对外用 0 表示本方、1 表示对手；2v2 直接使用绝对座次。
+	for _, event := range g.CombatEvents {
+		if !g.TwoVTwo {
+			event.Source ^= seat
+			event.Target ^= seat
+		}
+		v.CombatEvents = append(v.CombatEvents, event)
+	}
+	if g.Pending {
+		v.PendingDeclared, v.PendingDamage = g.PendingDeclared, g.PendingDamage
+		v.PendingSourceSeat, v.PendingTargetSeat = g.PendingSource, g.PendingTarget
+		switch g.PendingKind {
+		case "nullify":
+			v.PendingName = "无懈可击"
+		case "dying":
+			v.PendingName = "濒死求桃"
+		default:
+			if g.PendingDeclared != "" {
+				v.PendingName = cardByID(g.PendingDeclared).Name
+			}
+		}
+		if g.PendingKind == "strike" || g.PendingKind == "archery" {
+			v.PendingGuards = g.PendingGuard
+		}
+	}
+	for _, c := range self.Hand {
+		v.Hand = append(v.Hand, handView{card: c, Suit: g.effectiveSuit(seat, c), Rank: c.rank(), Playable: g.canPlay(seat, c)})
+	}
+	if len(g.Discard) != 0 {
+		v.LastDiscard = g.Discard[len(g.Discard)-1].Kind
+	}
+	if g.Phase == finished {
+		v.Winner = g.Players[g.Winner].Name
+		v.Won = g.Winner == seat
+		if g.TwoVTwo {
+			team := teamIndex(g.Winner)
+			v.WinnerTeam = &team
+			v.Won = g.sameTeam(g.Winner, seat)
+		}
+	}
+	return v
+}

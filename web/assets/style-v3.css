@@ -1,0 +1,110 @@
+/* ============ v3：新桌面背景、己方技能牌匾、逐牌/逐技能特效 ============ */
+
+/* 桌面背景换成用户提供的纹理 */
+.arena { background: #6b5140 url("./table-bg-3.png") center / cover no-repeat; }
+.arena::before {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(92% 80% at 50% 42%, transparent 36%, #1b100a66 100%),
+    linear-gradient(180deg, #24160955 0%, transparent 24%, transparent 72%, #1b100a99 100%);
+}
+.hand-dock { background: linear-gradient(180deg, transparent 0%, #2414095c 42%, #1f100a9e 100%); }
+
+/* 己方武将 + 技能牌匾（图 2 右下角） */
+.self-zone { display: grid; gap: 4px; align-content: end; min-width: 0; }
+.self-skills {
+  display: flex; flex-direction: column; flex-wrap: nowrap; gap: 4px;
+  align-items: stretch; justify-content: flex-end;
+}
+.self-skills .skill-btn {
+  min-height: 28px; padding: 4px 8px; border-radius: 4px; border: 1px solid #8a6a35;
+  background: linear-gradient(180deg, #f2e3bd, #d3b688); color: #2b1c0e;
+  font-family: var(--font-display); font-size: clamp(11px, 1vw, 13px);
+  letter-spacing: .08em; line-height: 1.25; text-align: center; white-space: normal; overflow-wrap: anywhere;
+  box-shadow: 0 3px 8px #21150eaa, inset 0 0 0 1px #fff2cf88;
+}
+.self-skills .skill-btn:hover:not(:disabled) { background: linear-gradient(180deg, #ffe9b6, #e0c186); border-color: #b8863f; color: #241807; }
+.self-skills .skill-btn.active {
+  background: linear-gradient(180deg, #ffe9b6, #d8a95c); border-color: #b8863f; font-weight: 700;
+  animation: skill-ready 1.1s ease-in-out infinite;
+}
+.self-skills .skill-btn:disabled { opacity: .5; }
+.self-skills:empty { display: none; }
+@keyframes skill-ready {
+  0%, 100% { box-shadow: 0 3px 8px #21150eaa, 0 0 6px #e8bd6a55; }
+  50% { box-shadow: 0 3px 8px #21150eaa, 0 0 18px #e8bd6aaa; }
+}
+
+/* 出牌弹入 */
+.played-card.pop { animation: played-pop .38s ease-out; }
+@keyframes played-pop {
+  0% { filter: brightness(2) saturate(1.5); opacity: .35; }
+  100% { filter: none; opacity: 1; }
+}
+
+/* 逐牌 / 逐技能特效配色 */
+.combat-slash { --fx1: #fff8; --fx2: #ffe9b6; --fxglow: #ffd884; }
+.combat-slash[class*="fx-"]::before {
+  background: conic-gradient(from 210deg at 50% 50%, transparent 0 35%, var(--fx1) 38%, var(--fx2) 42%, transparent 55% 100%);
+  filter: drop-shadow(0 0 12px var(--fxglow));
+}
+.combat-slash.fx-trick { --fx1: #c9a3ff88; --fx2: #e6ccff; --fxglow: #b98ae0; }
+.combat-slash.fx-slash { --fx1: #ffffff88; --fx2: #fff2c6; --fxglow: #ffd884; }
+.combat-slash.fx-jink { --fx1: #9fd2ff88; --fx2: #d8ecff; --fxglow: #8fc4ff; }
+.combat-slash.fx-peach { --fx1: #b8e89599; --fx2: #e6ffd2; --fxglow: #9ee07a; }
+.combat-slash.fx-duel { --fx1: #ff9a7a88; --fx2: #ffc9a8; --fxglow: #ff8a5a; }
+.combat-slash.fx-nihilo { --fx1: #f2d795aa; --fx2: #fff2c6; --fxglow: #ffd884; }
+.combat-slash.fx-snatch { --fx1: #8fd2c8aa; --fx2: #d6fff6; --fxglow: #7ec8bc; }
+.combat-slash.fx-dismantle { --fx1: #ffb26aaa; --fx2: #ffd9b0; --fxglow: #ff9e4a; }
+.combat-slash.fx-nullify { --fx1: #9fb8ffaa; --fx2: #dbe6ff; --fxglow: #8fa8ff; }
+.combat-slash.fx-grace { --fx1: #9ed08faa; --fx2: #e2ffd2; --fxglow: #8fc47a; }
+.combat-slash.fx-salvation { --fx1: #ffcf8eaa; --fx2: #fff0c8; --fxglow: #ffbf6a; }
+.combat-slash.fx-savage { --fx1: #ff7a5a99; --fx2: #ffb8a0; --fxglow: #ff5a3a; }
+.combat-slash.fx-archery { --fx1: #ffb04aaa; --fx2: #ffdba8; --fxglow: #ff9e2a; }
+.combat-slash.fx-indulge { --fx1: #b08ae0aa; --fx2: #e6d2ff; --fxglow: #9a6ad0; }
+.combat-slash.fx-lightning { --fx1: #8fd8ffcc; --fx2: #e6f8ff; --fxglow: #5ac8ff; }
+.combat-slash.fx-supply { --fx1: #c9a35caa; --fx2: #ffe9b6; --fxglow: #b8863f; }
+.combat-slash.fx-equip { --fx1: #ffd884cc; --fx2: #fff3cf; --fxglow: #e8b96a; }
+.combat-slash.fx-skill { --fx1: #ffe9b6cc; --fx2: #fff8e0; --fxglow: #ffd884; }
+
+/* 特殊形状 */
+.combat-slash.fx-jink::before, .combat-slash.fx-nullify::before {
+  background: radial-gradient(circle, transparent 40%, var(--fx1) 45%, var(--fx2) 50%, transparent 58%);
+  animation: shield-pop .5s ease-out both;
+}
+.combat-slash.fx-peach::before, .combat-slash.fx-grace::before,
+.combat-slash.fx-salvation::before, .combat-slash.fx-equip::before {
+  background: radial-gradient(circle, transparent 20%, var(--fx1) 42%, transparent 66%);
+  animation: bloom-pop .62s ease-out both;
+}
+.combat-slash.fx-lightning::before { animation: slash-sweep .34s steps(3) both; }
+.combat-slash.fx-savage::before { animation: savage-wave .5s ease-out both; }
+@keyframes bloom-pop {
+  0% { transform: scale(.25); opacity: 0; }
+  40% { opacity: 1; }
+  100% { transform: scale(1.4); opacity: 0; }
+}
+@keyframes savage-wave {
+  0% { transform: scale(.35); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+
+/* 牌名/技能名符文 */
+.combat-glyph {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  font-family: var(--font-display); font-size: 32px; font-weight: 800;
+  color: var(--fx2, #fff6dd);
+  text-shadow: 0 0 16px var(--fxglow, #ffd884), 0 2px 6px #21150e;
+  pointer-events: none; animation: glyph-pop .85s ease-out both;
+}
+@keyframes glyph-pop {
+  0% { opacity: 0; transform: scale(.4) rotate(-8deg); }
+  30% { opacity: 1; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+
+@media (max-width: 900px) {
+  .self-skills .skill-btn { font-size: 11px; padding: 3px 5px; min-height: 24px; }
+  .arena { background-position: center; }
+}

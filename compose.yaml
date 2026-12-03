@@ -1,0 +1,17 @@
+services:
+  jiangguan:
+    image: jiangguan-duel:1.0.0
+    pull_policy: never
+    environment:
+      COOKIE_SECURE: "${COOKIE_SECURE:-0}"
+      TRUSTED_ORIGIN: "${TRUSTED_ORIGIN:-}"
+    ports:
+      - "${GAME_PORT:-28647}:28647"
+    volumes:
+      - jiangguan-data:/data
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  jiangguan-data:

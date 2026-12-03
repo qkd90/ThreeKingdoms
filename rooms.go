@@ -1,0 +1,277 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+)
+
+const roomAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+var validRoomCode = regexp.MustCompile(`^[` + roomAlphabet + `]{6}$`)
+
+type roomResponse struct {
+	Room *roomView `json:"room"`
+}
+
+// 读房与写房共用同一查询，写入时在事务中读取席位及其牌局。
+func findMembership(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, account user) (*room, int, error) {
+	var data []byte
+	var seat int
+	err := db.QueryRowContext(ctx, `SELECT r.state, s.seat FROM room_seats s
+		JOIN rooms r ON r.code = s.room_code WHERE s.user_id = ?`, account.ID).Scan(&data, &seat)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	var game room
+	if err := json.Unmarshal(data, &game); err != nil {
+		return nil, 0, fmt.Errorf("读取房间牌局: %w", err)
+	}
+	normalizeRoom(&game)
+	return &game, seat, nil
+}
+
+func (g *room) save(ctx context.Context, tx *sql.Tx) error {
+	g.Revision++
+	data, err := json.Marshal(g)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE rooms SET state = ? WHERE code = ?`, data, g.Code)
+	return err
+}
+
+func (s *server) currentRoom(w http.ResponseWriter, r *http.Request, account user) error {
+	game, seat, err := findMembership(r.Context(), s.db, account)
+	if err != nil {
+		return err
+	}
+	var response roomResponse
+	if game != nil {
+		etag := fmt.Sprintf(`"%s-%d-%d"`, game.Code, game.Revision, seat)
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return nil
+		}
+		response.Room = game.view(seat)
+	}
+	writeJSON(w, http.StatusOK, response)
+	return nil
+}
+
+func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user) error {
+	var input struct {
+		Mode string `json:"mode"`
+	}
+	if r.ContentLength != 0 {
+		if err := readJSON(w, r, &input); err != nil {
+			return err
+		}
+	}
+	if input.Mode != "" && input.Mode != "friend" && input.Mode != "solo" && input.Mode != "team" {
+		return requestError{http.StatusBadRequest, "未知的对战模式"}
+	}
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	current, seat, err := findMembership(ctx, tx, account)
+	if err != nil {
+		return err
+	}
+	if current != nil {
+		writeJSON(w, http.StatusOK, roomResponse{Room: current.view(seat)})
+		return nil
+	}
+	solo, team := input.Mode == "solo", input.Mode == "team"
+	game := room{Version: roomVersion, Revision: 1, Phase: waiting, Solo: solo, TwoVTwo: team, Players: [seatLimit]player{{ID: account.ID, Name: account.Name}}, Log: []string{"房间已创建，等待对手加入"}}
+	if solo {
+		game.Phase = choosing
+		game.Players[1] = player{ID: computerID, Name: computerName}
+		game.dealChoices()
+		game.Log = []string{"电脑对手已入席，请从五名候选武将中选择"}
+	}
+	if team {
+		game.Log = []string{"2v2 房间已创建，等待好友加入或添加电脑"}
+	}
+	for range 5 {
+		var random [6]byte
+		rand.Read(random[:])
+		for i, b := range random {
+			random[i] = roomAlphabet[int(b)%len(roomAlphabet)]
+		}
+		game.Code = string(random[:])
+		data, err := json.Marshal(&game)
+		if err != nil {
+			return err
+		}
+		var savedCode string
+		err = tx.QueryRowContext(ctx, `INSERT INTO rooms(code, state) VALUES (?, ?)
+			ON CONFLICT(code) DO NOTHING RETURNING code`, game.Code, data).Scan(&savedCode)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats(user_id, room_code, seat) VALUES (?, ?, 0)`, account.ID, savedCode); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusCreated, roomResponse{Room: game.view(0)})
+		return nil
+	}
+	return errors.New("生成唯一的房间号失败")
+}
+
+func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) error {
+	var input struct {
+		Code string `json:"code"`
+	}
+	if err := readJSON(w, r, &input); err != nil {
+		return err
+	}
+	code := strings.ToUpper(strings.TrimSpace(input.Code))
+	if !validRoomCode.MatchString(code) {
+		return requestError{http.StatusBadRequest, "请输入 6 位房间号"}
+	}
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	current, seat, err := findMembership(ctx, tx, account)
+	if err != nil {
+		return err
+	}
+	if current != nil {
+		if current.Code != code {
+			return requestError{http.StatusConflict, "请先退出当前房间"}
+		}
+		writeJSON(w, http.StatusOK, roomResponse{Room: current.view(seat)})
+		return nil
+	}
+	var data []byte
+	err = tx.QueryRowContext(ctx, `SELECT state FROM rooms WHERE code = ?`, code).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return requestError{http.StatusNotFound, "这个房间不存在，请核对房间号"}
+	}
+	if err != nil {
+		return err
+	}
+	var game room
+	if err := json.Unmarshal(data, &game); err != nil {
+		return err
+	}
+	normalizeRoom(&game)
+	if game.Phase != waiting {
+		return requestError{http.StatusConflict, "该房间已满或已结束"}
+	}
+	game.Players[1] = player{ID: account.ID, Name: account.Name}
+	game.record(fmt.Sprintf("%s 已加入，请选择角色", account.Name))
+	if game.TwoVTwo {
+		game.maybeStartChoosing()
+	} else {
+		game.Phase = choosing
+		game.dealChoices()
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats(user_id, room_code, seat) VALUES (?, ?, 1)`, account.ID, code); err != nil {
+		return err
+	}
+	if err := game.save(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, roomResponse{Room: game.view(1)})
+	return nil
+}
+
+func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user) error {
+	var action move
+	if err := readJSON(w, r, &action); err != nil {
+		return err
+	}
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	game, seat, err := findMembership(ctx, tx, account)
+	if err != nil {
+		return err
+	}
+	if game == nil || game.Code != action.Code {
+		return requestError{http.StatusNotFound, "你已不在这个房间"}
+	}
+	if game.Revision != action.Revision {
+		return requestError{http.StatusConflict, "牌局已更新，请在同步后重试"}
+	}
+	var response roomResponse
+	if action.Action == "leave" {
+		if game.Phase == playing {
+			return requestError{http.StatusConflict, "进行中的对战可以稍后重连，也可以认输后离开"}
+		}
+		if game.Solo || game.Closed || (seat == 0 && game.Phase != finished) {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE code = ?`, game.Code); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM room_seats WHERE user_id = ?`, account.ID); err != nil {
+				return err
+			}
+			if game.Phase == choosing {
+				players := [seatLimit]player{}
+				players[0] = player{ID: game.Players[0].ID, Name: game.Players[0].Name}
+				for i := 2; i < seatLimit; i++ {
+					if game.Players[i].ID == computerID {
+						players[i] = game.Players[i]
+					}
+				}
+				*game = room{Code: game.Code, Revision: game.Revision, Phase: waiting, TwoVTwo: game.TwoVTwo,
+					Players: players, Log: []string{"对手已离开，等待新对手加入"}}
+			} else {
+				game.Closed = true
+				game.record(fmt.Sprintf("%s 已返回大厅", account.Name))
+			}
+			if err := game.save(ctx, tx); err != nil {
+				return err
+			}
+		}
+	} else {
+		if err := game.apply(seat, action); err != nil {
+			return err
+		}
+		if err := game.runAI(); err != nil {
+			return err
+		}
+		if err := game.save(ctx, tx); err != nil {
+			return err
+		}
+		response.Room = game.view(seat)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, response)
+	return nil
+}

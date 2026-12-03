@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="江关对弈 · 打包 amd64" type="ShConfigurationType" factoryName="Shell Script">
+    <option name="SCRIPT_TEXT" value="go run ./cmd/package-image" />
+    <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="INDEPENDENT_SCRIPT_WORKING_DIRECTORY" value="true" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+    <option name="EXECUTE_IN_TERMINAL" value="true" />
+    <method v="2" />
+  </configuration>
+</component>

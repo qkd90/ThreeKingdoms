@@ -1,0 +1,243 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed web/index.html web/assets/*
+var webFiles embed.FS
+
+type server struct {
+	db           *sql.DB
+	secureCookie bool
+	authSlots    chan struct{}
+	origin       *http.CrossOriginProtection
+}
+
+type requestError struct {
+	status  int
+	message string
+}
+
+func (e requestError) Error() string { return e.message }
+
+func main() {
+	addr := os.Getenv("LISTEN_ADDR")
+	if addr == "" {
+		addr = ":28647"
+	}
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		_, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		client := &http.Client{Timeout: 3 * time.Second}
+		res, err := client.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "/healthz")
+		if err != nil {
+			log.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			log.Fatalf("健康检查返回 %s", res.Status)
+		}
+		return
+	}
+	if err := run(addr); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(addr string) error {
+	origin := http.NewCrossOriginProtection()
+	if trusted := strings.TrimSpace(os.Getenv("TRUSTED_ORIGIN")); trusted != "" {
+		if err := origin.AddTrustedOrigin(trusted); err != nil {
+			return fmt.Errorf("TRUSTED_ORIGIN 无效: %w", err)
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dir := os.Getenv("DATA_DIR")
+	if dir == "" {
+		dir = "data"
+	}
+	db, err := openDatabase(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	s := &server{db: db, secureCookie: os.Getenv("COOKIE_SECURE") == "1", authSlots: make(chan struct{}, 4), origin: origin}
+	httpServer := &http.Server{
+		Addr:              addr,
+		Handler:           s.routes(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	shutdown := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		shutdown <- httpServer.Shutdown(shutdownCtx)
+	}()
+	log.Printf("江关对弈监听 %s", addr)
+	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return <-shutdown
+}
+
+func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	path, err := filepath.Abs(filepath.Join(dir, "jiangguan.sqlite"))
+	if err != nil {
+		return nil, err
+	}
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	params := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "journal_mode(WAL)"}}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: params.Encode()}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	// 同一进程内串行访问 SQLite，避免房间读写事务互相抢占写锁。
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if _, err := db.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS users (
+			id INTEGER PRIMARY KEY,
+			name TEXT NOT NULL,
+			login_name TEXT NOT NULL UNIQUE,
+			salt BLOB NOT NULL,
+			password_hash BLOB NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS sessions (
+			token_hash BLOB PRIMARY KEY,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			expires_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS sessions_expires_at ON sessions(expires_at);
+		CREATE TABLE IF NOT EXISTS rooms (
+			code TEXT PRIMARY KEY,
+			state BLOB NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS room_seats (
+			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			room_code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
+			seat INTEGER NOT NULL CHECK (seat IN (0, 1)),
+			UNIQUE(room_code, seat)
+		);
+	`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("初始化 SQLite: %w", err)
+	}
+	return db, nil
+}
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, webFiles, "web/index.html")
+	})
+	files, err := fs.Sub(webFiles, "web")
+	if err != nil {
+		panic(err)
+	}
+	mux.Handle("GET /assets/", http.FileServerFS(files))
+	mux.HandleFunc("GET /healthz", serve(func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.db.PingContext(r.Context()); err != nil {
+			return requestError{http.StatusServiceUnavailable, "数据库暂不可用"}
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return nil
+	}))
+	mux.HandleFunc("GET /api/session", serve(s.session))
+	mux.HandleFunc("POST /api/register", serve(s.signIn(true)))
+	mux.HandleFunc("POST /api/login", serve(s.signIn(false)))
+	mux.HandleFunc("POST /api/logout", serve(s.signOut))
+	mux.HandleFunc("GET /api/room", serve(s.requireUser(s.currentRoom)))
+	mux.HandleFunc("POST /api/room", serve(s.requireUser(s.createRoom)))
+	mux.HandleFunc("POST /api/room/join", serve(s.requireUser(s.joinRoom)))
+	mux.HandleFunc("POST /api/room/action", serve(s.requireUser(s.roomAction)))
+	origin := s.origin
+	if origin == nil {
+		origin = http.NewCrossOriginProtection()
+	}
+	protected := origin.Handler(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.Method == http.MethodPost {
+				mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+				if mediaType != "application/json" {
+					writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "请求必须使用 JSON"})
+					return
+				}
+			}
+		}
+		protected.ServeHTTP(w, r)
+	})
+}
+
+func serve(handler func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := handler(w, r); err != nil {
+			var public requestError
+			if !errors.As(err, &public) {
+				if !errors.Is(err, context.Canceled) {
+					log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+				}
+				public = requestError{http.StatusInternalServerError, "服务器暂不可用，请重试"}
+			}
+			writeJSON(w, public.status, map[string]string{"error": public.message})
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("发送响应失败: %v", err)
+	}
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, dest any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dest); err != nil {
+		return requestError{http.StatusBadRequest, "请求内容有误"}
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return requestError{http.StatusBadRequest, "请求内容有误"}
+	}
+	return nil
+}

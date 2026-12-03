@@ -1,0 +1,6 @@
+.git
+.hallmark
+data
+dist
+.jiangguan-build-*
+*.exe
