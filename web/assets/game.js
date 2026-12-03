@@ -388,14 +388,14 @@ function renderPreGame() {
   $("remove-ai").disabled = busy;
 
   let hint = "";
-  if (room.solo) hint = choosing ? "选择武将后立即开局，电脑会自动行动。" : "请选择武将。";
+  if (room.solo) hint = choosing ? "从五名候选武将中选择一名，锁定后立即开局，电脑会自动行动。" : "请选择武将。";
   else if (team) {
     if (waitingOnly) {
       hint = seatOneEmpty
         ? "把房间号发给好友；也可点「添加电脑队友」「添加两个电脑」，直接 2v2 开战。"
         : bots.filter((seat) => seat.seat >= 2).length < 2 ? "好友已入席，添加两个电脑即可开始选将。" : "正在准备牌局…";
-    } else hint = "双方锁定武将后开局，电脑会自动选将。";
-  } else hint = choosing ? "双方锁定武将后开局。" : "等待好友凭房间号加入，或添加电脑对手立即对战。";
+    } else hint = "各自从五名候选武将中选择一名，全部锁定后开局。";
+  } else hint = choosing ? "从五名候选武将中各选一名，双方锁定后开局。" : "等待好友凭房间号加入，或添加电脑对手立即对战。";
   $("pre-hint").textContent = hint;
 
   renderPreSeats(team ? 4 : 2, seats);
