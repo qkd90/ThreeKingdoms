@@ -271,6 +271,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/settings", serve(s.requireUser(s.saveSettings)))
 	mux.HandleFunc("POST /api/skin", serve(s.requireUser(s.saveSkin)))
 	mux.HandleFunc("GET /api/room", serve(s.requireUser(s.currentRoom)))
+	mux.HandleFunc("GET /api/room/debug/heroes", serve(s.requireUser(s.debugHeroes)))
 	mux.HandleFunc("POST /api/room", serve(s.requireUser(s.createRoom)))
 	mux.HandleFunc("POST /api/room/join", serve(s.requireUser(s.joinRoom)))
 	mux.HandleFunc("POST /api/room/action", serve(s.requireUser(s.roomAction)))

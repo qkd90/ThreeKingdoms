@@ -78,7 +78,7 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	}
 	call(app.joinRoom, 4, join, http.StatusOK)
 	state = act(0, move{Action: startThree}, http.StatusOK)
-	if !state.IsHost || state.Phase != choosing || len(state.Choices) != 5 || state.TurnNumber != 0 || len(state.Hand) != 0 {
+	if !state.IsHost || state.Phase != choosing || len(state.Choices) != 7 || state.TurnNumber != 0 || len(state.Hand) != 0 {
 		t.Fatalf("房主开始后应进入各自选将，状态为 %+v", state)
 	}
 	var accountAt [seatLimit]int
@@ -90,7 +90,7 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 			t.Fatalf("换座后应按账号保留房主与阵营，账号 %d 看到 %+v", i, view)
 		}
 		seat := view.Seats[index]
-		if seat.Team != seat.Seat/3 || len(view.Choices) != 5 {
+		if seat.Team != seat.Seat/3 || len(view.Choices) != 7 {
 			t.Fatalf("牌桌阵营与候选应与实际座次一致: %+v", seat)
 		}
 		accountAt[seat.Seat] = i
@@ -117,7 +117,7 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 			t.Fatalf("3v3 所有席位平等，不应有额外体力: %+v", seat)
 		}
 	}
-	act(accountAt[3], move{Action: teamTurn}, http.StatusConflict)
+	act(accountAt[3], move{Action: "play", CardID: 0}, http.StatusConflict)
 	if err := app.db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	}
 	act(0, move{Action: "add-ai"}, http.StatusOK)
 	state = act(0, move{Action: startThree}, http.StatusOK)
-	if state.Phase != choosing || len(state.Choices) != 5 {
+	if state.Phase != choosing || len(state.Choices) != 7 {
 		t.Fatal("电脑补位后也应进入各自选将")
 	}
 	for _, seat := range state.Seats {
@@ -179,6 +179,13 @@ func TestThreeVThreeLegacyDraftMigration(t *testing.T) {
 	if started.Phase != choosing || started.OwnerID != 12 || started.Revision != 5 {
 		t.Fatal("已分发候选的房间应保留选将进度和房主")
 	}
+	stuck := room{Version: roomVersion, Phase: playing, Revision: 9, OwnerID: 12, ThreeVThree: &threeVThree{},
+		Pending: true, PendingKind: "team-turn", PendingTarget: 0}
+	stuck.Players[0] = player{ID: 12, Name: "甲", Role: "zhangfei", HP: 4, MaxHP: 4}
+	normalizeRoom(&stuck)
+	if stuck.Phase != waiting || stuck.Pending || stuck.Players[0].Role != "" || stuck.OwnerID != 12 || stuck.Revision != 10 {
+		t.Fatal("旧版等待认领行动权的房间应回到大厅，由房主重新开始")
+	}
 }
 
 func threeVThreeBattle() *room {
@@ -196,17 +203,11 @@ func TestThreeVThreeTurnUnitsAndExtraTurn(t *testing.T) {
 		if err := g.apply(g.Turn, move{Action: "end"}); err != nil {
 			t.Fatal(err)
 		}
-		if want >= 0 && (g.Turn != want || g.Pending) {
-			t.Fatalf("应轮到 %d，当前 %d，待响应 %s", want, g.Turn, g.PendingKind)
+		if g.Pending {
+			t.Fatalf("行动权应自动安排，不应等待认领，当前待响应 %s", g.PendingKind)
 		}
-	}
-	claim := func(seat, want int) {
-		t.Helper()
-		if err := g.apply(seat, move{Action: teamTurn}); err != nil {
-			t.Fatal(err)
-		}
-		if g.Turn != want || g.Pending {
-			t.Fatalf("%d 认领后应轮到 %d，当前 %d", seat, want, g.Turn)
+		if want >= 0 && g.Turn != want {
+			t.Fatalf("应轮到 %d，当前 %d", want, g.Turn)
 		}
 	}
 	g.ExtraTurnTarget = 5
@@ -214,33 +215,15 @@ func TestThreeVThreeTurnUnitsAndExtraTurn(t *testing.T) {
 	if g.ThreeVThree.Acted[4] {
 		t.Fatal("额外回合不应消耗轮内行动机会")
 	}
-	end(-1)
-	if g.PendingKind != teamTurn || g.PendingTarget != 1 || !slices.Equal(g.view(1).ThreeVThree.TurnChoices, []int{1, 2}) {
-		t.Fatal("暖方行动权应等待本队成员认领")
-	}
-	if err := g.apply(3, move{Action: teamTurn}); err == nil {
-		t.Fatal("对方成员不能认领行动权")
-	}
-	if err := g.apply(0, move{Action: teamTurn}); err == nil {
-		t.Fatal("本轮已行动的成员不能再次认领")
-	}
-	claim(1, 1)
+	end(1)
 	end(2)
-	end(-1)
-	if g.PendingKind != teamTurn || g.PendingTarget != 3 || !slices.Equal(g.view(3).ThreeVThree.TurnChoices, []int{3, 4, 5}) {
-		t.Fatal("本方连续行动两次后应把行动权交给冷方")
-	}
-	claim(5, 5)
+	end(3)
 	g.Players[2].Dead = true
-	end(-1)
-	if g.PendingTarget != 3 || !slices.Equal(g.view(3).ThreeVThree.TurnChoices, []int{3, 4}) {
-		t.Fatal("行动权内的第二次行动仍由本队认领")
-	}
-	claim(3, 3)
 	end(4)
+	end(5)
 	end(-1)
-	if g.ThreeVThree.Round != 2 || g.PendingTarget != 3 || !slices.Equal(g.view(3).ThreeVThree.TurnChoices, []int{3, 4, 5}) {
-		t.Fatal("全员行动后应重置行动状态并由另一方开轮")
+	if g.ThreeVThree.Round != 2 || g.Turn != 3 {
+		t.Fatalf("全员行动后应重置行动状态并由另一方开轮，当前第 %d 轮，轮到 %d", g.ThreeVThree.Round, g.Turn)
 	}
 	if g.ringDistance(0, 5) != 1 || g.ringDistance(0, 3) != 2 {
 		t.Fatal("距离应跳过阵亡成员，并沿存活座位取较短一侧")

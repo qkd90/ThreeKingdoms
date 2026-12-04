@@ -29,7 +29,7 @@ func TestHulaoLobbyAndOpening(t *testing.T) {
 	}
 	seen := map[string]bool{hulaoBossRole: true}
 	for i := range hulaoBossSeat {
-		if len(g.Choices[i]) != 5 {
+		if len(g.Choices[i]) != 7 {
 			t.Fatalf("联军席位 %d 的候选数为 %d", i, len(g.Choices[i]))
 		}
 		for _, role := range g.Choices[i] {

@@ -265,11 +265,11 @@ func TestNormalizeLegacyRoomResetsToChoosing(t *testing.T) {
 	}
 }
 
-func TestDealChoicesFivePerSeat(t *testing.T) {
+func TestDealChoicesSevenPerSeat(t *testing.T) {
 	g := room{Version: roomVersion, Phase: choosing, Players: [seatLimit]player{{ID: 1, Name: "甲"}, {ID: -1, Name: "电脑对手"}}}
 	g.dealChoices()
-	if len(g.Choices[0]) != 5 || len(g.Choices[1]) != 5 {
-		t.Fatalf("每人应分发 5 名候选: %+v", g.Choices)
+	if len(g.Choices[0]) != 7 || len(g.Choices[1]) != 7 {
+		t.Fatalf("每人应分发 7 名候选: %+v", g.Choices)
 	}
 	seen := map[string]bool{}
 	for _, id := range append(append([]string{}, g.Choices[0]...), g.Choices[1]...) {

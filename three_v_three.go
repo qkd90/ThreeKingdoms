@@ -16,7 +16,6 @@ const (
 	threeVThreeRightTurns = 2
 
 	startThree = "start-3v3"
-	teamTurn   = "team-turn"
 )
 
 // 席位编号按阵营分组，牌桌方向按顺时针的环形座次计算。
@@ -34,12 +33,11 @@ type threeVThree struct {
 }
 
 type threeVThreeView struct {
-	SeatOrder   [seatLimit]int `json:"seatOrder"`
-	TurnChoices []int          `json:"turnChoices,omitempty"`
-	Round       int            `json:"round,omitempty"`
-	OvertimeAt  int64          `json:"overtimeAt,omitempty"`
-	DeadlineAt  int64          `json:"deadlineAt,omitempty"`
-	TimedOut    bool           `json:"timedOut,omitempty"`
+	SeatOrder  [seatLimit]int `json:"seatOrder"`
+	Round      int            `json:"round,omitempty"`
+	OvertimeAt int64          `json:"overtimeAt,omitempty"`
+	DeadlineAt int64          `json:"deadlineAt,omitempty"`
+	TimedOut   bool           `json:"timedOut,omitempty"`
 }
 
 func threeVThreeOrder(start int, reverse bool) [seatLimit]int {
@@ -111,12 +109,13 @@ func (g *room) threeVThreeAvailable(team int) []int {
 }
 
 // 普通回合消耗轮内的行动机会，额外回合结束后回到原行动顺序。
+// 行动权内按席位顺序自动安排，任何人都不能替其他成员行动。
 func (g *room) nextThreeVThreeTurn() int {
 	m := g.ThreeVThree
 	team := g.teamIndex(m.RegularSeat)
 	if m.RightTurns < threeVThreeRightTurns {
 		if choices := g.threeVThreeAvailable(team); len(choices) > 0 {
-			return g.assignThreeVThreeTurn(choices)
+			return g.assignThreeVThreeTurn(choices[0])
 		}
 	}
 	choices := g.threeVThreeAvailable(1 - team)
@@ -124,9 +123,13 @@ func (g *room) nextThreeVThreeTurn() int {
 		// 对方已无人可行动，行动权交回本方。
 		if remaining := g.threeVThreeAvailable(team); len(remaining) > 0 {
 			m.RightTurns = 0
-			return g.assignThreeVThreeTurn(remaining)
+			return g.assignThreeVThreeTurn(remaining[0])
 		}
-		if m.OvertimeAt != 0 && time.Now().UnixMilli() >= m.OvertimeAt {
+		now := g.DebugPausedAt
+		if now == 0 {
+			now = time.Now().UnixMilli()
+		}
+		if m.OvertimeAt != 0 && now >= m.OvertimeAt {
 			g.finishThreeVThreeOnTime()
 			return -1
 		}
@@ -137,25 +140,17 @@ func (g *room) nextThreeVThreeTurn() int {
 		g.record(fmt.Sprintf("第 %d 轮，%s先行动", m.Round, threeVThreeTeamNames[m.RoundFirst]))
 	}
 	m.RightTurns = 0
-	return g.assignThreeVThreeTurn(choices)
+	return g.assignThreeVThreeTurn(choices[0])
 }
 
-// 行动权内只有一名可行动成员时直接安排，多名时由该队成员自行认领。
-func (g *room) assignThreeVThreeTurn(choices []int) int {
+func (g *room) assignThreeVThreeTurn(seat int) int {
 	m := g.ThreeVThree
-	if len(choices) == 1 {
-		seat := choices[0]
-		m.RegularSeat, m.Acted[seat], m.RightTurns = seat, true, m.RightTurns+1
-		return seat
-	}
-	g.clearPending()
-	g.AwaitingDraw, g.ResumeNextTurn = false, false
-	g.setPending(pendingState{Kind: teamTurn, Source: choices[0], Target: choices[0], Aim: choices[0]})
-	return -1
+	m.RegularSeat, m.Acted[seat], m.RightTurns = seat, true, m.RightTurns+1
+	return seat
 }
 
 func (g *room) threeVThreeExpired(now time.Time) bool {
-	return g.Phase == playing && g.ThreeVThree != nil && g.ThreeVThree.OvertimeAt != 0 &&
+	return g.Phase == playing && g.DebugPausedAt == 0 && g.ThreeVThree != nil && g.ThreeVThree.OvertimeAt != 0 &&
 		now.UnixMilli() >= g.ThreeVThree.OvertimeAt+threeVThreeOvertime.Milliseconds()
 }
 
@@ -184,14 +179,11 @@ func (g *room) finishThreeVThreeOnTime() {
 	}
 }
 
-func (g *room) threeVThreeView(seat int) *threeVThreeView {
+func (g *room) threeVThreeView() *threeVThreeView {
 	m := g.ThreeVThree
 	v := &threeVThreeView{SeatOrder: threeVThreeSeats, Round: m.Round, OvertimeAt: m.OvertimeAt, TimedOut: m.TimedOut}
 	if m.OvertimeAt > 0 {
 		v.DeadlineAt = m.OvertimeAt + threeVThreeOvertime.Milliseconds()
-	}
-	if g.Pending && g.PendingKind == teamTurn && g.sameTeam(g.PendingTarget, seat) {
-		v.TurnChoices = g.threeVThreeAvailable(g.teamIndex(seat))
 	}
 	return v
 }

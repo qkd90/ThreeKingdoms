@@ -152,6 +152,10 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	ordinaryOpening := func(choices []string) string {
 		t.Helper()
 		for _, role := range choices {
+			rule := yijiangSkills[yijiangSkillPrefix+role]
+			if rule.event == yjPrepare || rule.event == yjDrawPhase {
+				continue
+			}
 			if role != "zhouyu" && role != "zhenji" && role != "zuoci" {
 				return role
 			}
@@ -160,16 +164,16 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		return ""
 	}
 	ownerPick := get(owner)
-	if len(ownerPick.Choices) != 5 {
-		t.Fatalf("选将阶段应分发 5 名候选武将: %+v", ownerPick.Choices)
+	if len(ownerPick.Choices) != 7 {
+		t.Fatalf("选将阶段应分发 7 名候选武将: %+v", ownerPick.Choices)
 	}
 	act(owner, ownerPick, move{Action: "choose", Role: ordinaryOpening(ownerPick.Choices)}, 200)
 	guestView := get(guest)
 	if !guestView.Rival.Ready || guestView.Rival.Role != "" || guestView.Rival.HP != 0 {
 		t.Fatalf("开局前泄露了对手所选角色: %+v", guestView.Rival)
 	}
-	if len(guestView.Choices) != 5 {
-		t.Fatalf("每位玩家应有自己的 5 名候选: %+v", guestView.Choices)
+	if len(guestView.Choices) != 7 {
+		t.Fatalf("每位玩家应有自己的 7 名候选: %+v", guestView.Choices)
 	}
 	act(guest, guestView, move{Action: "choose", Role: ordinaryOpening(guestView.Choices)}, 200)
 	ownerView, headers := call(owner, "GET", "/api/room", nil, 200, "")

@@ -1303,7 +1303,7 @@ func (g *room) finish(winner, loser int) {
 		return
 	}
 	g.clearPending()
-	g.Phase, g.Winner = finished, winner
+	g.Phase, g.Winner, g.DebugPausedAt = finished, winner, 0
 	if winner < 0 {
 		g.record("双方平局")
 	} else if g.Hulao != nil {

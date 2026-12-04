@@ -151,7 +151,8 @@ func (s *server) currentRoom(w http.ResponseWriter, r *http.Request, account use
 
 func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user) error {
 	var input struct {
-		Mode string `json:"mode"`
+		Mode         string `json:"mode"`
+		DebugEnabled bool   `json:"debugEnabled"`
 	}
 	if r.ContentLength != 0 {
 		if err := readJSON(w, r, &input); err != nil {
@@ -176,7 +177,8 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 		return nil
 	}
 	solo, team := input.Mode == "solo", input.Mode == "team"
-	game := room{Version: roomVersion, Revision: 1, Phase: waiting, Solo: solo, TwoVTwo: team, Players: [seatLimit]player{{ID: account.ID, Name: account.Name}}, Log: []string{"房间已创建，等待对手加入"}}
+	game := room{Version: roomVersion, Revision: 1, Phase: waiting, Solo: solo, TwoVTwo: team, DebugEnabled: input.DebugEnabled,
+		Players: [seatLimit]player{{ID: account.ID, Name: account.Name}}, Log: []string{"房间已创建，等待对手加入"}}
 	if solo {
 		game.DisabledHeroes, err = loadDisabledHeroes(ctx, tx)
 		if err != nil {
@@ -198,6 +200,9 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 	if input.Mode == "hulao" {
 		game.resetHulaoLobby()
 		game.Log = []string{"虎牢关房间已创建，等待联军入席"}
+	}
+	if game.DebugEnabled {
+		game.record("房主已开启调试模式")
 	}
 	for range 5 {
 		var random [6]byte
@@ -410,7 +415,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 						players[i] = game.Players[i]
 					}
 				}
-				*game = room{Code: game.Code, Revision: game.Revision, Phase: waiting, TwoVTwo: game.TwoVTwo,
+				*game = room{Code: game.Code, Revision: game.Revision, Phase: waiting, TwoVTwo: game.TwoVTwo, DebugEnabled: game.DebugEnabled,
 					Players: players, Log: []string{"对手已离开，等待新对手加入"}}
 			} else {
 				game.Closed = true
@@ -421,23 +426,45 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			}
 		}
 	} else {
-		if game.Phase != playing {
+		debugAction := strings.HasPrefix(action.Action, "debug-")
+		if (game.Phase != playing && !debugAction) || action.Action == "debug-change-hero" {
 			game.DisabledHeroes, err = loadDisabledHeroes(ctx, tx)
 			if err != nil {
 				return err
 			}
 		}
-		if aiStep {
-			var difficulty int
+		difficulty := aiStandard
+		if aiStep || action.Action == "debug-step-response" {
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
 				(SELECT ai_difficulty FROM user_settings WHERE user_id = ?), ?)`,
 				game.ownerID(), aiStandard).Scan(&difficulty); err != nil {
 				return err
 			}
+		}
+		if debugAction {
+			if err := game.applyDebug(seat, action, time.Now(), difficulty); err != nil {
+				return err
+			}
+			if action.Action == "debug-change-hero" {
+				if err := loadSeatSkins(ctx, tx, game); err != nil {
+					return err
+				}
+			}
+		} else if aiStep {
 			if err := game.stepAI(botSeat, difficulty); err != nil {
 				return err
 			}
 		} else {
+			if game.DebugPausedAt != 0 {
+				if !game.canPlayWhilePaused(seat) {
+					return requestError{http.StatusConflict, "对局已暂停，请等待房主继续"}
+				}
+				switch action.Action {
+				case "play", "skill", "draw", "end", "accept", "grace", "question":
+				default:
+					return requestError{http.StatusConflict, "暂停期间仅可操作自己的回合或响应"}
+				}
+			}
 			if err := game.apply(seat, action); err != nil {
 				return err
 			}

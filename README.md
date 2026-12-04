@@ -10,19 +10,19 @@
 go run ./cmd/package-image
 ```
 
-生成的文件为 `dist/jiangguan-v1.9.tar`，镜像名为 `jiangguan:v1.9`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+生成的文件为 `dist/jiangguan-v2.2.tar`，镜像名为 `jiangguan:v2.2`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
 把该 `.tar` 上传到极空间的 `docker/jiangguan`。在 amd64 的极空间上进入存放归档的目录，执行以下命令。 [Docker 镜像导入](https://docs.docker.com/reference/cli/docker/image/load/) · [Docker 容器启动参数](https://docs.docker.com/reference/cli/docker/container/run/)
 
 ```sh
-docker load -i jiangguan-v1.9.tar
+docker load -i jiangguan-v2.2.tar
 docker run -d --name jiangguan-duel --pull never --restart unless-stopped \
   --security-opt no-new-privileges \
   -p 28647:28647/tcp \
   --mount type=volume,source=jiangguan-duel_jiangguan-data,target=/data \
-  jiangguan:v1.9
+  jiangguan:v2.2
 docker exec jiangguan-duel /jiangguan healthcheck
 ```
 
@@ -43,7 +43,7 @@ docker exec jiangguan-duel /jiangguan healthcheck
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v1.9 .
+docker build --platform linux/amd64 -t jiangguan:v2.2 .
 docker compose -p jiangguan-duel up -d
 ```
 

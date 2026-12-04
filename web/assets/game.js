@@ -18,6 +18,12 @@ let syncing = false;
 let mutation = 0;
 let authMode = "login";
 let settingsOpen = false;
+let settingsTab = "system";
+let debugOnCreate = false;
+const debugSelectedCards = new Set();
+let debugHeroIDs = null;
+let debugHeroError = "";
+let debugHeroRequest = 0;
 let adminOpen = false;
 let adminTab = "heroes";
 let adminUsers = [];
@@ -84,7 +90,7 @@ function skillDisplayName(id) {
 
 function skinURL(role, skin) {
   if (skin) return `/assets/skins/${role.id}-${skin}.jpg`;
-  return role.pack === "yijiang" ? "" : `/assets/generals/${role.id}.jpg`;
+  return `/assets/generals/${role.id}.jpg`;
 }
 
 function heroPortrait(role, battle = false, skin = "") {
@@ -294,7 +300,10 @@ async function submit(path, payload, onSuccess) {
 
 function action(type, fields = {}, handOrigin = null) {
   if (!room) return;
-  void submit(`${roomsPath}/action`, { code: room.code, revision: room.revision, action: type, ...fields }, (data) => setRoom(data.room, "", handOrigin));
+  void submit(`${roomsPath}/action`, { code: room.code, revision: room.revision, action: type, ...fields }, (data) => {
+    if (type === "debug-end" && data.room?.debugEnded) settingsOpen = false;
+    setRoom(data.room, "", handOrigin);
+  });
 }
 
 /* ---------------- 目标选择 ---------------- */
@@ -508,12 +517,13 @@ function renderTopbar() {
   if (!room) return;
   const mode = room.hulao ? "虎牢关 · " : room.threeVThree ? "3v3 · " : room.twoVTwo ? "2v2 · " : "";
   chip.textContent = room.solo ? "单人对弈" : `${mode}房间 ${room.code}`;
+  if (room.debugEnabled) chip.textContent += room.debugPausedAt ? " · 已暂停" : " · 调试";
   if (room.phase === "waiting") turn.textContent = room.threeVThree && room.seats.length === 6 ? "等待开始" : "等待入席";
   else if (room.phase === "choosing") turn.textContent = "选将中";
   else if (room.phase === "playing") turn.textContent = `第 ${room.turnNumber} 回合`;
   else turn.textContent = "对局结束";
   if (!clock.hidden) {
-    const now = Date.now();
+    const now = room.debugPausedAt || Date.now();
     const three = room.threeVThree;
     const overtime = now >= three.overtimeAt;
     const left = Math.max(0, Math.ceil(((overtime ? three.deadlineAt : three.overtimeAt) - now) / 1000));
@@ -529,7 +539,6 @@ function renderPreGame() {
     return;
   }
   $("start-three").hidden = true;
-  const choosing = room.phase === "choosing";
   const team = room.twoVTwo;
   const hulao = room.hulao;
   const seats = room.seats ?? [];
@@ -537,50 +546,52 @@ function renderPreGame() {
   const humans = seats.filter((seat) => !seat.bot);
   const host = room.isHost;
   const locked = humans.some((seat) => seat.ready);
-  const waitingOnly = room.phase === "waiting";
   const seatOneEmpty = !seats.some((seat) => seat.seat === 1);
   $("pre-kicker").textContent = hulao ? "联军挑战" : three ? `${teamNames[room.yourTeam ?? 0]} · 3v3` : team ? "2v2 组队" : room.solo ? "单人对弈" : "好友对战";
   $("pre-heading").textContent = hulao ? "虎牢关" : three ? "3v3 房间" : team ? "2v2 房间" : room.solo ? "单人对弈" : "双人房间";
   $("pre-status").textContent = hulao
-    ? `联军 ${seats.length - 1} / 3 席已就座${choosing ? ` · ${seats.filter((seat) => seat.seat !== hulaoBossSeat && seat.ready).length} 席已锁定` : ""}`
-    : choosing
-    ? `${seats.length} 人就座 · ${(three ? seats : humans).filter((seat) => seat.ready).length} 人已锁定武将`
+    ? `联军 ${seats.length - 1} / 3 席已就座`
     : team ? `${humans.length} / 2 位玩家已入席` : "当前 1 / 2 人";
   $("invite-strip").hidden = Boolean(room.solo);
   $("invite-code-text").textContent = room.code;
+  renderRoomTab();
   $("leave-early").disabled = busy;
-  $("add-teammate").hidden = !(host && team && seatOneEmpty && !locked && (waitingOnly || choosing));
-  $("add-ai").hidden = !(host && !three && (hulao ? waitingOnly : team
-    ? bots.filter((seat) => seat.seat >= 2).length < 2 && !locked && (waitingOnly || choosing)
-    : waitingOnly && seats.length === 1));
+  $("add-teammate").hidden = !(host && team && seatOneEmpty && !locked);
+  $("add-ai").hidden = !(host && !three && (hulao ? true : team
+    ? bots.filter((seat) => seat.seat >= 2).length < 2 && !locked
+    : seats.length === 1));
   $("add-ai").textContent = hulao ? "电脑补齐联军" : team ? "添加两个电脑" : "添加电脑对手";
-  $("remove-ai").hidden = !(host && ((hulao && bots.length > 0) || (three && bots.length > 0) || (team && bots.length > 0 && !locked) || (room.solo && choosing)));
+  $("remove-ai").hidden = !(host && ((hulao && bots.length > 0) || (team && bots.length > 0 && !locked)));
   $("add-teammate").disabled = busy;
   $("add-ai").disabled = busy;
   $("remove-ai").disabled = busy;
 
   let hint = "";
-  if (hulao) hint = choosing ? "联军三席锁定武将后开战，由联军一号位先行动。" : "邀请好友加入联军，或由房主安排电脑补位。";
-  else if (three) hint = "六席各自从候选武将中选择一名，全部锁定后开战。";
-  else if (room.solo) hint = choosing ? "选择一名候选武将，电脑会从自己的候选中自动选择。" : "请选择武将。";
+  if (hulao) hint = "邀请好友加入联军，或由房主安排电脑补位。";
   else if (team) {
-    if (waitingOnly) {
-      hint = seatOneEmpty
-        ? "把房间号发给好友；也可点「添加电脑队友」「添加两个电脑」，直接 2v2 开战。"
-        : bots.filter((seat) => seat.seat >= 2).length < 2 ? "好友已入席，添加两个电脑即可开始选将。" : "正在准备牌局…";
-    } else hint = "各自选择一名候选武将，全部锁定后开局。";
-  } else hint = choosing ? "各自选择一名候选武将，双方锁定后开局。" : "等待好友凭房间号加入，或添加电脑对手立即对战。";
+    hint = seatOneEmpty
+      ? "把房间号发给好友；也可点「添加电脑队友」「添加两个电脑」，直接 2v2 开战。"
+      : bots.filter((seat) => seat.seat >= 2).length < 2 ? "好友已入席，添加两个电脑即可开始选将。" : "正在准备牌局…";
+  } else hint = "等待好友凭房间号加入，或添加电脑对手立即对战。";
   $("pre-hint").textContent = hint;
 
   renderPreSeats(three ? 6 : team || hulao ? 4 : 2, seats);
-  $("choosing-room").hidden = !choosing;
-  if (choosing) {
-    $("choose-status").textContent = room.you.ready
-      ? "已锁定，等待其他席位。"
-      : room.choices?.length ? "选择一名武将并锁定。" : "暂无可选武将，等待管理员启用更多武将。";
-    renderRoleChoices();
-    renderRoleControls();
-  }
+}
+
+function renderChoosing() {
+  renderTopbar();
+  renderSeats();
+  document.querySelector(".hand-dock").hidden = true;
+  $("choose-dock").hidden = false;
+  $("result").hidden = true;
+  const seats = room.seats ?? [];
+  const locked = seats.filter((seat) => seat.ready).length;
+  $("choose-status").textContent = room.you.ready
+    ? "已锁定，等待其他席位。"
+    : room.choices?.length ? "请选择你的武将" : "暂无可选武将，等待管理员启用更多武将。";
+  $("choose-progress-fill").style.width = `${seats.length ? (locked / seats.length) * 100 : 0}%`;
+  renderRoleChoices();
+  renderRoleControls();
 }
 
 function renderPreSeats(count, seats) {
@@ -600,10 +611,11 @@ function renderPreSeats(count, seats) {
     const computerSlot = three || (hulao && i !== hulaoBossSeat);
     if (three) slot.classList.add(i < 3 ? "warm" : "cool");
     if (hulao && i === hulaoBossSeat) slot.classList.add("hulao-boss");
+    const card = element("div", "pre-seat-card");
     if (!info) {
       slot.classList.add("empty");
-      slot.append(element("span", "pre-seat-tag", teamLabel || labels[i]));
-      if (three) slot.append(element("span", "pre-seat-role", "空席"));
+      card.append(element("span", "pre-seat-placeholder", "空席"));
+      slot.append(card, element("span", "pre-seat-name", teamLabel || labels[i]));
       if (computerSlot && room.isHost && room.phase === "waiting") {
         const add = element("button", "pill", "添加电脑");
         add.type = "button";
@@ -615,19 +627,13 @@ function renderPreSeats(count, seats) {
       container.append(slot);
       continue;
     }
-    const owner = info.bot ? "电脑" : info.isYou ? "你" : labels[i];
-    slot.append(element("span", "pre-seat-tag", teamLabel ? `${teamLabel}${info.isYou ? " · 你" : ""}` : `${i + 1} 号位 · ${owner}`));
     const role = roles.get(info.role);
-    if (role) {
-      slot.append(heroPortrait(role, true));
-      slot.append(element("span", "pre-seat-role", role.name));
-      slot.append(element("span", "pre-seat-name", info.name));
-      const hp = info.maxHp || role.hp;
-      slot.append(element("span", "pre-seat-tag", kingdomNames[role.kingdom] + " · " + hp + " 体力"));
-    } else {
-      if (!three || room.phase === "choosing") slot.append(element("span", "pre-seat-role", info.ready ? "已锁定" : info.bot ? "待选将" : "未选将"));
-      slot.append(element("span", "pre-seat-name", info.name));
-    }
+    if (role) card.append(heroPortrait(role, true));
+    else card.append(element("span", "pre-seat-placeholder", info.ready ? "已就绪" : "已入席"));
+    const state = info.owner ? ["owner", "房主"] : info.ready ? ["ready", "就绪"] : ["joined", "已入席"];
+    card.append(element("span", `pre-seat-state ${state[0]}`, state[1]));
+    slot.append(card, element("span", "pre-seat-name", info.name));
+    if (teamLabel) slot.append(element("span", "pre-seat-team", teamLabel));
     if (computerSlot && info.bot && room.isHost) {
       const remove = element("button", "pill", "移除电脑");
       remove.type = "button";
@@ -652,6 +658,7 @@ function renderThreePreparation() {
     : "邀请好友入席，或由房主安排电脑补位。六席齐备后由房主开始。";
   $("invite-strip").hidden = false;
   $("invite-code-text").textContent = room.code;
+  renderRoomTab();
   $("leave-early").disabled = busy;
   $("add-teammate").hidden = true;
   $("add-ai").hidden = !host || full;
@@ -661,8 +668,13 @@ function renderThreePreparation() {
   $("remove-ai").disabled = busy;
   $("start-three").hidden = !host;
   $("start-three").disabled = busy || !full;
-  $("choosing-room").hidden = true;
   renderPreSeats(6, room.seats);
+}
+
+function renderRoomTab() {
+  const mode = room.hulao ? "虎牢关" : room.threeVThree ? "3v3演武" : room.twoVTwo ? "2v2演武" : room.solo ? "单骑演武" : "1v1演武";
+  $("room-tab-title").textContent = mode;
+  $("room-tab-code").textContent = room.code ?? "";
 }
 
 /* ---------------- 牌桌渲染 ---------------- */
@@ -678,18 +690,16 @@ function buildSeatGear(info) {
     const type = cardInfo?.type ?? "";
     const row = element("div", `gear-row ${gearClass[type] ?? "gear"}`);
     if (cardInfo) row.title = `${typeNames[type] ?? "装备"}：${cardInfo.name}。${cardInfo.text}`;
-    const art = element("span", "gear-art");
-    art.append(cardArt(item.kind));
-    row.append(
-      art,
-      element("span", "gear-type", typeShort[type] ?? "装备"),
-      element("span", "gear-name", cardInfo?.name ?? item.kind)
-    );
     if (item.suit) {
       const red = item.suit === "heart" || item.suit === "diamond";
       row.append(element("span", `gear-rank${red ? " red" : ""}`, `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`));
     }
-    if (type === "weapon") row.append(element("span", "gear-range", `范围 ${cardInfo?.range ?? 1}`));
+    row.append(
+      element("span", "gear-name", cardInfo?.name ?? item.kind),
+      element("span", "gear-type", typeShort[type] ?? "装备")
+    );
+    const range = cardInfo?.text?.match(/攻击范围：(\d+)/)?.[1];
+    if (type === "weapon" && range) row.append(element("span", "gear-range", range));
     gear.append(row);
   }
   return gear;
@@ -728,6 +738,10 @@ function buildSeat(info) {
     card.append(element("span", "seat-kingdom", kingdomNames[role.kingdom]));
   } else {
     card.append(element("span", "seat-strip", info.ready ? "已锁定" : "未选将"));
+    if (room.phase === "choosing") {
+      const label = info.ready ? "已锁定" : info.isYou ? "请选择武将" : info.bot ? "待选将" : info.isAlly ? "队友" : "对手";
+      card.append(element("span", "seat-pending", label));
+    }
   }
   const relation = info.isYou ? "you" : info.isAlly ? "ally" : "foe";
   const relationText = info.isYou ? "你" : info.isAlly ? "友" : "敌";
@@ -743,6 +757,7 @@ function buildSeat(info) {
     hp.setAttribute("aria-hidden", "true");
     hp.title = `体力 ${info.hp}/${info.maxHp}`;
     for (let i = 0; i < info.maxHp; i++) hp.append(element("i", i < info.hp ? "hp-pip full" : "hp-pip"));
+    hp.append(element("b", "hp-num", `${Math.max(0, info.hp)}/${info.maxHp}`));
     card.append(hp);
   }
   const hand = element("span", "seat-hand", String(info.handCount));
@@ -781,6 +796,7 @@ function buildSeat(info) {
     avatar.append(skinButton);
   }
   const gear = buildSeatGear(info);
+  if (gear) card.append(gear);
   const meta = element("div", "seat-meta");
   const name = element("div", "seat-name");
   name.title = `${relationText} · ${info.name}`;
@@ -790,7 +806,7 @@ function buildSeat(info) {
   );
   meta.append(name);
 
-  if (info.distance) meta.append(element("div", "seat-distance", `距离 ${info.distance}`));
+  meta.append(element("div", "seat-order", `${info.seat + 1} 号位${info.distance ? ` · 距离 ${info.distance}` : ""}`));
   if (info.zaoxian) {
     const awakened = info.zaoxian === "awakened";
     const wake = element("span", `seat-wake ${info.zaoxian}`, awakened ? "凿险已觉醒" : "凿险待觉醒");
@@ -813,7 +829,6 @@ function buildSeat(info) {
     meta.append(zone);
   }
   seat.append(avatar);
-  if (gear) seat.append(gear);
   seat.append(meta);
   seat.addEventListener("mouseenter", () => showHeroTip(info, seat));
   seat.addEventListener("mouseleave", hideHeroTip);
@@ -922,6 +937,111 @@ function fxKeyFor(card) {
   if (!card) return "skill";
   if (equipTypes.has(card.type)) return "equip";
   return fxKinds[card.id] ?? "trick";
+}
+
+/* ---------------- 音效 ---------------- */
+
+const sfxStorageKey = "jiangguan.sfx";
+const sfxPrefs = { enabled: true, volume: 0.7 };
+try {
+  const saved = JSON.parse(localStorage.getItem(sfxStorageKey) ?? "null");
+  if (saved && typeof saved === "object") {
+    if (typeof saved.enabled === "boolean") sfxPrefs.enabled = saved.enabled;
+    if (typeof saved.volume === "number") sfxPrefs.volume = Math.min(1, Math.max(0, saved.volume));
+  }
+} catch {
+  // 隐私模式下读不到本地存储时沿用默认值。
+}
+
+function saveSfxPrefs() {
+  try {
+    localStorage.setItem(sfxStorageKey, JSON.stringify(sfxPrefs));
+  } catch {
+    // 存不了就只在本次会话内生效。
+  }
+}
+
+let sfxContext = null;
+let sfxMaster = null;
+
+function sfxAudio() {
+  if (!sfxContext) {
+    const Ctor = window.AudioContext ?? window.webkitAudioContext;
+    if (!Ctor) return null;
+    sfxContext = new Ctor();
+    sfxMaster = sfxContext.createGain();
+    sfxMaster.connect(sfxContext.destination);
+  }
+  if (sfxContext.state === "suspended") void sfxContext.resume();
+  sfxMaster.gain.value = sfxPrefs.volume;
+  return sfxContext;
+}
+
+function sfxTone(ctx, { type = "sine", from, to = from, duration, delay = 0, gain = 0.16 }) {
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  const start = ctx.currentTime + delay;
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, start);
+  if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, start + duration);
+  amp.gain.setValueAtTime(0.0001, start);
+  amp.gain.exponentialRampToValueAtTime(gain, start + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  osc.connect(amp).connect(sfxMaster);
+  osc.start(start);
+  osc.stop(start + duration + 0.03);
+}
+
+function sfxNoise(ctx, { duration, delay = 0, gain = 0.18, highpass = 1200 }) {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "highpass";
+  filter.frequency.value = highpass;
+  const amp = ctx.createGain();
+  amp.gain.value = gain;
+  source.connect(filter).connect(amp).connect(sfxMaster);
+  source.start(ctx.currentTime + delay);
+}
+
+const sfxVoices = {
+  slash(ctx) {
+    sfxNoise(ctx, { duration: 0.16, gain: 0.22, highpass: 1400 });
+    sfxTone(ctx, { type: "sawtooth", from: 520, to: 170, duration: 0.16, gain: 0.1 });
+  },
+  jink(ctx) {
+    sfxTone(ctx, { type: "triangle", from: 880, to: 1320, duration: 0.12, gain: 0.14 });
+  },
+  peach(ctx) {
+    sfxTone(ctx, { from: 523, to: 784, duration: 0.18, gain: 0.14 });
+    sfxTone(ctx, { from: 784, to: 1046, duration: 0.2, delay: 0.12, gain: 0.12 });
+  },
+  equip(ctx) {
+    sfxTone(ctx, { type: "square", from: 240, to: 190, duration: 0.08, gain: 0.08 });
+    sfxNoise(ctx, { duration: 0.08, delay: 0.02, gain: 0.1, highpass: 2600 });
+  },
+  trick(ctx) {
+    sfxTone(ctx, { type: "triangle", from: 440, duration: 0.14, gain: 0.12 });
+    sfxTone(ctx, { type: "triangle", from: 660, duration: 0.18, delay: 0.1, gain: 0.12 });
+  }
+};
+
+function playSfx(kind) {
+  if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
+  const ctx = sfxAudio();
+  if (!ctx) return;
+  (sfxVoices[kind] ?? sfxVoices.trick)(ctx);
+}
+
+const sfxKinds = { slash: "slash", jink: "jink", peach: "peach", equip: "equip" };
+
+// 浏览器要求先有用户操作才能出声，首次交互时解锁音频。
+for (const type of ["pointerdown", "keydown"]) {
+  window.addEventListener(type, () => { if (sfxPrefs.enabled) sfxAudio(); }, { once: true });
 }
 
 function typeClass(info) {
@@ -1125,6 +1245,7 @@ function animateCombat() {
   const src = seatOf(event.source);
   const dst = seatOf(event.target);
   const card = cards.get(event.card);
+  if (card) playSfx(sfxKinds[fxKeyFor(card)] ?? "trick");
   const skill = event.skill ? skillDisplayName(event.skill) : "";
   const name = skill || card?.name || "";
   const sourceName = seatName(src);
@@ -1351,14 +1472,17 @@ function renderTable() {
     note = "锁定武将后等待其余席位。";
   } else if (done) {
     title = room.won ? "对局胜利" : "对局结束";
-    if (room.hulao) note = room.won ? "联军攻破虎牢关。" : "吕布守住虎牢关。";
+    if (room.debugEnded) note = "房主已通过调试模式结束本局。";
+    else if (room.hulao) note = room.won ? "联军攻破虎牢关。" : "吕布守住虎牢关。";
     else if (room.surrendered) note = "已有一方认输。";
     else if (room.threeVThree?.timedOut) note = "对局已按限时规则裁定。";
     else note = "一方武将全部阵亡。";
-  } else if (room.pendingKind === "team-turn") {
-    const canClaim = (room.threeVThree?.turnChoices ?? []).includes(mySeat());
-    title = canClaim ? "本方行动权" : "等待对方行动";
-    note = canClaim ? "点击「由我行动」认领回合，或等待队友行动。" : "";
+  } else if (room.debugPausedAt && !active && !responding) {
+    title = "对局已暂停";
+    if (!room.isHost) note = "等待房主继续对局。";
+    else if (room.debugCanStep) note = "可让电脑响应一步，查看当前结算。";
+    else if (room.pending) note = `继续后由 ${seatName(room.pendingTargetSeat)} 响应。`;
+    else if (!room.you.dead) note = "可切到自己的回合试牌。";
   } else if (responding) {
     title = responseTitle ?? "完成响应";
     const hasResponse = room.hand.some((card) => card.playable) || (room.skills ?? []).length;
@@ -1415,9 +1539,6 @@ function renderTable() {
   $("turn-note").textContent = note;
   $("turn-note").hidden = Boolean(targeting);
   $("turn-title").parentElement.classList.toggle("active", active || responding || done);
-  $("deck-count").textContent = room.deckCount;
-  $("discard-count").textContent = room.discardCount;
-  $("last-discard").textContent = cards.get(room.lastDiscard)?.name ?? "—";
   $("hand-count").textContent = `手牌 ${room.hand.length}/${room.handLimit}`;
   const latest = (room.combatEvents ?? []).at(-1);
   if (!combatTimer && !combatQueue.length && latest && (!latest.type || latest.id <= lastAnimatedEventId)) renderPlayedCard(latest);
@@ -1538,6 +1659,8 @@ function renderGracePick() {
 
 function renderMatch() {
   const done = room.phase === "finished";
+  document.querySelector(".hand-dock").hidden = false;
+  $("choose-dock").hidden = true;
   const active = room.phase === "playing" && room.yourTurn && !room.pending && !room.you.dead;
   const responding = !done && room.responding;
   if (selectedSkill && !(room.skills ?? []).some((skill) => skill.id === selectedSkill.id && skill.choice === selectedSkill.choice)) {
@@ -1606,7 +1729,7 @@ function renderMatch() {
   $("normal-draw").disabled = busy;
   $("end-turn").hidden = !active || room.canDraw || discarding || Boolean(selectedSkill) || Boolean(targeting);
   $("end-turn").disabled = busy;
-  $("accept-hit").hidden = !responding || ["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick", "team-turn"].includes(room.pendingKind);
+  $("accept-hit").hidden = !responding || ["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick"].includes(room.pendingKind);
   $("accept-hit").disabled = busy;
   const acceptLabels = {
     guhuo: "不质疑", nullify: "允许生效", dying: room.pendingAimSeat === mySeat() ? "放弃自救" : "不救",
@@ -1618,17 +1741,6 @@ function renderMatch() {
     "jushou-offer": "不发动据守"
   };
   $("accept-hit").textContent = acceptLabels[room.pendingKind] ?? "承受伤害";
-  const teamOptions = $("team-turn-options");
-  const canClaim = (room.threeVThree?.turnChoices ?? []).includes(mySeat());
-  teamOptions.hidden = !canClaim;
-  teamOptions.replaceChildren();
-  if (canClaim) {
-    const option = element("button", "pill-gold", "由我行动");
-    option.type = "button";
-    option.disabled = busy;
-    option.addEventListener("click", () => action("team-turn"));
-    teamOptions.append(option);
-  }
   $("question").hidden = !room.canQuestion;
   $("question").disabled = busy;
   $("cancel-discard").hidden = !discarding;
@@ -1638,14 +1750,14 @@ function renderMatch() {
   $("cancel-target").hidden = !targeting && !selectedSkill;
   $("cancel-target").disabled = busy;
   $("surrender").hidden = done || (Boolean(room.hulao) && mySeat() !== 0);
-  $("surrender").disabled = busy || (room.you.dead && !room.hulao);
+  $("surrender").disabled = busy || Boolean(room.debugPausedAt) || (room.you.dead && !room.hulao);
   $("end-game").hidden = done || (Boolean(room.threeVThree || room.hulao) && !room.isHost);
   $("end-game").disabled = busy;
   $("toggle-log").hidden = false;
   $("toggle-log").disabled = false;
   updateTargetHint();
   $("target-hint").hidden = !targeting;
-  $("hand").classList.toggle("locked", done || room.you.dead);
+  $("hand").classList.toggle("locked", done || (Boolean(room.debugPausedAt) && !active && !responding) || room.you.dead);
   renderHand();
   renderGracePick();
   renderLogPanel();
@@ -1668,12 +1780,14 @@ function renderResult(done) {
   const card = $("result").querySelector(".result-card");
   const team = room.twoVTwo || room.threeVThree || room.hulao;
   const draw = room.threeVThree?.timedOut && !room.winner;
-  card.classList.toggle("defeat", !room.won && !draw);
-  $("result-kicker").textContent = room.hulao ? (room.won ? "虎牢关攻克" : "虎牢关失利")
+  const debugEnded = room.debugEnded;
+  card.classList.toggle("defeat", !debugEnded && !room.won && !draw);
+  $("result-kicker").textContent = debugEnded ? "调试模式" : room.hulao ? (room.won ? "虎牢关攻克" : "虎牢关失利")
     : draw ? "对局平分" : team ? (room.won ? "队伍获胜" : "队伍落败") : room.won ? "对局胜利" : "对局结束";
-  $("result-title").textContent = draw ? "平" : room.won ? "胜" : "败";
+  $("result-title").textContent = debugEnded ? "已结束" : draw ? "平" : room.won ? "胜" : "败";
   let note = "";
-  if (room.hulao) {
+  if (debugEnded) note = "房主已结束对局，可以在原房间再战。";
+  else if (room.hulao) {
     if (room.hulao.supplyEnded) note = "第二次洗牌后的回合已结束，联军补给耗尽。";
     else if (room.surrendered) note = "联军已认输。";
     else note = room.won ? "联军在决战阶段击败了吕布。" : "三名联军全部阵亡。";
@@ -1936,10 +2050,13 @@ function render() {
   if (!room || room.phase === "waiting" || room.phase === "choosing") hpCache.clear();
   if (!profile) {
     settingsOpen = false;
+    debugOnCreate = false;
     adminOpen = false;
   }
   const overlay = settingsOpen || adminOpen;
-  const preGame = Boolean(room && (room.phase === "waiting" || room.phase === "choosing"));
+  const waiting = Boolean(room && room.phase === "waiting");
+  const choosing = Boolean(room && room.phase === "choosing");
+  const preGame = waiting;
   $("entry").hidden = Boolean(room) || overlay;
   $("auth").hidden = Boolean(profile);
   $("lobby").hidden = !profile;
@@ -1964,6 +2081,13 @@ function render() {
   } else if (adminOpen) {
     renderAdmin();
   } else if (preGame) renderPreGame();
+  else if (choosing) {
+    $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao);
+    $("arena").classList.toggle("three-v-three", Boolean(room.threeVThree));
+    $("arena").classList.toggle("hulao", Boolean(room.hulao));
+    $("arena").classList.toggle("hulao-finale", false);
+    renderChoosing();
+  }
   else if (room) {
     $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao);
     $("arena").classList.toggle("three-v-three", Boolean(room.threeVThree));
@@ -1974,11 +2098,33 @@ function render() {
     hideHeroTip();
   }
   if (targeting && (!room || room.phase !== "playing")) targeting = null;
+  renderDebugControls();
+  renderDebugDeal();
+  renderDebugHero();
 }
 
 /* ---------------- 交互 ---------------- */
 
 function renderSettings() {
+  for (const tab of document.querySelectorAll("#settings .settings-tabs [role=tab]")) {
+    const active = tab.dataset.tab === settingsTab;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+  }
+  for (const panel of document.querySelectorAll("#settings .settings-panel")) {
+    panel.hidden = panel.dataset.tab !== settingsTab;
+  }
+
+  const sfxToggle = $("sfx-enabled");
+  const sfxSlider = $("sfx-volume");
+  sfxToggle.checked = sfxPrefs.enabled;
+  sfxSlider.value = String(Math.round(sfxPrefs.volume * 100));
+  sfxSlider.disabled = !sfxPrefs.enabled;
+  const sfxLabel = `${sfxSlider.value}%`;
+  $("sfx-volume-value").value = sfxLabel;
+  sfxSlider.setAttribute("aria-valuetext", sfxLabel);
+  sfxSlider.style.setProperty("--range-fill", `${sfxSlider.value}%`);
+
   const slider = $("ai-delay");
   const delay = slider.valueAsNumber;
   const label = `${(delay / 1000).toFixed(1)} 秒 / 步`;
@@ -1989,6 +2135,122 @@ function renderSettings() {
   $("ai-difficulty").disabled = busy;
   const difficulty = Number($("settings-form").elements.aiDifficulty.value);
   $("save-settings").disabled = busy || (delay === profile.aiDelayMs && difficulty === (profile.aiDifficulty ?? 1));
+
+  const debugEnabled = room ? Boolean(room.debugEnabled) : debugOnCreate;
+  $("toggle-debug").textContent = debugEnabled ? "关闭调试模式" : "打开调试模式";
+  $("toggle-debug").disabled = busy || Boolean(room && (!room.isHost || room.closed));
+  let status = debugEnabled ? "调试按钮显示在牌桌顶部。" : "开启后可从牌桌操作调试。";
+  if (!room) status = debugEnabled ? "下次建房时自动开启。" : "开启后对下一次建房生效。";
+  else if (room.closed) status = "房间已关闭。";
+  else if (!room.isHost) status = debugEnabled ? "本房间已开启调试，由房主操作。" : "房主可以开启调试模式。";
+  $("debug-status").textContent = status;
+}
+
+function renderDebugControls() {
+  const playing = room?.phase === "playing";
+  const visible = !$("match").hidden && room?.isHost && room.debugEnabled && !room.closed
+    && (playing || room.phase === "choosing");
+  $("debug-actions").hidden = !visible;
+  if (!visible) return;
+  const paused = Boolean(room.debugPausedAt);
+  const ownTools = paused && !room.you.dead;
+  $("debug-pause").hidden = !playing;
+  $("debug-pause").textContent = paused ? "继续对局" : "暂停对局";
+  $("open-debug-deal").hidden = !playing;
+  $("debug-turn").hidden = !ownTools || room.pending || room.yourTurn;
+  $("debug-step-response").hidden = !room.debugCanStep;
+  $("open-debug-hero").hidden = !ownTools;
+  for (const id of ["debug-pause", "debug-turn", "debug-step-response", "open-debug-deal", "debug-end"]) {
+    $(id).disabled = busy;
+  }
+  $("open-debug-hero").disabled = busy || room.pending;
+  $("open-debug-hero").title = room.pending ? "完成当前响应后可换将" : "";
+}
+
+function renderDebugDeal() {
+  const dialog = $("debug-deal-dialog");
+  if (!dialog.open) return;
+  if ($("match").hidden || !room?.isHost || !room.debugEnabled || room.phase !== "playing" || room.closed) {
+    dialog.close();
+    return;
+  }
+
+  const seats = (room.seats ?? []).filter((seat) => !seat.dead);
+  const target = $("debug-deal-target");
+  const previousTarget = target.value;
+  target.replaceChildren(...seats.map((seat) => {
+    const general = roles.get(seat.role);
+    const option = element("option", "", `${seat.isYou ? "自己" : seat.name}${general ? ` · ${general.name}` : ""}`);
+    option.value = seat.seat;
+    return option;
+  }));
+  target.value = seats.some((seat) => String(seat.seat) === previousTarget)
+    ? previousTarget : String(seats.find((seat) => seat.isYou)?.seat ?? seats[0]?.seat ?? "");
+  target.disabled = busy;
+
+  const deck = room.debugCards ?? [];
+  const available = new Set(deck.map((card) => card.id));
+  for (const id of debugSelectedCards) {
+    if (!available.has(id)) debugSelectedCards.delete(id);
+  }
+  const filter = $("debug-deal-filter");
+  const query = filter.value.trim().toLowerCase().split(/\s+/);
+  const list = $("debug-card-list");
+  const focused = document.activeElement?.dataset.debugCard;
+  const scroll = list.scrollTop;
+  const suitLabels = { spade: "黑桃", heart: "红桃", club: "梅花", diamond: "方块" };
+  list.replaceChildren();
+  for (const card of deck) {
+    const name = cards.get(card.kind)?.name ?? card.kind;
+    const rank = rankNames[card.rank] ?? "";
+    const face = `${name} ${suitNames[card.suit] ?? ""}${rank}`;
+    const keywords = `${face} ${suitLabels[card.suit] ?? ""}${rank}`.toLowerCase();
+    if (!query.every((word) => keywords.includes(word))) continue;
+    const label = element("label", "");
+    const checkbox = element("input", "");
+    checkbox.type = "checkbox";
+    checkbox.dataset.debugCard = card.id;
+    checkbox.checked = debugSelectedCards.has(card.id);
+    checkbox.disabled = busy;
+    label.append(checkbox, document.createTextNode(face));
+    list.append(label);
+  }
+  if (!list.children.length) list.append(element("p", "settings-hint", deck.length ? "没有符合筛选条件的牌。" : "牌堆暂无可发的牌。"));
+  list.scrollTop = scroll;
+  if (focused) list.querySelector(`[data-debug-card="${focused}"]`)?.focus({ preventScroll: true });
+  filter.disabled = busy;
+  $("debug-deal-count").textContent = `已选 ${debugSelectedCards.size} 张`;
+  $("debug-deal-submit").disabled = busy || !target.value || !debugSelectedCards.size;
+}
+
+function renderDebugHero() {
+  const dialog = $("debug-hero-dialog");
+  if (!dialog.open) return;
+  if ($("match").hidden || !room?.isHost || !room.debugEnabled || room.phase !== "playing" ||
+      !room.debugPausedAt || room.pending || room.closed || room.you.dead) {
+    dialog.close();
+    return;
+  }
+  const filter = $("debug-hero-filter");
+  const choice = $("debug-hero-choice");
+  const selected = choice.value;
+  const query = filter.value.trim().toLowerCase();
+  choice.replaceChildren();
+  for (const id of debugHeroIDs ?? []) {
+    const role = roles.get(id);
+    if (!role || role.id === room.you.role) continue;
+    const pack = packNames[role.pack] ?? role.pack;
+    if (!`${role.name} ${pack} ${role.id}`.toLowerCase().includes(query)) continue;
+    const option = element("option", "", `${role.name} · ${pack} · ${role.hp} 体力`);
+    option.value = id;
+    choice.append(option);
+  }
+  choice.value = selected;
+  filter.disabled = busy;
+  choice.disabled = busy || !choice.options.length;
+  $("debug-hero-submit").disabled = busy || !choice.value;
+  $("debug-hero-status").textContent = debugHeroError || (debugHeroIDs === null ? "正在读取已启用武将…"
+    : choice.options.length ? "" : "没有符合条件的武将。");
 }
 
 async function copyInvite(value, success) {
@@ -2057,6 +2319,92 @@ $("back-settings").addEventListener("click", () => {
   $("open-settings").focus({ preventScroll: true });
   window.scrollTo(0, settingsReturnY);
 });
+for (const tab of document.querySelectorAll("#settings .settings-tabs [role=tab]")) {
+  tab.addEventListener("click", () => {
+    settingsTab = tab.dataset.tab;
+    renderSettings();
+  });
+}
+$("sfx-enabled").addEventListener("change", (event) => {
+  sfxPrefs.enabled = event.currentTarget.checked;
+  saveSfxPrefs();
+  if (sfxPrefs.enabled) playSfx("jink");
+  renderSettings();
+});
+$("sfx-volume").addEventListener("input", (event) => {
+  sfxPrefs.volume = Number(event.currentTarget.value) / 100;
+  saveSfxPrefs();
+  renderSettings();
+});
+$("sfx-preview").addEventListener("click", () => {
+  for (const [kind, delay] of [["slash", 0], ["jink", 260], ["peach", 520], ["trick", 780]]) {
+    setTimeout(() => playSfx(kind), delay);
+  }
+});
+$("toggle-debug").addEventListener("click", () => {
+  if (room) action(room.debugEnabled ? "debug-disable" : "debug-enable");
+  else {
+    debugOnCreate = !debugOnCreate;
+    renderSettings();
+  }
+});
+$("debug-pause").addEventListener("click", () => action(room.debugPausedAt ? "debug-resume" : "debug-pause"));
+$("debug-turn").addEventListener("click", () => action("debug-turn"));
+$("debug-step-response").addEventListener("click", () => action("debug-step-response"));
+$("open-debug-deal").addEventListener("click", () => {
+  debugSelectedCards.clear();
+  $("debug-deal-filter").value = "";
+  $("debug-deal-target").value = "";
+  $("debug-deal-dialog").showModal();
+  renderDebugDeal();
+});
+$("debug-deal-filter").addEventListener("input", () => {
+  $("debug-card-list").scrollTop = 0;
+  renderDebugDeal();
+});
+$("debug-card-list").addEventListener("change", (event) => {
+  const checkbox = event.target;
+  if (!(checkbox instanceof HTMLInputElement)) return;
+  const id = Number(checkbox.dataset.debugCard);
+  if (checkbox.checked) debugSelectedCards.add(id);
+  else debugSelectedCards.delete(id);
+  renderDebugDeal();
+});
+$("debug-deal-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (busy || $("debug-deal-submit").disabled) return;
+  const target = Number($("debug-deal-target").value);
+  $("debug-deal-dialog").close();
+  action("debug-deal", { target, cardIds: [...debugSelectedCards] });
+});
+$("open-debug-hero").addEventListener("click", async () => {
+  const dialog = $("debug-hero-dialog");
+  const requestID = ++debugHeroRequest;
+  debugHeroIDs = null;
+  debugHeroError = "";
+  $("debug-hero-filter").value = "";
+  $("debug-hero-choice").replaceChildren();
+  dialog.showModal();
+  renderDebugHero();
+  try {
+    const data = await request(`${roomsPath}/debug/heroes`);
+    if (requestID === debugHeroRequest && dialog.open) debugHeroIDs = data.heroes;
+  } catch (error) {
+    if (requestID === debugHeroRequest && dialog.open) debugHeroError = error.message;
+  }
+  renderDebugHero();
+});
+$("debug-hero-filter").addEventListener("input", renderDebugHero);
+$("debug-hero-choice").addEventListener("change", () => {
+  $("debug-hero-submit").disabled = busy || !$("debug-hero-choice").value;
+});
+$("debug-hero-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (busy || $("debug-hero-submit").disabled) return;
+  const role = $("debug-hero-choice").value;
+  $("debug-hero-dialog").close();
+  action("debug-change-hero", { role });
+});
 $("ai-delay").addEventListener("input", () => {
   $("settings-status").textContent = "";
   renderSettings();
@@ -2109,11 +2457,12 @@ $("admin-tab-users").addEventListener("click", () => {
   render();
   void loadAdminUsers();
 });
-$("create-solo").addEventListener("click", () => void submit(roomsPath, { mode: "solo" }, (data) => setRoom(data.room)));
-$("create-room").addEventListener("click", () => void submit(roomsPath, { mode: "friend" }, (data) => setRoom(data.room)));
-$("create-team").addEventListener("click", () => void submit(roomsPath, { mode: "team" }, (data) => setRoom(data.room)));
-$("create-three").addEventListener("click", () => void submit(roomsPath, { mode: "3v3" }, (data) => setRoom(data.room)));
-$("create-hulao").addEventListener("click", () => void submit(roomsPath, { mode: "hulao" }, (data) => setRoom(data.room)));
+for (const [id, mode] of Object.entries({ "create-solo": "solo", "create-room": "friend", "create-team": "team", "create-three": "3v3", "create-hulao": "hulao" })) {
+  $(id).addEventListener("click", () => void submit(roomsPath, { mode, debugEnabled: debugOnCreate }, (data) => {
+    debugOnCreate = false;
+    setRoom(data.room);
+  }));
+}
 $("join-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void submit(`${roomsPath}/join`, { code: $("join-code").value }, (data) => setRoom(data.room));
@@ -2177,12 +2526,18 @@ $("surrender").addEventListener("click", () => {
 $("surrender-dialog").addEventListener("click", (event) => {
   if (event.target instanceof HTMLButtonElement && event.target.value === "surrender") action("surrender");
 });
-$("end-game").addEventListener("click", () => {
-  $("end-game-dialog").returnValue = "cancel";
-  $("end-game-dialog").showModal();
-});
-$("end-game-dialog").addEventListener("click", (event) => {
-  if (event.target instanceof HTMLButtonElement && event.target.value === "end-game") action("end-game");
+for (const id of ["end-game", "debug-end"]) {
+  $(id).addEventListener("click", () => {
+    const debug = id === "debug-end";
+    $("end-game-copy").textContent = debug ? "结束本局并保留房间，可以再战。" : "牌局会直接解散，不判定胜负，所有人回到大厅。";
+    $("confirm-end-game").value = id;
+    $("end-game-dialog").returnValue = "cancel";
+    $("end-game-dialog").showModal();
+  });
+}
+$("end-game-dialog").addEventListener("close", (event) => {
+  const type = event.currentTarget.returnValue;
+  if (type === "end-game" || type === "debug-end") action(type);
 });
 $("direction-dialog").addEventListener("close", (event) => {
   const move = areaMove;

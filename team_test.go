@@ -257,8 +257,8 @@ func TestTeamRoomFlow(t *testing.T) {
 		t.Fatalf("好友加入后应进入选将: %+v", joined)
 	}
 	ownerPick, guestPick := get(owner), get(guest)
-	if len(ownerPick.Choices) != 5 || len(guestPick.Choices) != 5 {
-		t.Fatalf("2v2 选将应各分发 5 名候选: owner=%v guest=%v", ownerPick.Choices, guestPick.Choices)
+	if len(ownerPick.Choices) != 7 || len(guestPick.Choices) != 7 {
+		t.Fatalf("2v2 选将应各分发 7 名候选: owner=%v guest=%v", ownerPick.Choices, guestPick.Choices)
 	}
 	act(owner, get(owner), move{Action: "choose", Role: ownerPick.Choices[0]})
 	act(guest, get(guest), move{Action: "choose", Role: guestPick.Choices[0]})

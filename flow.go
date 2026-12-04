@@ -8,18 +8,6 @@ import (
 )
 
 func (g *room) applyPending(seat int, action move) error {
-	if g.PendingKind == teamTurn {
-		if action.Action != teamTurn {
-			return requestError{http.StatusConflict, "请先认领本方的行动权"}
-		}
-		if !slices.Contains(g.threeVThreeAvailable(g.teamIndex(g.PendingTarget)), seat) {
-			return requestError{http.StatusConflict, "当前行动权不属于你"}
-		}
-		m := g.ThreeVThree
-		m.RegularSeat, m.Acted[seat], m.RightTurns = seat, true, m.RightTurns+1
-		g.startTurn(seat)
-		return nil
-	}
 	if seat != g.PendingTarget {
 		return requestError{http.StatusConflict, "请等待其他角色响应"}
 	}
@@ -877,9 +865,6 @@ func (g *room) stepAI(seat, difficulty int) error {
 		}
 	}
 	if g.Pending {
-		if g.PendingKind == teamTurn {
-			return g.apply(seat, move{Action: teamTurn})
-		}
 		if g.PendingKind == "grace" {
 			if c, ok := g.aiGracePick(); ok {
 				return g.apply(seat, move{Action: "grace", CardID: c.ID})

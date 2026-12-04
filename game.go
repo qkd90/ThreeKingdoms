@@ -218,6 +218,9 @@ type room struct {
 	Log               []string
 	CombatEvents      []combatEvent `json:",omitempty"`
 	AINextAt          int64         `json:",omitempty"`
+	DebugEnabled      bool          `json:",omitempty"`
+	DebugPausedAt     int64         `json:",omitempty"`
+	DebugEnded        bool          `json:",omitempty"`
 	Winner            int
 	Surrendered       bool
 	Closed            bool
@@ -646,6 +649,18 @@ func normalizeRoom(g *room) {
 		if g.ThreeVThree != nil && g.OwnerID == 0 {
 			g.OwnerID = g.ownerID()
 		}
+		// 旧版 3v3 等待认领行动权的状态无法继续，回到大厅由房主重新开始。
+		if g.ThreeVThree != nil && g.Pending && g.PendingKind == "team-turn" {
+			players := [seatLimit]player{}
+			for i := range seatLimit {
+				if p := &g.Players[i]; p.ID != 0 {
+					players[i] = player{ID: p.ID, Name: p.Name}
+				}
+			}
+			*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision + 1, Phase: waiting, OwnerID: g.OwnerID,
+				DisabledHeroes: g.DisabledHeroes, Players: players, Log: []string{"行动规则已更新，请房主重新开始"}}
+			return
+		}
 		// 旧版 3v3 的团队选将已改为各自选将，未选定武将的房间回到大厅重新开始。
 		if g.ThreeVThree != nil && g.Phase == choosing {
 			for i := range g.seatCount() {
@@ -703,7 +718,7 @@ func normalizeRoom(g *room) {
 	case occupied == g.seatCount():
 		phase = choosing
 	}
-	*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: phase, Solo: solo, TwoVTwo: team, DisabledHeroes: g.DisabledHeroes,
+	*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: phase, Solo: solo, TwoVTwo: team, DisabledHeroes: g.DisabledHeroes, DebugEnabled: g.DebugEnabled,
 		Players: players, Log: []string{"牌局已按新版规则重置，请重新选择武将"}}
 	if phase == choosing {
 		g.dealChoices()
@@ -789,7 +804,7 @@ func (g *room) fillChoices() {
 	if len(seats) == 0 {
 		return
 	}
-	total := min(len(available), 5*len(seats))
+	total := min(len(available), 7*len(seats))
 	limit := total / len(seats)
 	var counts [seatLimit]int
 	for i, seat := range seats {
@@ -953,7 +968,7 @@ func (g *room) removeComputer(seat int, action move) error {
 		return conflict("开局前可移除电脑")
 	}
 	host := g.Players[0]
-	*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: waiting,
+	*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: waiting, DebugEnabled: g.DebugEnabled,
 		Players: [seatLimit]player{{ID: host.ID, Name: host.Name}}, Log: []string{"电脑已离席，等待好友加入"}}
 	return nil
 }
@@ -1045,7 +1060,7 @@ func (g *room) applyAction(seat int, action move) error {
 			three := g.ThreeVThree != nil
 			hulao := g.Hulao != nil
 			*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: choosing, TwoVTwo: g.TwoVTwo, OwnerID: g.OwnerID, DisabledHeroes: g.DisabledHeroes,
-				Players: players, Log: []string{"双方同意再战，请选择武将"}}
+				DebugEnabled: g.DebugEnabled, Players: players, Log: []string{"双方同意再战，请选择武将"}}
 			if hulao {
 				g.resetHulaoLobby()
 				g.Log = []string{"联军同意再战"}
@@ -1061,8 +1076,9 @@ func (g *room) applyAction(seat int, action move) error {
 		if g.Players[1-seat].Rematch {
 			*g = room{
 				Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: choosing, Solo: g.Solo, DisabledHeroes: g.DisabledHeroes,
-				Players: [seatLimit]player{{ID: g.Players[0].ID, Name: g.Players[0].Name}, {ID: g.Players[1].ID, Name: g.Players[1].Name}},
-				Log:     []string{"双方同意再战，请选择武将"},
+				DebugEnabled: g.DebugEnabled,
+				Players:      [seatLimit]player{{ID: g.Players[0].ID, Name: g.Players[0].Name}, {ID: g.Players[1].ID, Name: g.Players[1].Name}},
+				Log:          []string{"双方同意再战，请选择武将"},
 			}
 			g.dealChoices()
 		}
@@ -1553,19 +1569,6 @@ func (g *room) aiSeat() int {
 		}
 	case playing:
 		if g.Pending {
-			if g.PendingKind == teamTurn {
-				// 行动权内有真人队友时等待其认领，避免电脑抢先行动。
-				available := g.threeVThreeAvailable(g.teamIndex(g.PendingTarget))
-				for _, seat := range available {
-					if !g.isComputer(seat) {
-						return -1
-					}
-				}
-				if len(available) > 0 {
-					return available[0]
-				}
-				return -1
-			}
 			t := g.PendingTarget
 			if !g.alive(t) {
 				return -1
@@ -1586,7 +1589,7 @@ func (g *room) aiSeat() int {
 }
 
 func (g *room) timedAISeat() int {
-	if g.Phase == playing {
+	if g.Phase == playing && g.DebugPausedAt == 0 {
 		return g.aiSeat()
 	}
 	return -1
@@ -1655,6 +1658,7 @@ type seatView struct {
 	Responding        bool           `json:"responding,omitempty"`
 	IsYou             bool           `json:"isYou,omitempty"`
 	IsAlly            bool           `json:"isAlly,omitempty"`
+	Owner             bool           `json:"owner,omitempty"`
 	Bot               bool           `json:"bot,omitempty"`
 	Rematch           bool           `json:"rematch,omitempty"`
 	Team              int            `json:"team,omitempty"`
@@ -1732,6 +1736,11 @@ type roomView struct {
 	Won               bool             `json:"won"`
 	Surrendered       bool             `json:"surrendered"`
 	Closed            bool             `json:"closed"`
+	DebugEnabled      bool             `json:"debugEnabled,omitempty"`
+	DebugPausedAt     int64            `json:"debugPausedAt,omitempty"`
+	DebugCanStep      bool             `json:"debugCanStep,omitempty"`
+	DebugEnded        bool             `json:"debugEnded,omitempty"`
+	DebugCards        []pileCardView   `json:"debugCards,omitempty"`
 	Log               []string         `json:"log"`
 	CombatEvents      []combatEvent    `json:"combatEvents,omitempty"`
 	AIWaitMS          *int64           `json:"aiWaitMs,omitempty"`
@@ -1780,19 +1789,32 @@ func (g *room) view(seat int) *roomView {
 	}
 	self := g.Players[seat]
 	teamBattle := g.seatCount() > 2
-	choosingTurn := g.Pending && g.PendingKind == teamTurn
+	paused := g.DebugPausedAt != 0
+	canAct := !paused || g.canPlayWhilePaused(seat)
+	yourTurn := g.Phase == playing && g.Turn == seat && !g.Pending && canAct
+	responding := g.Pending && g.PendingTarget == seat && canAct
 	v := &roomView{
 		Code: g.Code, Revision: g.Revision, Phase: g.Phase, Solo: g.Solo, TwoVTwo: g.TwoVTwo, You: public(self, true),
 		IsHost:     self.ID == g.ownerID(),
 		Hand:       make([]handView, 0, len(self.Hand)),
-		TurnNumber: g.TurnNumber, YourTurn: g.Phase == playing && g.Turn == seat && !choosingTurn, Pending: g.Pending, PendingKind: g.PendingKind,
-		Responding: g.Pending && g.PendingTarget == seat, CanQuestion: g.Pending && g.PendingKind == "guhuo" && g.PendingTarget == seat,
-		CanDraw:   g.Phase == playing && g.AwaitingDraw && g.Turn == seat && !g.Pending,
+		TurnNumber: g.TurnNumber, YourTurn: yourTurn, Pending: g.Pending, PendingKind: g.PendingKind,
+		Responding: responding, CanQuestion: responding && g.PendingKind == "guhuo",
+		CanDraw:   yourTurn && g.AwaitingDraw,
 		TianyiWon: g.Turn == seat && self.TianyiWon,
-		Skills:    g.skillActions(seat), HandLimit: g.handLimitFor(seat), Choices: g.Choices[seat],
+		Skills:    []skillAction{}, HandLimit: g.handLimitFor(seat), Choices: g.Choices[seat],
 		GracePool: pileCards(g.GracePool),
 		SkipPlay:  g.Phase == playing && g.Turn == seat && self.SkipPlay,
 		DeckCount: len(g.Deck), DiscardCount: len(g.Discard), Surrendered: g.Surrendered, Closed: g.Closed, Log: g.Log,
+		DebugEnabled: g.DebugEnabled, DebugPausedAt: g.DebugPausedAt, DebugEnded: g.DebugEnded,
+	}
+	if canAct {
+		v.Skills = g.skillActions(seat)
+	}
+	if v.IsHost && g.DebugEnabled && g.Phase == playing {
+		// 仅房主可挑选剩余牌，按牌 ID 排序以免显示真实牌堆顺序。
+		v.DebugCards = pileCards(g.Deck)
+		slices.SortFunc(v.DebugCards, func(a, b pileCardView) int { return a.ID - b.ID })
+		v.DebugCanStep = paused && g.Pending && g.aiSeat() >= 0
 	}
 	if g.timedAISeat() >= 0 {
 		wait := max(0, g.AINextAt-time.Now().UnixMilli())
@@ -1802,7 +1824,7 @@ func (g *room) view(seat int) *roomView {
 		v.YourTeam = g.teamIndex(seat)
 	}
 	if g.ThreeVThree != nil {
-		v.ThreeVThree = g.threeVThreeView(seat)
+		v.ThreeVThree = g.threeVThreeView()
 	}
 	if m := g.Hulao; m != nil {
 		v.Hulao = &hulaoView{Stage: m.Stage, Reshuffles: m.Reshuffles, RallyUsed: m.RallyUsed, SupplyEnded: m.SupplyEnded}
@@ -1814,7 +1836,8 @@ func (g *room) view(seat int) *roomView {
 		}
 		sv := seatView{Seat: i, Name: p.Name, Ready: p.Role != "", HandCount: len(p.Hand), Dead: p.Dead, Skin: p.Skin,
 			IsYou: i == seat, IsAlly: i != seat && g.sameTeam(i, seat), Bot: p.ID == computerID, Rematch: p.Rematch,
-			InTurn: g.Phase == playing && g.Turn == i && !choosingTurn, Responding: g.Pending && g.PendingTarget == i,
+			Owner:  p.ID != 0 && p.ID == g.ownerID(),
+			InTurn: g.Phase == playing && g.Turn == i, Responding: g.Pending && g.PendingTarget == i,
 		}
 		showRole := i == seat || g.Phase == playing || g.Phase == finished || g.Hulao != nil || (g.TwoVTwo && g.sameTeam(i, seat))
 		if showRole {
@@ -1896,7 +1919,7 @@ func (g *room) view(seat int) *roomView {
 		}
 	}
 	for _, c := range self.Hand {
-		h := handView{card: c, Suit: g.effectiveSuit(seat, c), Rank: c.rank(), Playable: g.canPlay(seat, c)}
+		h := handView{card: c, Suit: g.effectiveSuit(seat, c), Rank: c.rank(), Playable: canAct && g.canPlay(seat, c)}
 		if (g.ThreeVThree != nil || g.Hulao != nil) && h.Playable && !g.Pending {
 			switch c.Kind {
 			case "slash", "snatch", "dismantlement", "duel", "collateral", "indulgence", "supply_shortage":

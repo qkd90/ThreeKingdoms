@@ -172,7 +172,7 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	heroState(admin, humanChoice, false, http.StatusOK)
 	heroState(admin, botChoice, false, http.StatusOK)
 	refreshed := roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
-	if refreshed.Revision <= state.Revision || len(refreshed.Choices) != 5 || slices.Contains(refreshed.Choices, humanChoice) {
+	if refreshed.Revision <= state.Revision || len(refreshed.Choices) != 7 || slices.Contains(refreshed.Choices, humanChoice) {
 		t.Fatalf("停用后应替换尚未选定的候选: %+v", refreshed.Choices)
 	}
 	heroState(admin, humanChoice, false, http.StatusOK)
@@ -201,14 +201,14 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	state = roomCall(http.MethodPost, roomPath, map[string]string{"mode": "3v3"}, http.StatusCreated)
 	state = act(move{Action: "add-ai"}, http.StatusOK)
 	state = act(move{Action: startThree}, http.StatusOK)
-	if state.Phase != choosing || len(state.Choices) != 5 || slices.Contains(state.Choices, humanChoice) ||
+	if state.Phase != choosing || len(state.Choices) != 7 || slices.Contains(state.Choices, humanChoice) ||
 		slices.Contains(state.Choices, botChoice) || slices.Contains(state.Choices, alreadyChosen) {
 		t.Fatal("新开的 3v3 应过滤所有停用武将")
 	}
 	draftChoice := state.Choices[0]
 	heroState(admin, draftChoice, false, http.StatusOK)
 	state = roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
-	if len(state.Choices) != 5 || slices.Contains(state.Choices, draftChoice) {
+	if len(state.Choices) != 7 || slices.Contains(state.Choices, draftChoice) {
 		t.Fatal("3v3 候选里的停用武将应被替换")
 	}
 	heroState(admin, humanChoice, true, http.StatusOK)

@@ -694,8 +694,6 @@ func (t aiTactics) response() (move, bool) {
 	self := &g.Players[seat]
 	pass := move{Action: "accept"}
 	switch g.PendingKind {
-	case teamTurn:
-		return move{Action: teamTurn}, true
 	case "grace":
 		var best card
 		bestValue := 0

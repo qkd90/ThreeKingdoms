@@ -105,38 +105,109 @@
 
     <section id="settings" class="settings" aria-labelledby="settings-heading" hidden>
       <header class="settings-head">
-        <h1 id="settings-heading" tabindex="-1">设置</h1>
+        <h1 id="settings-heading" tabindex="-1">系统设置</h1>
         <button id="back-settings" class="pill" type="button">返回</button>
       </header>
-      <form id="settings-form" class="settings-form">
-        <div class="settings-field">
-          <label for="ai-delay">AI 出牌速度</label>
-          <output id="ai-delay-value" for="ai-delay" aria-live="off">2.0 秒 / 步</output>
+      <div class="settings-body">
+        <nav class="settings-tabs" role="tablist" aria-label="设置分类">
+          <button type="button" role="tab" id="settings-tab-system" data-tab="system" aria-controls="settings-panel-system" aria-selected="true">系统</button>
+          <button type="button" role="tab" id="settings-tab-skill" data-tab="skill" aria-controls="settings-panel-skill" aria-selected="false">技能</button>
+          <button type="button" role="tab" id="settings-tab-bind" data-tab="bind" aria-controls="settings-panel-bind" aria-selected="false">绑定</button>
+          <button type="button" role="tab" id="settings-tab-custom" data-tab="custom" aria-controls="settings-panel-custom" aria-selected="false">定制</button>
+          <button type="button" role="tab" id="settings-tab-official" data-tab="official" aria-controls="settings-panel-official" aria-selected="false">公众号</button>
+          <button type="button" role="tab" id="settings-tab-club" data-tab="club" aria-controls="settings-panel-club" aria-selected="false">小杀酒社</button>
+        </nav>
+        <div class="settings-panels">
+          <div id="settings-panel-system" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-system" data-tab="system">
+            <section class="settings-group" aria-labelledby="settings-sound-heading">
+              <h2 id="settings-sound-heading">声音设置</h2>
+              <div class="settings-row">
+                <label for="sfx-enabled">音效</label>
+                <input id="sfx-enabled" class="settings-switch" type="checkbox" checked>
+              </div>
+              <div class="settings-field">
+                <label for="sfx-volume">音效音量</label>
+                <output id="sfx-volume-value" for="sfx-volume" aria-live="off">70%</output>
+              </div>
+              <input id="sfx-volume" class="settings-range" type="range" min="0" max="100" step="5" value="70" aria-describedby="sfx-hint">
+              <div class="settings-row">
+                <button id="sfx-preview" class="pill" type="button">试听音效</button>
+                <span id="sfx-hint" class="settings-hint">出牌与响应时播放提示音。音乐与配音暂未开放。</span>
+              </div>
+            </section>
+            <section class="settings-group" aria-labelledby="settings-layout-heading">
+              <h2 id="settings-layout-heading">界面</h2>
+              <fieldset class="settings-choice" disabled>
+                <legend>欢乐座位</legend>
+                <label><input type="radio" name="seatLayout" checked><span>新版布局</span></label>
+                <label><input type="radio" name="seatLayout"><span>旧版布局</span></label>
+              </fieldset>
+              <fieldset class="settings-choice" disabled>
+                <legend>手牌区布局</legend>
+                <label><input type="radio" name="handLayout" checked><span>新版布局</span></label>
+                <label><input type="radio" name="handLayout"><span>旧版布局</span></label>
+              </fieldset>
+              <div class="settings-row">
+                <label for="quick-bubble">快捷气泡（2v2 局内触发）</label>
+                <input id="quick-bubble" class="settings-switch" type="checkbox" disabled>
+              </div>
+              <p class="settings-hint">以上选项暂未开放。</p>
+            </section>
+            <form id="settings-form" class="settings-group" aria-labelledby="settings-ai-heading">
+              <h2 id="settings-ai-heading">电脑</h2>
+              <div class="settings-field">
+                <label for="ai-delay">AI 出牌速度</label>
+                <output id="ai-delay-value" for="ai-delay" aria-live="off">2.0 秒 / 步</output>
+              </div>
+              <p id="ai-delay-hint" class="settings-hint">调整电脑每步行动的等待时间。</p>
+              <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2000" aria-describedby="ai-delay-hint">
+              <div class="settings-range-labels" aria-hidden="true"><span>更快</span><span>更慢</span></div>
+              <fieldset id="ai-difficulty" class="settings-difficulty" aria-describedby="ai-difficulty-hint">
+                <legend>AI 难度</legend>
+                <p id="ai-difficulty-hint" class="settings-hint">联机房间使用房主的设置，保存后从电脑的下一步行动生效。</p>
+                <label>
+                  <input type="radio" name="aiDifficulty" value="1" checked>
+                  <span><strong>1 · 基础</strong><small>维持现有水平，像熟练玩家一样出牌、配合和用技能。</small></span>
+                </label>
+                <label>
+                  <input type="radio" name="aiDifficulty" value="2">
+                  <span><strong>2 · 高手</strong><small>更仔细地选择出牌时机、目标和响应，优先保护队友。</small></span>
+                </label>
+                <label>
+                  <input type="radio" name="aiDifficulty" value="3">
+                  <span><strong>3 · 地狱</strong><small>根据公开牌和自己的手牌，推算对手的响应与救援机会。</small></span>
+                </label>
+              </fieldset>
+              <div class="settings-actions">
+                <button id="save-settings" class="pill-gold" type="submit" disabled>保存设置</button>
+                <span id="settings-status" role="status"></span>
+              </div>
+            </form>
+            <section class="settings-group settings-debug" aria-labelledby="settings-debug-heading">
+              <h2 id="settings-debug-heading">调试模式</h2>
+              <div class="settings-field">
+                <button id="toggle-debug" class="pill" type="button" aria-describedby="debug-status">打开调试模式</button>
+              </div>
+              <p id="debug-status" class="settings-hint" role="status"></p>
+            </section>
+          </div>
+          <div id="settings-panel-skill" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-skill" data-tab="skill" hidden>
+            <p class="settings-empty">技能设置暂未开放。</p>
+          </div>
+          <div id="settings-panel-bind" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-bind" data-tab="bind" hidden>
+            <p class="settings-empty">账号绑定暂未开放。</p>
+          </div>
+          <div id="settings-panel-custom" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-custom" data-tab="custom" hidden>
+            <p class="settings-empty">定制功能暂未开放，对局中点击武将牌旁的「肤」可更换皮肤。</p>
+          </div>
+          <div id="settings-panel-official" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-official" data-tab="official" hidden>
+            <p class="settings-empty">暂未开放。</p>
+          </div>
+          <div id="settings-panel-club" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-club" data-tab="club" hidden>
+            <p class="settings-empty">暂未开放。</p>
+          </div>
         </div>
-        <p id="ai-delay-hint" class="settings-hint">调整电脑每步行动的等待时间。</p>
-        <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2000" aria-describedby="ai-delay-hint">
-        <div class="settings-range-labels" aria-hidden="true"><span>更快</span><span>更慢</span></div>
-        <fieldset id="ai-difficulty" class="settings-difficulty" aria-describedby="ai-difficulty-hint">
-          <legend>AI 难度</legend>
-          <p id="ai-difficulty-hint" class="settings-hint">联机房间使用房主的设置，保存后从电脑的下一步行动生效。</p>
-          <label>
-            <input type="radio" name="aiDifficulty" value="1" checked>
-            <span><strong>1 · 基础</strong><small>维持现有水平，像熟练玩家一样出牌、配合和用技能。</small></span>
-          </label>
-          <label>
-            <input type="radio" name="aiDifficulty" value="2">
-            <span><strong>2 · 高手</strong><small>更仔细地选择出牌时机、目标和响应，优先保护队友。</small></span>
-          </label>
-          <label>
-            <input type="radio" name="aiDifficulty" value="3">
-            <span><strong>3 · 地狱</strong><small>根据公开牌和自己的手牌，推算对手的响应与救援机会。</small></span>
-          </label>
-        </fieldset>
-        <div class="settings-actions">
-          <button id="save-settings" class="pill-gold" type="submit" disabled>保存设置</button>
-          <span id="settings-status" role="status"></span>
-        </div>
-      </form>
+      </div>
     </section>
 
     <section id="admin" class="admin" aria-labelledby="admin-heading" hidden>
@@ -160,50 +231,55 @@
     </section>
 
     <section id="pre-game" class="pre" aria-labelledby="pre-heading" hidden>
-      <div class="pre-head">
-        <div>
-          <p class="pre-kicker" id="pre-kicker">牌局准备</p>
-          <h1 id="pre-heading">房间</h1>
-          <p id="pre-status" class="muted" aria-live="polite"></p>
+      <aside class="room-side">
+        <div class="room-tab">
+          <strong id="room-tab-title">演武</strong>
+          <span id="room-tab-code"></span>
+          <button id="room-collapse" type="button" class="room-up" aria-label="收起房间信息" title="暂未开放" disabled>▲</button>
         </div>
+        <h1 id="pre-heading" class="visually-hidden">房间</h1>
+        <p id="pre-kicker" class="room-kicker"></p>
+        <p id="pre-status" class="room-status" aria-live="polite"></p>
+        <dl class="room-info">
+          <div><dt>房间号：</dt><dd id="invite-code-text"></dd></div>
+          <div><dt>出牌限制：</dt><dd id="room-limit" title="暂未开放">—</dd></div>
+        </dl>
+        <label class="room-switch" title="暂未开放">
+          <span>查看队友手牌</span>
+          <input type="checkbox" id="room-peek" disabled>
+          <span class="room-switch-ui" aria-hidden="true"></span>
+        </label>
         <div class="pre-actions">
           <button id="add-teammate" type="button" class="pill" hidden>添加电脑队友</button>
           <button id="add-ai" type="button" class="pill" hidden>添加两个电脑</button>
           <button id="remove-ai" type="button" class="pill" hidden>移除电脑</button>
-          <button id="leave-early" type="button" class="pill">离开房间</button>
           <button id="start-three" type="button" class="pill-gold" hidden>开始</button>
+          <button id="leave-early" type="button" class="pill">离开房间</button>
         </div>
-      </div>
-      <div id="invite-strip" class="invite-strip">
-        <div class="invite-code"><span>房间号</span><strong id="invite-code-text"></strong></div>
-        <div class="invite-actions">
+        <div id="invite-strip" class="invite-actions">
           <button id="copy-code" type="button" class="pill">复制房间号</button>
           <button id="copy-link" type="button" class="pill-gold">复制邀请链接</button>
         </div>
-      </div>
-      <div id="pre-seats" class="pre-seats" aria-label="席位"></div>
-      <p id="pre-hint" class="pre-hint" aria-live="polite"></p>
-      <div id="choosing-room" class="choosing" hidden>
-        <div class="section-top"><h2>选择武将</h2><p id="choose-status" class="muted" aria-live="polite"></p></div>
-        <div id="roles" class="roles" role="group" aria-label="本次候选武将"></div>
-        <button id="lock-role" type="button" class="cta" disabled>锁定武将</button>
+      </aside>
+      <div class="room-main">
+        <button id="last-game" type="button" class="room-last" disabled title="暂未开放">上局详情</button>
+        <div id="pre-seats" class="pre-seats" aria-label="席位"></div>
+        <p id="pre-hint" class="pre-hint" aria-live="polite"></p>
       </div>
     </section>
 
     <section id="match" class="match" aria-labelledby="match-heading" hidden>
       <h1 id="match-heading" class="visually-hidden">对战牌桌</h1>
+      <div id="debug-actions" class="debug-actions" role="group" aria-label="牌桌调试" hidden>
+        <button id="debug-pause" class="pill" type="button">暂停对局</button>
+        <button id="debug-turn" class="pill" type="button" hidden>切到我的回合</button>
+        <button id="debug-step-response" class="pill" type="button" hidden>电脑响应一步</button>
+        <button id="open-debug-deal" class="pill-gold" type="button" aria-haspopup="dialog">自定义发牌</button>
+        <button id="open-debug-hero" class="pill" type="button" aria-haspopup="dialog" hidden>更换武将</button>
+        <button id="debug-end" class="pill-danger" type="button" aria-haspopup="dialog">结束对局</button>
+      </div>
       <div id="arena" class="arena">
         <div class="arena-field">
-          <div class="table-piles" aria-label="牌堆与弃牌">
-            <div class="pile-stack deck">
-              <span class="stack-card" aria-hidden="true"></span>
-              <div class="stack-copy"><span>牌堆</span><strong id="deck-count">0</strong></div>
-            </div>
-            <div class="pile-stack discard">
-              <span class="stack-card" aria-hidden="true"></span>
-              <div class="stack-copy"><span>弃牌</span><strong id="discard-count">0</strong><small id="last-discard"></small></div>
-            </div>
-          </div>
           <div id="round-badge" class="round-badge" hidden>
             <span class="round-badge-card" aria-hidden="true"></span>
             <div class="round-badge-copy">
@@ -243,7 +319,6 @@
               <button id="question" type="button" class="pill" hidden>质疑</button>
               <button id="accept-hit" type="button" class="pill" hidden>承受伤害</button>
             </div>
-            <div id="team-turn-options" class="turn-actions-sub" hidden></div>
             <div id="target-hint" class="target-hint" hidden>
               <span id="target-copy">选择目标</span>
             </div>
@@ -276,6 +351,14 @@
               </div>
             </div>
           </div>
+        </div>
+        <div id="choose-dock" class="choose-dock" hidden>
+          <div class="choose-head">
+            <p id="choose-status" class="choose-status" aria-live="polite"></p>
+            <button id="lock-role" type="button" class="cta" disabled>锁定武将</button>
+          </div>
+          <div id="roles" class="roles" role="group" aria-label="本次候选武将"></div>
+          <div class="choose-progress" aria-hidden="true"><span id="choose-progress-fill"></span></div>
         </div>
         <div id="result" class="result" hidden>
           <div class="result-card">
@@ -325,7 +408,41 @@
     <p id="end-game-copy">牌局会直接解散，不判定胜负，所有人回到大厅。</p>
     <form method="dialog" class="dialog-actions">
       <button value="cancel" class="pill" autofocus>取消</button>
-      <button value="end-game" class="pill-danger">结束牌局</button>
+      <button id="confirm-end-game" value="end-game" class="pill-danger">结束牌局</button>
+    </form>
+  </dialog>
+  <dialog id="debug-deal-dialog" aria-labelledby="debug-deal-heading">
+    <div class="dialog-top">
+      <h2 id="debug-deal-heading">自定义发牌</h2>
+      <form method="dialog"><button class="pill">取消</button></form>
+    </div>
+    <form id="debug-deal-form">
+      <div class="debug-deal-fields">
+        <label>接收角色<select id="debug-deal-target"></select></label>
+        <label>筛选牌堆<input id="debug-deal-filter" type="search" placeholder="牌名、花色或点数" autocomplete="off" autofocus></label>
+      </div>
+      <div id="debug-card-list" class="debug-card-list" role="group" aria-label="牌堆中的牌"></div>
+      <div class="dialog-actions debug-deal-actions">
+        <p id="debug-deal-count" class="settings-hint" role="status"></p>
+        <button id="debug-deal-submit" class="pill-gold" type="submit" disabled>发到手牌</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="debug-hero-dialog" aria-labelledby="debug-hero-heading">
+    <div class="dialog-top">
+      <h2 id="debug-hero-heading">更换自己的武将</h2>
+      <form method="dialog"><button class="pill">取消</button></form>
+    </div>
+    <p class="settings-hint">换将后按新武将重置体力和技能状态，保留手牌、装备和判定牌。</p>
+    <form id="debug-hero-form">
+      <div class="debug-deal-fields debug-hero-fields">
+        <label>搜索武将<input id="debug-hero-filter" type="search" placeholder="武将名或武将包" autocomplete="off" autofocus></label>
+        <label>已启用武将<select id="debug-hero-choice" size="7" required></select></label>
+      </div>
+      <div class="dialog-actions debug-deal-actions">
+        <p id="debug-hero-status" class="settings-hint" role="status"></p>
+        <button id="debug-hero-submit" class="pill-gold" type="submit" disabled>确认换将</button>
+      </div>
     </form>
   </dialog>
 </body>
