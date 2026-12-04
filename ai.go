@@ -21,15 +21,21 @@ func (g *room) discardPublic(cards ...card) {
 	g.rememberPublicDiscards(cards...)
 }
 
+type publicPass struct {
+	Turn      int
+	HandCount int
+}
+
 type aiTactics struct {
-	game      *room
-	seat      int
-	remaining map[string]int
-	unseen    int
+	game       *room
+	seat       int
+	countCards bool
+	remaining  map[string]int
+	unseen     int
 }
 
 func (g *room) aiTactics(seat, difficulty int) aiTactics {
-	t := aiTactics{game: g, seat: seat, remaining: make(map[string]int)}
+	t := aiTactics{game: g, seat: seat, countCards: difficulty == aiHell, remaining: make(map[string]int)}
 	for _, entry := range standardDeck {
 		if g.ThreeVThree == nil || entry.kind != "lightning" {
 			t.remaining[entry.kind]++
@@ -45,7 +51,7 @@ func (g *room) aiTactics(seat, difficulty int) aiTactics {
 	for _, c := range g.Players[seat].Hand {
 		subtract(c.Kind)
 	}
-	if difficulty == aiHell {
+	if t.countCards {
 		for _, kind := range g.PublicDiscards {
 			subtract(kind)
 		}
@@ -93,6 +99,10 @@ func (t aiTactics) responseChance(target int, kind string, need int) float64 {
 		if target != g.Turn && g.hasSkill(target, "jijiu") {
 			count += (t.unseen - count) / 2
 		}
+	case "nullification":
+		if g.hasSkill(target, "kanpo") {
+			count += (t.unseen - count) / 2
+		}
 	}
 	for _, c := range g.Players[target].equipment() {
 		if kind == "slash" && g.hasSkill(target, "wusheng") && g.isRed(target, c) ||
@@ -130,7 +140,15 @@ func (t aiTactics) responseChance(target int, kind string, need int) float64 {
 			chance[hits+1] += inc
 		}
 	}
-	return chance[need]
+	probability := chance[need]
+	if t.countCards {
+		// 放弃响应也可能是在保留手牌，因此只下调概率。
+		if pass, ok := g.PublicPasses[target][kind]; ok && g.TurnNumber-pass.Turn <= 1 &&
+			len(g.Players[target].Hand) <= pass.HandCount {
+			probability *= 0.55
+		}
+	}
+	return probability
 }
 
 func (t aiTactics) damageValue(target, damage int) float64 {
@@ -387,6 +405,10 @@ func (t aiTactics) cardMove() (move, float64) {
 						consider(m, 4+t.damageValue(victim, 1)/4)
 					}
 				}
+				if t.countCards && c.Kind != "slash" && c.Kind != "collateral" {
+					// 对方无懈可击的机会越高，锦囊越适合作为试探。
+					score *= 1 - 0.35*t.responseChance(target, "nullification", 1)
+				}
 				consider(m, score)
 			}
 			if limit := g.maxSlashTargets(seat); c.Kind == "slash" && limit > 1 && len(slashTargets) > 1 {
@@ -553,6 +575,31 @@ func (t aiTactics) play() move {
 						score += 1.5
 					}
 				}
+			case "tiaoxin":
+				if !ally && g.areaCardCount(target) > 0 {
+					attack := t.responseChance(target, "slash", 1)
+					score = 4.5 * (1 - attack)
+					if t.responseChance(seat, "jink", 1) == 0 {
+						score -= attack * t.damageValue(seat, 1)
+					}
+				}
+			case "luanwu":
+				for other := range g.seatCount() {
+					if other == seat || !g.alive(other) {
+						continue
+					}
+					strike := 0.0
+					if len(g.chaosTargets(other)) > 0 {
+						strike = t.responseChance(other, "slash", 1)
+					}
+					damage := t.damageValue(other, 1) * (1 - strike)
+					if g.sameTeam(seat, other) {
+						score -= 1.35 * damage
+					} else {
+						score += damage - strike*t.damageValue(seat, 1)
+					}
+				}
+				score -= 2.5
 			case "quhu", "tianyi":
 				if !ally && len(p.Hand) > 0 && cardRank(selected[0]) >= 10 {
 					if option.ID == "quhu" {
@@ -708,7 +755,8 @@ func (t aiTactics) response() (move, bool) {
 		aim := g.PendingAim
 		ally := g.sameTeam(seat, aim)
 		kind := g.PendingDeclared
-		beneficial := kind == "ex_nihilo" || kind == "god_salvation" || kind == "amazing_grace"
+		beneficial := kind == "ex_nihilo" || kind == "god_salvation" || kind == "amazing_grace" ||
+			kind == "iron_chain" && g.Players[aim].Chained
 		wantEffect := ally == beneficial
 		if wantEffect == (g.PendingNullCount%2 == 0) ||
 			kind == "god_salvation" && g.Players[aim].HP >= g.Players[aim].MaxHP {
@@ -765,10 +813,21 @@ func (t aiTactics) response() (move, bool) {
 		}
 	case "benghuai":
 		choice := "hp"
-		if self.HP < self.MaxHP || self.HP <= 1 {
+		if self.HP < self.MaxHP {
 			choice = "max-hp"
 		}
 		return move{Action: "skill", Skill: "benghuai", Choice: choice}, true
+	case "fanjian":
+		cost := 0.0
+		for _, c := range append(slices.Clone(self.Hand), self.equipment()...) {
+			if g.effectiveSuit(seat, c) == g.PendingDeclared {
+				cost += 0.45 * float64(aiCardValue(c))
+			}
+		}
+		if self.HP > 1 && cost > t.damageValue(seat, 1) {
+			return pass, true
+		}
+		return move{Action: "skill", Skill: "fanjian", Choice: "discard-suit"}, true
 	case "jieming", "fangzhu":
 		best, highest := -1, 0
 		for _, option := range g.skillActions(seat) {

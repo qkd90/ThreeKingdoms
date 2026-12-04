@@ -129,7 +129,7 @@
           </label>
           <label>
             <input type="radio" name="aiDifficulty" value="3">
-            <span><strong>3 · 地狱</strong><small>记住公开牌，推算对手的响应与救援机会。</small></span>
+            <span><strong>3 · 地狱</strong><small>根据公开牌和自己的手牌，推算对手的响应与救援机会。</small></span>
           </label>
         </fieldset>
         <div class="settings-actions">
@@ -167,6 +167,7 @@
           <button id="add-ai" type="button" class="pill" hidden>添加两个电脑</button>
           <button id="remove-ai" type="button" class="pill" hidden>移除电脑</button>
           <button id="leave-early" type="button" class="pill">离开房间</button>
+          <button id="start-three" type="button" class="pill-gold" hidden>开始</button>
         </div>
       </div>
       <div id="invite-strip" class="invite-strip">
@@ -183,11 +184,6 @@
         <div id="roles" class="roles" role="group" aria-label="本次候选武将"></div>
         <button id="lock-role" type="button" class="cta" disabled>锁定武将</button>
       </div>
-      <section id="three-choosing" class="choosing" aria-labelledby="three-choose-title" hidden>
-        <div class="section-top"><h2 id="three-choose-title"></h2><p id="three-choose-status" class="muted" aria-live="polite"></p></div>
-        <div id="three-picks" class="three-picks"></div>
-        <div id="three-choose-controls"></div>
-      </section>
     </section>
 
     <section id="match" class="match" aria-labelledby="match-heading" hidden>
@@ -233,6 +229,11 @@
               </div>
             </div>
           </div>
+          <section id="three-choosing" class="three-draft-panel" aria-labelledby="three-choose-title" hidden>
+            <div class="section-top"><h2 id="three-choose-title" tabindex="-1">选将</h2><p id="three-choose-status" class="muted" aria-live="polite"></p></div>
+            <div id="three-picks" class="three-picks"></div>
+            <div id="three-choose-controls"></div>
+          </section>
           <p id="combat-callout" class="combat-callout" aria-live="polite"></p>
         </div>
         <div class="hand-dock">
@@ -269,6 +270,7 @@
                 <div class="dock-tools">
                   <span id="hand-count" class="hand-count"></span>
                   <button id="toggle-log" type="button" class="pill" aria-controls="log-panel" aria-expanded="true">战报</button>
+                  <button id="leave-draft" type="button" class="pill" hidden>离开房间</button>
                   <button id="surrender" type="button" class="pill">认输</button>
                   <button id="end-game" type="button" class="pill">结束牌局</button>
                 </div>

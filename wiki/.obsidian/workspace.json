@@ -27,12 +27,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "卡牌说明.md",
+                "file": "玩法/3v3-组队.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "卡牌说明"
+              "title": "3v3-组队"
             }
           }
         ],
@@ -206,11 +206,12 @@
   },
   "active": "6d1e921c8b7e8c43",
   "lastOpenFiles": [
-    "玩法/虎牢关.md",
-    "玩法/3v3-组队.md",
     "玩法/2v2-组队.md",
     "玩法/1v1-好友对战.md",
     "玩法/1v1-单人对弈.md",
+    "玩法/3v3-组队.md",
+    "卡牌说明.md",
+    "玩法/虎牢关.md",
     "玩法",
     "规则说明.md",
     "file:D:/github/ThreeKingdoms/AGENTS.md",
@@ -234,7 +235,6 @@
     "模型训练/CGM-ShiftBoost/全天偏移识别.md",
     "模型训练/CGM-ShiftBoost/全天偏移测试结果.md",
     "使用与部署/部署.md.tmp.35764.1796284063678",
-    "模型训练/CGM-ShiftBoost/整体偏移训练与佩戴测试.md",
     "算法论文/Multidimensional continuous glucose.pdf",
     "算法论文/预测前沿探索.pdf",
     "算法论文/评估时序基础模型与多模态饮食上下文用于CGM预测.pdf",

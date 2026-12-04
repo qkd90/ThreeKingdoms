@@ -1,9 +1,9 @@
 # 知识卡导出索引文件
 schema_version: 1
 locale: zh-CN
-commit: 1f9e7770e0d021888a18ca39b633be7330d071a2
+commit: 7ff819896a482ea6bfc849d6cd712052fde36d99
 branch: main
-exported_at: "2026-12-04T09:30:52Z"
+exported_at: "2026-12-04T10:01:59Z"
 modules:
     root:
         dir_name: 江关对弈游戏项目（Go 单服务 + Web 前端）
@@ -22,8 +22,8 @@ modules:
         depends_on: []
         related_to: []
     server:
-        dir_name: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）
-        title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）
+        dir_name: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营与虎牢关）
+        title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营与虎牢关）
         scope:
             - main.go
             - admin.go
@@ -40,7 +40,7 @@ modules:
         depends_on: []
         related_to:
             - path: web_client
-              reason: 前端通过 HTTP 调用服务端的 net/http 路由（登录、房间管理、牌局状态机、管理员后台等 REST 接口）完成整场对弈流程。
+              reason: web_client 前端通过 fetch('/api/room','/api/admin/users','/api/login','/api/logout','/api/session') 等 REST 接口与 server 交互；main.go 用 net/http 注册对应路由并返回 JSON。
     web_client:
         dir_name: Web 前端客户端（江关对弈）
         title: Web 前端客户端（江关对弈）

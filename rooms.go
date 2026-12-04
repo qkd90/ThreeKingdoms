@@ -45,17 +45,30 @@ func findMembership(ctx context.Context, db interface {
 
 func (g *room) save(ctx context.Context, tx *sql.Tx) error {
 	g.AINextAt = 0
-	if g.Phase == playing && g.aiSeat() >= 0 {
-		var delay int64
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
-			(SELECT ai_delay_ms FROM user_settings WHERE user_id = ?), ?)`,
-			g.Players[0].ID, defaultAIDelayMS).Scan(&delay); err != nil {
-			return err
+	if g.timedAISeat() >= 0 {
+		// 逐步展示电脑选将，再按房主设置的间隔结算对战行动。
+		delay := int64(650)
+		if g.Phase == playing {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
+				(SELECT ai_delay_ms FROM user_settings WHERE user_id = ?), ?)`,
+				g.ownerID(), defaultAIDelayMS).Scan(&delay); err != nil {
+				return err
+			}
 		}
 		g.AINextAt = time.Now().UnixMilli() + delay
 	}
 	if n := len(g.Discard); n > 0 {
 		g.rememberPublicDiscards(g.Discard[n-1])
+	}
+	for seat, passes := range g.PublicPasses {
+		for kind, pass := range passes {
+			if g.TurnNumber-pass.Turn > 1 || len(g.Players[seat].Hand) > pass.HandCount {
+				delete(passes, kind)
+			}
+		}
+		if len(passes) == 0 {
+			delete(g.PublicPasses, seat)
+		}
 	}
 	g.Revision++
 	data, err := json.Marshal(g)
@@ -144,6 +157,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 		game.Log = []string{"2v2 房间已创建，等待好友加入或添加电脑"}
 	}
 	if input.Mode == "3v3" {
+		game.OwnerID = account.ID
 		game.ThreeVThree = &threeVThree{}
 		game.Log = []string{"3v3 房间已创建，等待好友加入或添加电脑"}
 	}
@@ -230,7 +244,7 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) 
 	joinSeat := 1
 	if game.ThreeVThree != nil {
 		joinSeat = -1
-		for _, candidate := range [...]int{3, 1, 4, 2, 5} {
+		for _, candidate := range [...]int{3, 1, 4, 2, 5, 0} {
 			if game.Players[candidate].ID == 0 {
 				joinSeat = candidate
 				break
@@ -300,8 +314,8 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 	if aiStep {
 		var current *roomView
 		if game != nil && game.Code == action.Code && game.Revision == action.Revision &&
-			game.Phase == playing && game.AINextAt <= time.Now().UnixMilli() {
-			botSeat = game.aiSeat()
+			game.AINextAt <= time.Now().UnixMilli() {
+			botSeat = game.timedAISeat()
 		}
 		// 两名玩家可能同时请求推进行动。只结算一次，其他请求同步最新牌局。
 		if botSeat < 0 {
@@ -318,7 +332,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 	}
 	var response roomResponse
 	if action.Action == "end-game" {
-		if (game.ThreeVThree != nil || game.Hulao != nil) && seat != 0 {
+		if (game.ThreeVThree != nil || game.Hulao != nil) && account.ID != game.ownerID() {
 			return requestError{http.StatusConflict, "只有房主可以解散房间"}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE code = ?`, game.Code); err != nil {
@@ -334,7 +348,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		if game.Phase == playing {
 			return requestError{http.StatusConflict, "进行中的对战可以稍后重连，也可以认输后离开"}
 		}
-		if game.Solo || game.Closed || (seat == 0 && game.Phase != finished) {
+		if game.Solo || game.Closed || (account.ID == game.ownerID() && game.Phase != finished) {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE code = ?`, game.Code); err != nil {
 				return err
 			}
@@ -373,7 +387,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			var difficulty int
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
 				(SELECT ai_difficulty FROM user_settings WHERE user_id = ?), ?)`,
-				game.Players[0].ID, aiStandard).Scan(&difficulty); err != nil {
+				game.ownerID(), aiStandard).Scan(&difficulty); err != nil {
 				return err
 			}
 			if err := game.stepAI(botSeat, difficulty); err != nil {
@@ -382,6 +396,24 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		} else {
 			if err := game.apply(seat, action); err != nil {
 				return err
+			}
+			if action.Action == startThree {
+				// 整体改写座次，避免交换两个真人席位时撞上唯一约束。
+				if _, err := tx.ExecContext(ctx, `DELETE FROM room_seats WHERE room_code = ?`, game.Code); err != nil {
+					return err
+				}
+				for i, p := range game.Players {
+					if p.ID <= 0 || game.isComputer(i) {
+						continue
+					}
+					if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats(user_id, room_code, seat) VALUES (?, ?, ?)`,
+						p.ID, game.Code, i); err != nil {
+						return err
+					}
+					if p.ID == account.ID {
+						seat = i
+					}
+				}
 			}
 			if err := game.chooseAI(); err != nil {
 				return err

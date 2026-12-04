@@ -42,6 +42,7 @@ func (c card) rank() int {
 
 type combatEvent struct {
 	ID       int    `json:"id"`
+	Type     string `json:"type,omitempty"`
 	Source   int    `json:"source"`
 	Target   int    `json:"target"`
 	Card     string `json:"card,omitempty"`
@@ -167,6 +168,7 @@ type room struct {
 	Code              string
 	Revision          int
 	Phase             string
+	OwnerID           int64               `json:",omitempty"`
 	Choices           [seatLimit][]string `json:",omitempty"`
 	Solo              bool
 	TwoVTwo           bool
@@ -191,7 +193,8 @@ type room struct {
 	DrawCount         int
 	Deck              []card
 	Discard           []card
-	PublicDiscards    map[int]string `json:",omitempty"`
+	PublicDiscards    map[int]string                `json:",omitempty"`
+	PublicPasses      map[int]map[string]publicPass `json:",omitempty"`
 	TurnDiscards      []card
 	LastDamageCard    *card  `json:",omitempty"`
 	LastSlashCard     *card  `json:",omitempty"`
@@ -228,6 +231,13 @@ type move struct {
 	Direction string   `json:"direction,omitempty"`
 	Target    int      `json:"target"`
 	Targets   []int    `json:"targets,omitempty"`
+}
+
+func (g *room) ownerID() int64 {
+	if g.OwnerID != 0 {
+		return g.OwnerID
+	}
+	return g.Players[0].ID
 }
 
 func (g *room) seatCount() int {
@@ -596,6 +606,7 @@ func (g *room) attackRange(seat int) int {
 func (g *room) startGame(first int) {
 	g.Deck = nil
 	g.PublicDiscards = nil
+	g.PublicPasses = nil
 	for _, entry := range standardDeck {
 		if g.ThreeVThree != nil && entry.kind == "lightning" {
 			continue
@@ -626,6 +637,14 @@ func (g *room) startGame(first int) {
 // normalizeRoom 把旧版存档迁移到当前规则；旧牌局无法兼容时回到等待或选将。
 func normalizeRoom(g *room) {
 	if g.Version == roomVersion {
+		if g.ThreeVThree != nil && g.OwnerID == 0 {
+			g.OwnerID = g.ownerID()
+			// 旧房间尚未决定选将顺序时，回到大厅等待房主开始。
+			if g.Phase == choosing && g.ThreeVThree.Stage == draftOrder {
+				g.Phase, g.ThreeVThree = waiting, &threeVThree{}
+				g.Revision++
+			}
+		}
 		if g.Phase == choosing && g.ThreeVThree == nil {
 			need := false
 			for i := range g.seatCount() {
@@ -700,7 +719,7 @@ func (g *room) maybeStartGame() {
 }
 
 func (g *room) maybeStartChoosing() {
-	if g.Phase != waiting || g.seatCount() == 2 {
+	if g.Phase != waiting || g.ThreeVThree != nil || g.seatCount() == 2 {
 		return
 	}
 	for i := range g.seatCount() {
@@ -709,16 +728,6 @@ func (g *room) maybeStartChoosing() {
 		}
 	}
 	g.Phase = choosing
-	if g.ThreeVThree != nil {
-		pool := make([]string, 0, len(roles))
-		for _, role := range roles {
-			pool = append(pool, role.ID)
-		}
-		rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
-		g.ThreeVThree = &threeVThree{Stage: draftOrder, Pool: slices.Clone(pool[:threeVThreeDraft])}
-		g.record("六席齐备，请暖方主帅决定选将先后")
-		return
-	}
 	g.dealChoices()
 	if g.Hulao != nil {
 		g.record("三名联军已入席，请从五名候选武将中选择")
@@ -764,19 +773,24 @@ func (g *room) humanLocked() bool {
 
 func (g *room) addComputer(seat int, action move) error {
 	conflict := func(message string) error { return requestError{http.StatusConflict, message} }
-	if seat != 0 {
+	if g.Players[seat].ID != g.ownerID() {
 		return conflict("只有房主可以添加电脑")
 	}
 	if g.ThreeVThree != nil || g.Hulao != nil {
 		if g.Phase != waiting || action.Target < 0 || action.Target >= g.seatCount() {
 			return conflict("只能在等待时为有效的空席添加电脑")
 		}
-		if action.Target != 0 && g.Players[action.Target].ID != 0 {
+		all := action.Target == 0 && action.Choice != "seat"
+		if !all && g.Players[action.Target].ID != 0 {
 			return conflict("该席位已有角色")
 		}
-		for i := 1; i < g.seatCount(); i++ {
-			if g.Players[i].ID == 0 && (action.Target == 0 || action.Target == i) {
-				g.Players[i] = player{ID: computerID, Name: fmt.Sprintf("电脑%d号", i+1)}
+		for i := range g.seatCount() {
+			if g.Players[i].ID == 0 && (all || action.Target == i) {
+				name := fmt.Sprintf("电脑%d号", i+1)
+				for n := 1; slices.ContainsFunc(g.Players[:], func(p player) bool { return p.ID == computerID && p.Name == name }); n++ {
+					name = fmt.Sprintf("电脑%d号", n)
+				}
+				g.Players[i] = player{ID: computerID, Name: name}
 			}
 		}
 		g.record("电脑已入席")
@@ -823,7 +837,7 @@ func (g *room) addComputer(seat int, action move) error {
 
 func (g *room) removeComputer(seat int, action move) error {
 	conflict := func(message string) error { return requestError{http.StatusConflict, message} }
-	if seat != 0 {
+	if g.Players[seat].ID != g.ownerID() {
 		return conflict("只有房主可以移除电脑")
 	}
 	if g.ThreeVThree != nil || g.Hulao != nil {
@@ -831,11 +845,12 @@ func (g *room) removeComputer(seat int, action move) error {
 			return conflict("只能在开局前移除电脑")
 		}
 		removed := false
-		for i := 1; i < g.seatCount(); i++ {
+		all := action.Target == 0 && action.Choice != "seat"
+		for i := range g.seatCount() {
 			if g.Hulao != nil && i == hulaoBossSeat {
 				continue
 			}
-			if g.isComputer(i) && (action.Target == 0 || action.Target == i) {
+			if g.isComputer(i) && (all || action.Target == i) {
 				g.Players[i] = player{}
 				removed = true
 			}
@@ -848,7 +863,7 @@ func (g *room) removeComputer(seat int, action move) error {
 			g.record("电脑队友已离席，补齐后重新选将")
 		} else {
 			g.Phase, g.ThreeVThree = waiting, &threeVThree{}
-			g.record("电脑已离席，下次六席齐备后重新选将")
+			g.record("电脑已离席，请补齐席位")
 		}
 		return nil
 	}
@@ -926,6 +941,8 @@ func (g *room) applyAction(seat int, action move) error {
 		return g.addComputer(seat, action)
 	case "remove-ai":
 		return g.removeComputer(seat, action)
+	case startThree:
+		return g.startThreeVThree(seat)
 	case draftOrder, draftPick, deployTeam, openBattle:
 		return g.applyThreeVThreeChoice(seat, action)
 	case "choose":
@@ -969,7 +986,7 @@ func (g *room) applyAction(seat int, action move) error {
 			}
 			three := g.ThreeVThree != nil
 			hulao := g.Hulao != nil
-			*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: choosing, TwoVTwo: g.TwoVTwo,
+			*g = room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: choosing, TwoVTwo: g.TwoVTwo, OwnerID: g.OwnerID,
 				Players: players, Log: []string{"双方同意再战，请选择武将"}}
 			if hulao {
 				g.resetHulaoLobby()
@@ -977,7 +994,7 @@ func (g *room) applyAction(seat int, action move) error {
 				g.maybeStartChoosing()
 			} else if three {
 				g.Phase, g.ThreeVThree = waiting, &threeVThree{}
-				g.maybeStartChoosing()
+				g.Log = []string{"双方同意再战，等待房主开始"}
 			} else {
 				g.dealChoices()
 			}
@@ -1467,6 +1484,19 @@ func (g *room) isComputer(seat int) bool {
 func (g *room) aiSeat() int {
 	switch g.Phase {
 	case choosing:
+		if m := g.ThreeVThree; m != nil {
+			if m.Stage == deployTeam {
+				for team, lineup := range m.Lineups {
+					seat := team * threeVThreeTeamSize
+					if len(lineup) == 0 && g.isComputer(seat) {
+						return seat
+					}
+				}
+			} else if seat := m.decisionSeat(); g.isComputer(seat) {
+				return seat
+			}
+			return -1
+		}
 		if g.Solo {
 			if g.Players[1].Role == "" {
 				return 1
@@ -1495,6 +1525,13 @@ func (g *room) aiSeat() int {
 		if g.isComputer(g.Turn) && g.alive(g.Turn) {
 			return g.Turn
 		}
+	}
+	return -1
+}
+
+func (g *room) timedAISeat() int {
+	if g.Phase == playing || g.Phase == choosing && g.ThreeVThree != nil {
+		return g.aiSeat()
 	}
 	return -1
 }
@@ -1597,6 +1634,7 @@ type roomView struct {
 	Code              string           `json:"code"`
 	Revision          int              `json:"revision"`
 	Phase             string           `json:"phase"`
+	IsHost            bool             `json:"isHost"`
 	Solo              bool             `json:"solo"`
 	TwoVTwo           bool             `json:"twoVTwo,omitempty"`
 	ThreeVThree       *threeVThreeView `json:"threeVThree,omitempty"`
@@ -1677,8 +1715,9 @@ func (g *room) view(seat int) *roomView {
 	choosingTurn := g.Pending && g.PendingKind == teamTurn
 	v := &roomView{
 		Code: g.Code, Revision: g.Revision, Phase: g.Phase, Solo: g.Solo, TwoVTwo: g.TwoVTwo, You: public(self, true),
+		IsHost:     self.ID == g.ownerID(),
 		Hand:       make([]handView, 0, len(self.Hand)),
-		TurnNumber: g.TurnNumber, YourTurn: g.Turn == seat && !choosingTurn, Pending: g.Pending, PendingKind: g.PendingKind,
+		TurnNumber: g.TurnNumber, YourTurn: g.Phase == playing && g.Turn == seat && !choosingTurn, Pending: g.Pending, PendingKind: g.PendingKind,
 		Responding: g.Pending && g.PendingTarget == seat, CanQuestion: g.Pending && g.PendingKind == "guhuo" && g.PendingTarget == seat,
 		CanDraw:   g.Phase == playing && g.AwaitingDraw && g.Turn == seat && !g.Pending,
 		TianyiWon: g.Turn == seat && self.TianyiWon,
@@ -1687,7 +1726,7 @@ func (g *room) view(seat int) *roomView {
 		SkipPlay:  g.Phase == playing && g.Turn == seat && self.SkipPlay,
 		DeckCount: len(g.Deck), DiscardCount: len(g.Discard), Surrendered: g.Surrendered, Closed: g.Closed, Log: g.Log,
 	}
-	if g.Phase == playing && g.aiSeat() >= 0 {
+	if g.timedAISeat() >= 0 {
 		wait := max(0, g.AINextAt-time.Now().UnixMilli())
 		v.AIWaitMS = &wait
 	}
@@ -1731,7 +1770,7 @@ func (g *room) view(seat int) *roomView {
 			}
 		}
 		if m := g.ThreeVThree; m != nil {
-			sv.Team, sv.Captain, sv.Acted = g.teamIndex(i), i%threeVThreeTeamSize == 0, m.Acted[i]
+			sv.Team, sv.Captain, sv.Acted = g.teamIndex(i), g.Phase != waiting && i%threeVThreeTeamSize == 0, m.Acted[i]
 			if g.Phase == choosing && (m.Stage == openBattle || g.sameTeam(i, seat)) {
 				if lineup := m.Lineups[sv.Team]; len(lineup) == threeVThreeTeamSize {
 					sv.Role, sv.Ready = lineup[i%threeVThreeTeamSize], true

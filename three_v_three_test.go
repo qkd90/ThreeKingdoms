@@ -61,48 +61,79 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 	}
 	state := call(app.createRoom, 0, map[string]string{"mode": "3v3"}, http.StatusCreated)
 	join := map[string]string{"code": state.Code}
+	act(0, move{Action: startThree}, http.StatusConflict)
 	for _, seat := range []int{3, 1, 4, 2, 5} {
 		state = call(app.joinRoom, seat, join, http.StatusOK)
 		if !slices.ContainsFunc(state.Seats, func(v seatView) bool { return v.IsYou && v.Seat == seat }) {
 			t.Fatalf("玩家未入座 %d，席位为 %+v", seat, state.Seats)
 		}
 	}
-	if state.Phase != choosing || state.ThreeVThree.Stage != draftOrder || len(state.ThreeVThree.Pool) != 18 {
-		t.Fatalf("六席齐备后应由暖方决定选将顺序，状态为 %+v", state.ThreeVThree)
+	if state.Phase != waiting || state.ThreeVThree.Stage != "" || len(state.ThreeVThree.Pool) != 0 ||
+		slices.ContainsFunc(state.Seats, func(v seatView) bool { return v.Captain }) {
+		t.Fatalf("六席齐备后应留在大厅等待房主开始，状态为 %+v", state)
 	}
+	act(3, move{Action: startThree}, http.StatusConflict)
 	act(4, move{Action: "leave"}, http.StatusOK)
 	if view := get(2); view.Phase != waiting || len(view.Seats) != 5 || view.Closed {
-		t.Fatal("前锋离席后应保留其他席位并重新等待")
+		t.Fatal("成员离席后应保留其他成员并重新等待")
 	}
 	call(app.joinRoom, 4, join, http.StatusOK)
-	act(1, move{Action: draftOrder, Target: 0}, http.StatusConflict)
-	state = act(0, move{Action: draftOrder, Target: 3}, http.StatusOK)
+	state = act(0, move{Action: startThree}, http.StatusOK)
+	if !state.IsHost || state.Phase != choosing || state.ThreeVThree.Stage != draftOrder ||
+		len(state.ThreeVThree.Pool) != 23 || state.TurnNumber != 0 || len(state.Hand) != 0 {
+		t.Fatalf("房主开始后应先分配身份和候选，状态为 %+v", state)
+	}
+	pool := slices.Clone(state.ThreeVThree.Pool)
+	slices.Sort(pool)
+	if len(slices.Compact(pool)) != 23 {
+		t.Fatal("候选武将应有 23 名且互不重复")
+	}
+	var accountAt [seatLimit]int
+	for i, account := range players {
+		view := get(i)
+		index := slices.IndexFunc(view.Seats, func(v seatView) bool { return v.IsYou })
+		if index < 0 || view.Seats[index].Name != account.Name || view.YourTeam != i/3 || view.IsHost != (i == 0) {
+			t.Fatalf("换座后应按账号保留房主与阵营，账号 %d 看到 %+v", i, view)
+		}
+		seat := view.Seats[index]
+		if seat.Captain != (seat.Seat%3 == 0) {
+			t.Fatalf("牌桌身份与实际座次不一致: %+v", seat)
+		}
+		accountAt[seat.Seat] = i
+	}
+	act(0, move{Action: startThree}, http.StatusConflict)
+	warmCaptain, coolCaptain := accountAt[0], accountAt[3]
+	act(accountAt[1], move{Action: draftOrder, Target: 0}, http.StatusConflict)
+	state = act(warmCaptain, move{Action: draftOrder, Target: 3}, http.StatusOK)
 	for i, seat := range []int{3, 0, 0, 3, 3, 0, 0, 3, 3, 0, 0, 3} {
-		if state.ThreeVThree.DecisionSeat != seat || len(state.ThreeVThree.Pool) != 18-i {
+		if state.ThreeVThree.DecisionSeat != seat || len(state.ThreeVThree.Pool) != 23-i {
 			t.Fatalf("第 %d 次挑将顺序错误，状态为 %+v", i+1, state.ThreeVThree)
 		}
-		state = act(seat, move{Action: draftPick, Role: state.ThreeVThree.Pool[0]}, http.StatusOK)
+		state = act(accountAt[seat], move{Action: draftPick, Role: state.ThreeVThree.Pool[0]}, http.StatusOK)
 		if i == 0 {
-			act(0, move{Action: draftPick, Role: state.ThreeVThree.Picks[1][0]}, http.StatusBadRequest)
+			act(warmCaptain, move{Action: draftPick, Role: state.ThreeVThree.Picks[1][0]}, http.StatusBadRequest)
 		}
 	}
 	warm, cool := state.ThreeVThree.Picks[0], state.ThreeVThree.Picks[1]
-	act(0, move{Action: deployTeam, Roles: []string{warm[0], warm[0], cool[0]}}, http.StatusBadRequest)
-	act(0, move{Action: deployTeam, Roles: warm[:3]}, http.StatusOK)
-	if enemy := get(3); !enemy.ThreeVThree.Ready[0] || enemy.Seats[0].Role != "" {
+	act(warmCaptain, move{Action: deployTeam, Roles: []string{warm[0], warm[0], cool[0]}}, http.StatusBadRequest)
+	act(warmCaptain, move{Action: deployTeam, Roles: warm[:3]}, http.StatusOK)
+	if enemy := get(coolCaptain); !enemy.ThreeVThree.Ready[0] || enemy.Seats[0].Role != "" {
 		t.Fatal("双方锁定前对方的布阵应保密")
 	}
-	state = act(3, move{Action: deployTeam, Roles: cool[:3]}, http.StatusOK)
+	state = act(coolCaptain, move{Action: deployTeam, Roles: cool[:3]}, http.StatusOK)
 	if state.ThreeVThree.Stage != openBattle || state.Seats[0].Role != warm[0] {
 		t.Fatal("双方锁定后应同时公布阵容")
 	}
-	state = act(3, move{Action: openBattle, Target: 3}, http.StatusOK)
+	state = act(coolCaptain, move{Action: openBattle, Target: 3}, http.StatusOK)
 	if state.Phase != playing || !state.YourTurn || state.ThreeVThree.Round != 1 || state.ThreeVThree.DeadlineAt <= state.ThreeVThree.OvertimeAt ||
 		state.You.MaxHP != roleByID(cool[0]).HP+1 || state.Seats[0].MaxHP != roleByID(warm[0]).HP+1 {
 		t.Fatalf("首回合、计时或主帅体力错误，状态为 %+v", state.ThreeVThree)
 	}
-	act(4, move{Action: "surrender"}, http.StatusConflict)
-	act(3, move{Action: "end-game"}, http.StatusConflict)
+	act(accountAt[4], move{Action: "surrender"}, http.StatusConflict)
+	act(coolCaptain, move{Action: "end-game"}, http.StatusConflict)
+	if warmCaptain != 0 {
+		act(warmCaptain, move{Action: "end-game"}, http.StatusConflict)
+	}
 	if err := app.db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -110,18 +141,73 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after := get(3); after.Revision != state.Revision || after.ThreeVThree.DeadlineAt != state.ThreeVThree.DeadlineAt || !after.YourTurn {
+	if after := get(coolCaptain); after.Revision != state.Revision || after.ThreeVThree.DeadlineAt != state.ThreeVThree.DeadlineAt || !after.YourTurn {
 		t.Fatal("重新打开数据库后应恢复当前行动和截止时间")
 	}
-	state = act(3, move{Action: "surrender"}, http.StatusOK)
+	state = act(coolCaptain, move{Action: "surrender"}, http.StatusOK)
 	if state.Phase != finished || !get(2).Won || get(4).Won {
 		t.Fatal("冷方主帅认输后应按阵营判胜负")
 	}
 	for seat := range players {
 		state = act(seat, move{Action: "rematch"}, http.StatusOK)
 	}
-	if state.Phase != choosing || state.ThreeVThree.Stage != draftOrder || len(state.Seats) != 6 {
-		t.Fatal("六人同意后应保留原席位回到选将")
+	if state.Phase != waiting || state.ThreeVThree.Stage != "" || len(state.Seats) != 6 {
+		t.Fatal("六人同意后应保留原阵营，等待房主开始")
+	}
+	refill := warmCaptain
+	if refill == 0 {
+		refill = accountAt[1]
+	}
+	act(refill, move{Action: "leave"}, http.StatusOK)
+	refilled := call(app.joinRoom, refill, join, http.StatusOK)
+	if refilled.Phase != waiting || refilled.YourTeam != 0 || len(refilled.Seats) != 6 {
+		t.Fatal("随机换座后应能补回暖方空席")
+	}
+	for account := 1; account < len(players); account++ {
+		act(account, move{Action: "leave"}, http.StatusOK)
+	}
+	act(0, move{Action: "add-ai"}, http.StatusOK)
+	state = act(0, move{Action: startThree}, http.StatusOK)
+	if state.Phase != choosing || state.ThreeVThree.Stage != draftOrder || len(state.ThreeVThree.Pool) != 23 {
+		t.Fatal("电脑主帅也应先进入牌桌选将")
+	}
+	warmIsHuman := state.Seats[0].IsYou
+	if warmIsHuman {
+		state = act(0, move{Action: draftOrder, Target: 3}, http.StatusOK)
+	}
+	if state.AIWaitMS == nil {
+		t.Fatal("电脑选将应安排独立行动")
+	}
+	if _, err := app.db.ExecContext(t.Context(), `UPDATE rooms SET state = CAST(
+		json_set(CAST(state AS TEXT), '$.AINextAt', 0) AS BLOB) WHERE code = ?`, state.Code); err != nil {
+		t.Fatal(err)
+	}
+	state = act(0, move{Action: "advance-ai"}, http.StatusOK)
+	poolSize := 23
+	if warmIsHuman {
+		poolSize--
+	}
+	if state.Phase != choosing || state.ThreeVThree.Stage != draftPick || len(state.ThreeVThree.Pool) != poolSize {
+		t.Fatal("每次只应推进一个电脑选将操作")
+	}
+	if out := act(0, move{Action: "leave"}, http.StatusOK); out != nil || get(0) != nil {
+		t.Fatal("房主应能从随机位置解散房间")
+	}
+}
+
+func TestThreeVThreeLegacyDraftMigration(t *testing.T) {
+	g := room{Version: roomVersion, Phase: choosing, Revision: 5, ThreeVThree: &threeVThree{Stage: draftOrder}}
+	g.Players[0].ID = 12
+	started := g
+	started.ThreeVThree = &threeVThree{Stage: draftPick, Picks: [2][]string{{"zhangfei"}, nil}}
+	normalizeRoom(&g)
+	if g.Phase != waiting || g.ThreeVThree.Stage != "" || g.OwnerID != 12 || g.Revision != 6 {
+		t.Fatal("尚未选将的旧房间应等房主开始，并更新房间版本")
+	}
+	normalizeRoom(&started)
+	if started.Phase != choosing || started.ThreeVThree.Stage != draftPick ||
+		!slices.Equal(started.ThreeVThree.Picks[0], []string{"zhangfei"}) || started.OwnerID != 12 {
+		t.Fatal("旧房间已开始的选将应保留进度和房主")
 	}
 }
 

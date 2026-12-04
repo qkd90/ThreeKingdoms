@@ -69,6 +69,16 @@
 .combat-slash.fx-skill { --fx1: #ffe9b6cc; --fx2: #fff8e0; --fxglow: #ffd884; }
 
 /* 特殊形状 */
+.combat-slash.fx-slash::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 220px; height: 7px; translate: -50% -50%; rotate: -32deg;
+  border-radius: 50%; background: linear-gradient(90deg, transparent, #fff 30%, #ffe9b6 55%, transparent);
+  filter: drop-shadow(0 0 10px #ffd884); animation: blade-streak .42s ease-out both;
+}
+@keyframes blade-streak {
+  0% { scale: 0 1; opacity: 0; }
+  40% { scale: 1 1; opacity: 1; }
+  100% { scale: 1 .2; opacity: 0; }
+}
 .combat-slash.fx-jink::before, .combat-slash.fx-nullify::before {
   background: radial-gradient(circle, transparent 40%, var(--fx1) 45%, var(--fx2) 50%, transparent 58%);
   animation: shield-pop .5s ease-out both;

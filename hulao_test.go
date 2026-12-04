@@ -84,12 +84,15 @@ func TestHulaoTurnOrderAndHealthShift(t *testing.T) {
 	g := hulaoTestBattle()
 	g.Players[1].Dead = true
 	g.ExtraTurnTarget = 3
-	for _, want := range []int{2, hulaoBossSeat, 2, hulaoBossSeat, 0} {
+	for step, want := range []int{2, hulaoBossSeat, 2, hulaoBossSeat, 0} {
 		if err := g.apply(g.Turn, move{Action: "end", DiscardID: g.autoDiscardIDs(g.Turn)}); err != nil {
 			t.Fatal(err)
 		}
 		if g.Turn != want || g.Pending {
 			t.Fatalf("应轮到席位 %d，当前为 %d，等待 %s", want, g.Turn, g.PendingKind)
+		}
+		if step == 1 && len(g.Players[hulaoBossSeat].Hand) != 1 {
+			t.Fatal("守关阶段的吕布单回合基础摸一张牌")
 		}
 	}
 	boss := &g.Players[hulaoBossSeat]

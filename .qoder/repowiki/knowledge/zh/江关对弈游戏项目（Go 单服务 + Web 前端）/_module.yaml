@@ -45,7 +45,7 @@ kk_cards:
         title: 江关对弈 Web 前端样式系统（CSS + CSS Variables 设计令牌）
     logging_system:
         id: 7b4d7c94-a7de-4a64-85c2-4659963274ff
-        title: 标准库 log 简单输出，无统一日志框架
+        title: 标准库 log 简单输出，无统一日志框架（本轮新增功能未引入新日志点）
 kk_repo_cards:
     - build_system
     - configuration_system

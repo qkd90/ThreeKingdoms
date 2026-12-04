@@ -1378,7 +1378,7 @@ func (g *room) randomDiscard(source, victim int) bool {
 		return false
 	}
 	g.removeCard(victim, c)
-	g.Discard = append(g.Discard, c)
+	g.discardPublic(c)
 	g.record(fmt.Sprintf("%s 随机弃置了 %s 的「%s」", g.Players[source].Name, p.Name, cardByID(c.Kind).Name))
 	g.onCardLost(victim, c)
 	return true
@@ -1404,7 +1404,7 @@ func (g *room) dismantle(source, target int) bool {
 		return false
 	}
 	g.removeCard(target, c)
-	g.Discard = append(g.Discard, c)
+	g.discardPublic(c)
 	g.record(fmt.Sprintf("%s 弃置了 %s 的一张牌「%s」", g.Players[source].Name, p.Name, cardByID(c.Kind).Name))
 	g.onCardLost(target, c)
 	return true
@@ -1532,16 +1532,20 @@ func (g *room) judge(seat int, want string) (card, bool) {
 		}
 		replacement := p.Hand[index]
 		p.Hand = slices.Delete(p.Hand, index, index+1)
+		skill := "guicai"
 		if hasGuidao {
 			g.receiveCards(i, c)
 			g.record(p.Name + " 发动「鬼道」，替换判定牌")
+			skill = "guidao"
 		} else {
 			g.Discard = append(g.Discard, c)
 			g.record(p.Name + " 发动「鬼才」，替换判定牌")
 		}
+		g.recordCombat(combatEvent{Type: "replace", Source: i, Target: seat, Card: replacement.Kind, Suit: replacement.suit(), Rank: replacement.rank(), Skill: skill})
 		c = replacement
 	}
 	g.record(fmt.Sprintf("%s 的判定牌为 %s%s", g.Players[seat].Name, suitName(g.effectiveSuit(seat, c)), rankName(cardRank(c))))
+	g.recordCombat(combatEvent{Type: "judge", Source: seat, Target: seat, Card: c.Kind, Suit: c.suit(), Rank: cardRank(c)})
 	return c, true
 }
 
@@ -1549,6 +1553,7 @@ func (g *room) finishJudge(seat int, judged card) {
 	if g.alive(seat) && g.hasSkill(seat, "tiandu") {
 		g.receiveCards(seat, judged)
 		g.record(g.Players[seat].Name + " 发动「天妒」，获得判定牌")
+		g.recordCombat(combatEvent{Type: "take", Source: seat, Target: seat, Card: judged.Kind, Suit: judged.suit(), Rank: cardRank(judged), Skill: "tiandu"})
 		return
 	}
 	g.Discard = append(g.Discard, judged)
@@ -1572,7 +1577,7 @@ func (g *room) resolveQuestion(seat int) {
 		g.draw(seat, 1)
 	}
 	if g.Phase == playing && truth && g.effectiveSuit(source, *c) == heart {
-		g.resolveGuhuo(source, target, *c, declared)
+		g.resolveGuhuo(source, target, *c, declared, true)
 		return
 	}
 	g.discardPublic(*c)
@@ -1581,8 +1586,12 @@ func (g *room) resolveQuestion(seat int) {
 	}
 }
 
-func (g *room) resolveGuhuo(source, target int, c card, declared string) {
-	g.Discard = append(g.Discard, c)
+func (g *room) resolveGuhuo(source, target int, c card, declared string, revealed bool) {
+	if revealed {
+		g.discardPublic(c)
+	} else {
+		g.Discard = append(g.Discard, c)
+	}
 	g.record(g.Players[source].Name + " 的蛊惑按「" + cardByID(declared).Name + "」结算")
 	switch declared {
 	case "slash":

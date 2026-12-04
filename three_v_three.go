@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"time"
@@ -9,10 +10,11 @@ import (
 
 const (
 	threeVThreeTeamSize = 3
-	threeVThreeDraft    = 18
+	threeVThreeDraft    = 23
 	threeVThreeRegular  = 40 * time.Minute
 	threeVThreeOvertime = 5 * time.Minute
 
+	startThree = "start-3v3"
 	draftOrder = "draft-order"
 	draftPick  = "draft-pick"
 	deployTeam = "deploy"
@@ -77,6 +79,36 @@ func (m *threeVThree) decisionSeat() int {
 		return threeVThreeTeamSize
 	}
 	return -1
+}
+
+func (g *room) startThreeVThree(seat int) error {
+	if g.ThreeVThree == nil || g.Phase != waiting {
+		return requestError{http.StatusConflict, "当前无法开始 3v3 对战"}
+	}
+	if g.Players[seat].ID != g.ownerID() {
+		return requestError{http.StatusConflict, "只有房主可以开始对战"}
+	}
+	for _, p := range g.Players {
+		if p.ID == 0 {
+			return requestError{http.StatusConflict, "六名玩家入席后才能开始"}
+		}
+	}
+	pool := make([]string, 0, len(roles))
+	for _, role := range roles {
+		pool = append(pool, role.ID)
+	}
+	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+
+	g.OwnerID = g.ownerID()
+	for _, base := range []int{0, threeVThreeTeamSize} {
+		rand.Shuffle(threeVThreeTeamSize, func(i, j int) {
+			g.Players[base+i], g.Players[base+j] = g.Players[base+j], g.Players[base+i]
+		})
+	}
+	g.Phase = choosing
+	g.ThreeVThree = &threeVThree{Stage: draftOrder, Pool: slices.Clone(pool[:threeVThreeDraft])}
+	g.record("双方已分配主帅和前锋，请暖方主帅决定选将先后")
+	return nil
 }
 
 func (g *room) applyThreeVThreeChoice(seat int, action move) error {

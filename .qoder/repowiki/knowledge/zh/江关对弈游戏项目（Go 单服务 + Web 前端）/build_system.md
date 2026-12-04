@@ -16,7 +16,7 @@
 | `scripts/deploy-nas.sh` | 极空间 NAS 一键部署：调用 `go run ./cmd/package-image` 后 SSH/SCP 上传并 `docker load` 重建 |
 | `.deploy.env.example` | NAS 连接变量模板（NAS_HOST、NAS_USER、NAS_PORT、NAS_DIR、COMPOSE_PROJECT、DOCKER），`.deploy.env` 被 gitignore 排除 |
 | `Dockerfile` | 官方多阶段构建（buildx 多架构），`HEALTHCHECK CMD ["/jiangguan", "healthcheck"]` |
-| `compose.yaml` | Compose 编排，固定镜像 `jiangguan:v1.1`，`pull_policy: never`，映射 `GAME_PORT` 到 `28647`，卷 `jiangguan-data:/data`，开启 `no-new-privileges:true` |
+| `compose.yaml` | Compose 编排，固定镜像 `jiangguan:v1.4`，`pull_policy: never`，映射 `GAME_PORT` 到 `28647`，卷 `jiangguan-data:/data`，开启 `no-new-privileges:true` |
 | `.run/Jiangguan-deploy-nas.run.xml` | PyCharm/IDEA Run Configuration，执行 `bash scripts/deploy-nas.sh` |
 | `.run/Jiangguan-package-amd64.run.xml` | IDEA Run Configuration，执行 `go run ./cmd/package-image` |
 | `.dockerignore` / `.gitignore` | 构建与版本控制排除规则 |
@@ -32,11 +32,11 @@
 3. **临时工作区**：`os.MkdirTemp(root, ".jiangguan-build-")` 生成隔离 stage 目录，defer 清理。
 4. **交叉编译**：通过 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` 调用 `$GOROOT/bin/go`，参数 `-buildvcs=false -trimpath -ldflags=-s -w -o <binary>`。
 5. **架构强校验**：用 `debug/elf` 打开产物，断言 `Machine == elf.EM_X86_64`；同时检查不存在 `PT_INTERP` 段（即非动态链接），保证后续 `FROM scratch` 能跑起来。
-6. **生成镜像包**：`writeImage()` 构造 tar.gz layer（含 `data/`、`data/.keep`、`jiangguan`，UID/GID 均为 `10001`），再拼装 `config.json` + `manifest.json`（OCI layout 格式），输出到 `dist/jiangguan-duel_1.0.0_linux_amd64.tar`。
+6. **生成镜像包**：`writeImage()` 构造 tar.gz layer（含 `data/`、`data/.keep`、`jiangguan`，UID/GID 均为 `10001`），再拼装 `config.json` + `manifest.json`（OCI layout 格式），输出到 `dist/jiangguan-v1.4.tar`。
 7. **旧包清理**：`cleanOldArchives()` 匹配旧包名并删除，只保留最新一份。
 8. **SHA-256 输出**：打印生成的归档 SHA-256。
 
-版本字符串硬编码在常量中：`imageTag = "jiangguan-duel:1.0.0"`、`archiveName = "jiangguan-duel_1.0.0_linux_amd64.tar"`；历史正则 `oldRelease = ^jiangguan-duel-[0-9]{8}-[0-9]{6}([.-][0-9]{3})?$` 表明此前曾使用 `yyyyMMdd-HHmmss` 风格版本号，当前已统一回 `1.0.0`。
+版本字符串集中在 `cmd/package-image/main.go` 常量中：`imageName = "jiangguan"`、`version = "v1.4"`（注释说明每次改动代码后加 1）、`imageTag = imageName + ":" + version`、`archiveName = imageName + "-" + version + ".tar"`、`gamePort = "28647"`；历史正则 `oldRelease = regexp.MustCompile(^jiangguan(-duel)?-[0-9]{8}-[0-9]{6}([.-][0-9]{3})?$)` 表明此前曾使用 `yyyyMMdd-HHmmss` 风格版本号。
 
 ### 3.2 Dockerfile 构建管线（多架构镜像）
 
@@ -60,7 +60,7 @@
 
 ### 3.4 Compose 编排
 
-`compose.yaml` 定义服务 `jiangguan`，镜像固定为 `jiangguan:v1.1`（已从 `jiangguan-duel:1.0.0` 同步更新），`pull_policy: never`，端口 `"${GAME_PORT:-28647}:28647"`，卷 `jiangguan-data:/data`，`restart: unless-stopped`，安全选项 `no-new-privileges:true`。
+`compose.yaml` 定义服务 `jiangguan`，镜像固定为 `jiangguan:v1.4`，`pull_policy: never`，端口 `"${GAME_PORT:-28647}:28647"`，卷 `jiangguan-data:/data`，`restart: unless-stopped`，安全选项 `no-new-privileges:true`。
 
 环境变量契约来自 `compose.yaml` 与 `Dockerfile` 共同约定：`COOKIE_SECURE`（默认 0）、`TRUSTED_ORIGIN`（默认空）由 Compose 透传；`LISTEN_ADDR=:28647`、`DATA_DIR=/data` 在 Dockerfile 中注入。
 

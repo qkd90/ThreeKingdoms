@@ -1,7 +1,7 @@
 ## 1. 使用的体系/方法
 
-- **纯原生 CSS，无预处理器**：项目未引入 SCSS/Less/Sass，也不含 `tailwind.config.*`、PostCSS 配置或 npm 包依赖；所有样式均为原生 CSS，通过 `<link rel="stylesheet">` 在 `web/index.html` 中依次加载。
-- **Design Tokens（设计令牌）**：颜色、字号、间距、动效时长、字体族、z-index 层叠等全部以 CSS Custom Properties 集中在 `web/assets/tokens.css` 的 `:root` 块中声明（`--space-*`、`--text-*`、`--color-*`、`--ease-*`、`--dur-*`、`--font-*`、`--container`、`--gutter`、`--gap-columns`、`--section-gap*`、`--z-*` 等），并在 base 与业务样式里通过 `var(--name)` 消费。当前文件仅 `:root` 一个块，共约 51 行。
+- **纯原生 CSS，无预处理器**：项目未引入 SCSS/Less/Sass，也不含 `tailwind.config.*`、PostCSS 配置或 npm 包依赖；所有样式均为原生 CSS，通过 `<link rel="stylesheet">` 在 `web/index.html` 的 `<head>` 中依次加载。
+- **Design Tokens（设计令牌）**：颜色、字号、间距、动效时长、字体族、z-index 层叠等全部以 CSS Custom Properties 集中在 `web/assets/tokens.css` 的 `:root` 块中声明（`--space-*`、`--text-*`、`--color-*`、`--ease-*`、`--dur-*`、`--font-*`、`--container`、`--gutter`、`--gap-columns`、`--section-gap*`、`--z-*`、`--layout-*` 等），并在 base 与业务样式里通过 `var(--name)` 消费。当前文件仅 `:root` 一个块，共约 51 行。
 - **深色主题默认**：`tokens.css` 中显式设置 `color-scheme: dark`，配合 `--color-paper` / `--color-ink` / `--color-accent` 等令牌定义暗色基底与金色主强调色（`#e2bb76`），全局一致呈现古风深色调 UI。
 - **响应式策略**：不使用断点变量库，直接在 `base.css` 中用 `@media (max-width: 60rem)` 与 `40rem` 调整 `--gutter`、`--section-gap-*` 等令牌；布局尺寸大量使用 `clamp()`（如 `--layout-gutter: clamp(16px, 4vw, 48px)`、`--panel-pad: clamp(24px, 4.5vw, 58px)`）和 `minmax()` 实现弹性布局。
 - **无 UI 组件库**：按钮、表单、面板等通过自有语义 class（`pill`、`pill-gold`、`pill-danger`、`cta`、`panel-head`、`stacked-form`、`seg`、`field-note`、`topbar`、`arena`、`timeline-round`…）实现，未在 CSS 中引用第三方库。
@@ -25,6 +25,8 @@
 - **命名组织**：class 名采用短横线小写 BEM 风格（如 `timeline-round-text`、`tl-hp-fill`、`skill-btn`、`played-card`），业务组件（牌堆、弃牌堆、席位、技能牌匾、回合时间线、HP 轨道）各自拥有独立区块注释分区。
 - **可访问性基准**：`base.css` 提供 `visually-hidden`、`[hidden]` 隐藏、`aria-label` / `role="tablist"` / `role="tabpanel"` / `aria-live` / `aria-describedby` 等 ARIA 标记，HTML 中广泛复用；同时提供 `prefers-reduced-motion: reduce` 媒体查询将非 `.keep-motion` 元素的动画时长压到 0.01ms，确保辅助功能友好。
 - **动效体系**：统一使用 `cubic-bezier` 缓动与 `--dur-micro` / `--dur-short` / `--dur-long` 时长令牌；卡片弹入用 `@keyframes played-pop`，技能就绪闪烁用 `@keyframes skill-ready`，特效通过 `--fx1`/`--fx2`/`--fxglow` CSS 变量 + `conic-gradient` + `drop-shadow` 驱动。
+- **新增 AI 设置区的样式沿用既有设计词表**：AI 出牌速度滑块与难度单选组由 `settings-field`、`settings-range`、`settings-range-labels`、`settings-hint`、`settings-difficulty`（`fieldset`）、`settings-actions` 等 class 构成，其样式已在既有 CSS 文件中定义（`web/assets/game.css`），未引入新的 token 或新的 CSS 文件；对应 DOM 中 `<output id="ai-delay-value" aria-live="off">`、`<input type="range" id="ai-delay">`、radio 组 `name="aiDifficulty"` 均已添加 `aria-describedby` / `aria-label` / `role="group"`，符合无障碍基线。
+- **虎牢关状态的视觉呈现复用既有时序组件**：`#hulao-status`（`class="hulao-status"`）置于 `#turn-timeline` 内，与 `#three-clock` 并列，说明其展示位继承回合时间线布局而不单独新建区块。
 
 ## 4. 观察到的约定与约束
 
@@ -39,4 +41,4 @@
 
 ## 5. 结论
 
-该项目是一个**自研、基于 CSS Custom Properties 的轻量级设计令牌 + 原声 CSS** 前端样式方案：无构建工具、无组件库、无预处理器；通过 `tokens.css` 统一抽象视觉变量、`base.css` 承担 reset 与响应式、`game.css` 组织应用级样式并按版本拆分 `style-v2.css` / `style-v3.css`，辅以丰富的 ARIA 与 `prefers-reduced-motion` 处理实现一致的三国古风暗色界面。本轮服务端的 3v3 模式变更（`three_v_three.go`、房间状态增加 `ThreeVThree *threeVThree`、选将阶段 draftOrder→deployTeam、阵容布阵、主帅前锋结构、`startGame` 改为六席对战、`applyThreeVThreeChoice` 迁移回通用 `apply`）以及测试拆分与 wiki 更新均发生在后端与文档层，前端 `web/assets/*.css` 样式体系未发生变更，`web/assets/game.js` 新增的 `buildSeatGear`、`gearClass`、`teamTurn`、`seatOrder` 等分支通过复用既有 class 与 token 配色完成 3v3 阵营展示，故样式体系内容保持不变。
+该项目是一个**自研、基于 CSS Custom Properties 的轻量级设计令牌 + 原声 CSS** 前端样式方案：无构建工具、无组件库、无预处理器；通过 `tokens.css` 统一抽象视觉变量、`base.css` 承担 reset 与响应式、`game.css` 组织应用级样式并按版本拆分 `style-v2.css` / `style-v3.css`，辅以丰富的 ARIA 与 `prefers-reduced-motion` 处理实现一致的三国古风暗色界面。本轮后端新增的虎牢关两阶段战斗（`hulao.go`、`hulao_test.go`）、电脑战术（`ai.go`）以及 `auth.go` 暴露的 `AIDelayMS` / `AIDifficulty`、`flow.go` 的 `team-turn` 分支、README 中的虎牢关联军挑战入口，均未改动前端样式体系：新增的 AI 难度设置区（`settings-field` / `settings-range` / `settings-difficulty`）复用了既有 CSS class 与 token 层配色，虎牢关状态节点 `#hulao-status.hulao-status` 直接嵌入已有 `#turn-timeline` 时间线布局，故本样式体系的内容保持不变。

@@ -124,6 +124,9 @@ func (g *room) applyPending(seat int, action move) error {
 		g.chongzhen(seat, target)
 	}
 	g.recordCombat(combatEvent{Source: seat, Target: target, Card: played.Kind, Suit: played.suit(), Rank: played.rank(), Response: true})
+	if eff == "jink" || eff == "slash" {
+		delete(g.PublicPasses[seat], eff)
+	}
 	if g.PendingKind == "nullify" {
 		owner, asked := g.PendingSource, g.PendingTarget
 		aim, decl := g.PendingAim, g.PendingDeclared
@@ -278,7 +281,7 @@ func (g *room) acceptPending(seat int) {
 		g.PendingCard = nil
 		g.advancePending()
 		if pendingCard != nil {
-			g.resolveGuhuo(source, seat, *pendingCard, declared)
+			g.resolveGuhuo(source, seat, *pendingCard, declared, false)
 		}
 		return
 	}
@@ -287,6 +290,20 @@ func (g *room) acceptPending(seat int) {
 	case "strike", "archery", "savage", "duel":
 		if kind == "duel" && source >= 0 && g.alive(source) && g.Players[source].Luoyi {
 			damage++
+		}
+		p := &g.Players[seat]
+		if g.PendingGuard <= 1 && p.HP <= damage+1 && len(p.Hand) > 0 {
+			reply := "slash"
+			if kind == "strike" || kind == "archery" {
+				reply = "jink"
+			}
+			if g.PublicPasses == nil {
+				g.PublicPasses = make(map[int]map[string]publicPass)
+			}
+			if g.PublicPasses[seat] == nil {
+				g.PublicPasses[seat] = make(map[string]publicPass)
+			}
+			g.PublicPasses[seat][reply] = publicPass{Turn: g.TurnNumber, HandCount: len(p.Hand)}
 		}
 		g.damage(source, seat, damage, kind)
 	case "tianxiang":
@@ -563,8 +580,13 @@ func (g *room) finishPreparation(seat int, skipJudge ...bool) {
 	if g.TurnNumber == 1 && g.ThreeVThree == nil && g.Hulao == nil {
 		count = 1
 	}
-	if g.Hulao != nil && g.Hulao.Stage == 2 && seat == hulaoBossSeat {
-		count += min(2, len(g.enemies(seat)))
+	if g.Hulao != nil && seat == hulaoBossSeat {
+		if g.Hulao.Stage == 1 {
+			// 守关阶段会连续穿插多个吕布回合，减少单次补牌。
+			count = 1
+		} else {
+			count += min(2, len(g.enemies(seat)))
+		}
 	}
 	if g.hasSkill(seat, "yingzi") {
 		count++
@@ -594,6 +616,7 @@ func (g *room) judgePhase(seat int) {
 			if danger {
 				g.Discard = append(g.Discard, c)
 				g.record(p.Name + " 的「闪电」生效")
+				g.recordCombat(combatEvent{Type: "lightning", Source: seat, Target: seat, Card: "lightning"})
 				g.LastDamageCard = &c
 				g.damage(-1, seat, 3, "thunder")
 				if g.Phase != playing || !g.alive(seat) || g.Pending {
@@ -804,33 +827,7 @@ func (g *room) aiAttackTarget(seat int) int {
 }
 
 func (g *room) chooseAI() error {
-	for g.Phase == choosing {
-		if m := g.ThreeVThree; m != nil {
-			seat := m.decisionSeat()
-			action := move{Action: m.Stage}
-			if m.Stage == deployTeam {
-				for team, lineup := range m.Lineups {
-					if len(lineup) == 0 && g.isComputer(team*threeVThreeTeamSize) {
-						seat = team * threeVThreeTeamSize
-						action.Roles = m.Picks[team][:threeVThreeTeamSize]
-						break
-					}
-				}
-			}
-			if !g.isComputer(seat) {
-				return nil
-			}
-			switch m.Stage {
-			case draftPick:
-				action.Role = m.Pool[rand.IntN(len(m.Pool))]
-			case openBattle:
-				action.Target = seat
-			}
-			if err := g.apply(seat, action); err != nil {
-				return err
-			}
-			continue
-		}
+	for g.Phase == choosing && g.ThreeVThree == nil {
 		seat := g.aiSeat()
 		if seat < 0 {
 			break
@@ -850,6 +847,18 @@ func (g *room) chooseAI() error {
 }
 
 func (g *room) stepAI(seat, difficulty int) error {
+	if m := g.ThreeVThree; m != nil && g.Phase == choosing {
+		action := move{Action: m.Stage}
+		switch m.Stage {
+		case draftPick:
+			action.Role = m.Pool[rand.IntN(len(m.Pool))]
+		case deployTeam:
+			action.Roles = m.Picks[g.teamIndex(seat)][:threeVThreeTeamSize]
+		case openBattle:
+			action.Target = seat
+		}
+		return g.apply(seat, action)
+	}
 	self := &g.Players[seat]
 	if difficulty >= aiExpert {
 		if g.Pending {
