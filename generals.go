@@ -23,6 +23,9 @@ type roleInfo struct {
 }
 
 var skillCatalog = map[string]skillInfo{
+	// 虎牢关场景动作
+	hulaoRecast: {ID: hulaoRecast, Name: "重铸武器", Text: "弃置一张手牌中的武器牌，然后摸一张牌。"},
+	hulaoRally:  {ID: hulaoRally, Name: "救回队友", Text: "弃置两张手牌，令一名阵亡的联军以至多 2 点体力和两张手牌返回。每局联军共用一次。"},
 	// 标准包 · 魏
 	"jianxiong": {ID: "jianxiong", Name: "奸雄", Text: "受到伤害并存活后，若造成伤害的实体牌仍在弃牌堆，自动获得该牌。"},
 	"hujia":     {ID: "hujia", Name: "护驾", Text: "主公技。本作不设置主公，本技能不启用。"},

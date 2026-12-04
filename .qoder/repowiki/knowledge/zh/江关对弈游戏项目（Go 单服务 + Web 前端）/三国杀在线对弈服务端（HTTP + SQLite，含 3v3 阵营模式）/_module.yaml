@@ -1,0 +1,36 @@
+schema_version: 1
+module_path: server
+title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）
+scope:
+    - main.go
+    - admin.go
+    - auth.go
+    - rooms.go
+    - game.go
+    - flow.go
+    - cards.go
+    - generals.go
+    - skill_actions.go
+    - skills.go
+source_files: []
+depends_on: []
+related_to:
+    - path: web_client
+      reason: 前端通过 HTTP 调用服务端的 net/http 路由（登录、房间管理、牌局状态机、管理员后台等 REST 接口）完成整场对弈流程。
+kk_module_id: 758ffe5f-9167-41ae-a6d7-d29da703cbab
+kk_cards:
+    architecture_design:
+        id: 20b0a62e-eb4d-49fd-a247-255ade4f8026
+        title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）
+    coding_conventions:
+        id: 51c7ec8a-1c6b-43c3-92d0-93f9cbd13216
+        title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）
+    overview:
+        id: e28b4c11-80fb-4ecd-9fb7-1d71316159a2
+        title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）
+    tech_stack:
+        id: ec14948e-d0cf-4e72-a9b0-f9b5ed7ab395
+        title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）
+    unique_setup_and_commands:
+        id: 40955ad1-2852-4f5e-9484-1822f82bf0b0
+        title: 三国杀在线对弈服务端（HTTP + SQLite，含 3v3 阵营模式）

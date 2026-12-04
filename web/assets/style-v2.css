@@ -45,12 +45,7 @@
   25% { border-color: #ff6b4a; box-shadow: 0 0 18px #ff4a2a66; }
 }
 
-/* 武将牌的装备、判定牌与标记 */
-.seat-card .seat-gear {
-  position: absolute; z-index: 3; left: calc(var(--seal-size) + 8px); right: 18px; bottom: 5px;
-  display: flex; flex-wrap: wrap; gap: 2px; align-items: center;
-}
-.seat-card .gear-chip { padding: 0 3px; border-radius: 2px; border-color: #8b6544; background: #e6ceb0; color: #3a291a; font-size: 9px; white-space: nowrap; }
+/* 武将牌的判定牌与标记 */
 .seat-piles { position: absolute; z-index: 3; top: calc(var(--seal-size) + 6px); left: calc(var(--seal-size) + 7px); right: 4px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
 .pile-chip {
   padding: 1px 4px; border-radius: 3px; font-size: 10px; font-weight: 700; cursor: pointer;
@@ -181,8 +176,6 @@
   .tl-hp-cell { min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 3px; padding: 2px 4px; }
   .tl-hp-track { display: none; }
   .tl-hp-name { max-width: none; }
-  .seat-card .seat-gear { right: 13px; }
-  .seat-card .gear-chip { padding-inline: 2px; font-size: 8px; }
   .card-corner { top: 3px; left: 3px; min-width: 15px; padding-inline: 2px; }
   .card-badge { bottom: 4px; padding-inline: 5px; }
 }

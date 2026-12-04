@@ -1,6 +1,6 @@
 # 江关对弈
 
-江关对弈是一款三国题材的回合制卡牌对战游戏，支持 1v1 人机、1v1 好友、2v2 组队和六席 3v3。玩家使用各自的账号，在电脑或手机浏览器里凭房间号入席，也可由房主安排电脑补位。不同房间可以同时开局。Go 服务负责发牌、校验出牌和结算，SQLite 保存账号、房间和牌局。
+江关对弈是一款三国题材的回合制卡牌对战游戏，支持 1v1 人机、1v1 好友、2v2、3v3 和虎牢关联军挑战。玩家使用各自的账号，在电脑或手机浏览器里凭房间号入席，也可由房主安排电脑补位。不同房间可以同时开局。Go 服务负责发牌、校验出牌和结算，SQLite 保存账号、房间和牌局。
 
 ## PyCharm 一键打包
 
@@ -10,19 +10,19 @@
 go run ./cmd/package-image
 ```
 
-生成的文件为 `dist/jiangguan-v1.1.tar`，镜像名为 `jiangguan:v1.1`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+生成的文件为 `dist/jiangguan-v1.3.tar`，镜像名为 `jiangguan:v1.3`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
 把该 `.tar` 上传到极空间的 `docker/jiangguan`。在 amd64 的极空间上进入存放归档的目录，执行以下命令。 [Docker 镜像导入](https://docs.docker.com/reference/cli/docker/image/load/) · [Docker 容器启动参数](https://docs.docker.com/reference/cli/docker/container/run/)
 
 ```sh
-docker load -i jiangguan-v1.1.tar
+docker load -i jiangguan-v1.3.tar
 docker run -d --name jiangguan-duel --pull never --restart unless-stopped \
   --security-opt no-new-privileges \
   -p 28647:28647/tcp \
   --mount type=volume,source=jiangguan-duel_jiangguan-data,target=/data \
-  jiangguan:v1.1
+  jiangguan:v1.3
 docker exec jiangguan-duel /jiangguan healthcheck
 ```
 
@@ -43,7 +43,7 @@ docker exec jiangguan-duel /jiangguan healthcheck
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v1.1 .
+docker build --platform linux/amd64 -t jiangguan:v1.3 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -62,12 +62,15 @@ docker compose -p jiangguan-duel up -d
 
 共用的回合流程、响应和续局机制见 [规则说明](wiki/规则说明.md)。牌堆和技能见 [卡牌说明](wiki/卡牌说明.md) 与 [武将技能](wiki/武将技能.md)。
 
+在「设置」中可选基础、高手或地狱难度。房主保存后，房间里的电脑会从下一步行动采用该难度。[电脑难度说明](wiki/规则说明.md#续局与电脑)
+
 | 模式 | 开局方式 |
 | --- | --- |
 | [1v1 单人对弈](wiki/玩法/1v1-单人对弈.md) | 单独挑战电脑。 |
 | [1v1 好友对战](wiki/玩法/1v1-好友对战.md) | 创建房间并凭房间号邀友。 |
 | [2v2 组队](wiki/玩法/2v2-组队.md) | 与好友或电脑队友迎战两台电脑。 |
 | [3v3 组队](wiki/玩法/3v3-组队.md) | 六席入座，双方主帅公开选将、秘密布阵，再带领前锋交替行动。击败对方主帅获胜。 |
+| [虎牢关](wiki/玩法/虎牢关.md) | 邀友或带电脑队友组成三席联军，在两阶段挑战中击败吕布。 |
 
 武将名单：
 

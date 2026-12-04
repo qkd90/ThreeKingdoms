@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="江关对弈，三国题材回合制卡牌对战。支持 1v1、2v2 与 3v3，凭房间号邀请好友。">
+  <meta name="description" content="江关对弈，三国题材回合制卡牌对战。支持 1v1、2v2、3v3 和虎牢关联军挑战。">
   <title>江关对弈</title>
   <link rel="icon" href="assets/fort.webp">
   <link rel="stylesheet" href="assets/game.css">
@@ -36,7 +36,7 @@
       <div class="entry-hero">
         <p class="hero-kicker">标准 · 界限突破 · SP · 风 · 林 · 火 · 山</p>
         <h1 class="hero-title">江关对弈</h1>
-        <p class="hero-lead">单挑电脑、以房间号邀友对弈，或在六席牌桌上组织 3v3 对战。</p>
+        <p class="hero-lead">单挑电脑、以房间号邀友对弈，或三人结队挑战虎牢关。</p>
         <ul class="hero-points">
           <li><b>单骑</b> 1v1 人机对战，即刻开局</li>
           <li><b>对坐</b> 1v1 好友房间，各选一将</li>
@@ -86,6 +86,11 @@
               <strong>3v3 组队</strong>
               <small>六席房间 · 主帅与前锋</small>
             </button>
+            <button id="create-hulao" type="button" class="mode-card">
+              <span class="mode-seal" aria-hidden="true">关</span>
+              <strong>虎牢关</strong>
+              <small>三席联军 · 两阶段挑战吕布</small>
+            </button>
           </div>
           <form id="join-form" class="join-form">
             <label for="join-code">凭房间号入局</label>
@@ -108,9 +113,25 @@
           <label for="ai-delay">AI 出牌速度</label>
           <output id="ai-delay-value" for="ai-delay" aria-live="off">2.0 秒 / 步</output>
         </div>
-        <p id="ai-delay-hint" class="settings-hint">调整电脑每步行动的等待时间。联机房间使用房主的设置。</p>
+        <p id="ai-delay-hint" class="settings-hint">调整电脑每步行动的等待时间。</p>
         <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2000" aria-describedby="ai-delay-hint">
         <div class="settings-range-labels" aria-hidden="true"><span>更快</span><span>更慢</span></div>
+        <fieldset id="ai-difficulty" class="settings-difficulty" aria-describedby="ai-difficulty-hint">
+          <legend>AI 难度</legend>
+          <p id="ai-difficulty-hint" class="settings-hint">联机房间使用房主的设置，保存后从电脑的下一步行动生效。</p>
+          <label>
+            <input type="radio" name="aiDifficulty" value="1" checked>
+            <span><strong>1 · 基础</strong><small>维持现有水平，像熟练玩家一样出牌、配合和用技能。</small></span>
+          </label>
+          <label>
+            <input type="radio" name="aiDifficulty" value="2">
+            <span><strong>2 · 高手</strong><small>更仔细地选择出牌时机、目标和响应，优先保护队友。</small></span>
+          </label>
+          <label>
+            <input type="radio" name="aiDifficulty" value="3">
+            <span><strong>3 · 地狱</strong><small>记住公开牌，推算对手的响应与救援机会。</small></span>
+          </label>
+        </fieldset>
         <div class="settings-actions">
           <button id="save-settings" class="pill-gold" type="submit" disabled>保存设置</button>
           <span id="settings-status" role="status"></span>
@@ -176,6 +197,7 @@
           <span id="timeline-round" class="timeline-round-text">第 0 回合</span>
           <strong id="timeline-actor" class="timeline-actor"></strong>
           <span id="three-clock" class="three-clock" hidden></span>
+          <span id="hulao-status" class="hulao-status" hidden></span>
         </div>
         <div class="timeline-track" aria-hidden="true">
           <div id="timeline-fill" class="timeline-fill"></div>

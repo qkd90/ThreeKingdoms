@@ -12,10 +12,11 @@
 | --- | --- |
 | `web/assets/tokens.css` | 设计令牌集中定义区（颜色、排版、间距、层级、字体、方向），仅一个 `:root` 块 |
 | `web/assets/base.css` | 全局 reset / 容器 `.container` / 响应式与无障碍基础样式（`prefers-reduced-motion`、`[data-slot]` 图片覆瓦） |
-| `web/assets/game.css` | 游戏主样式入口：`@import` tokens 与 base，定义顶栏、通用按钮、牌桌区域结构（约 720 行） |
+| `web/assets/game.css` | 游戏主样式入口：`@import` tokens 与 base，定义顶栏、通用按钮、牌桌区域结构 |
 | `web/assets/style-v2.css` | v2：牌桌状态、回合时间线、血量条、动效等 |
 | `web/assets/style-v3.css` | v3：桌面背景纹理、己方武将技能牌匾、逐牌/逐技能特效配色（`fx-trick`、`fx-slash`、`fx-jink`…） |
-| `web/index.html` | 单页骨架，引入三张样式表并注入 `assets/game.js` 模块脚本 |
+| `web/assets/game.js` | 客户端逻辑：席位渲染、选将/布阵阶段、`teamTurn`、装备槽 `gearClass`/`buildSeatGear`、座次顺序取 `room.threeVThree.seatOrder` |
+| `web/index.html` | 单页骨架，按固定顺序引入 `game.css`、`style-v2.css`、`style-v3.css` 并注入 `assets/game.js` 模块脚本 |
 
 ## 3. 架构与约定
 
@@ -34,7 +35,8 @@
 - **无障碍优先**：所有交互控件应带 `aria-label`/`aria-controls`/`role`，消息提示使用 `role="status"` 或 `aria-live`，文本视觉隐藏使用 `.visually-hidden`；减少动效必须被 `prefers-reduced-motion` 覆盖。（依据：`base.css` 的媒体查询与 HTML 中各 `<button>`/`<input>` 的 aria 标注）
 - **图标/照片滤镜**：`[data-slot] > img` 统一施加 `filter: grayscale(1) contrast(1.3)` 作为照片的统一冷调风格，除非显式添加 `[data-keep]`（参考 `base.css` 中相关规则）。
 - **字体选择**：展示级标题走 `--font-display`（回退链含 `Noto Serif SC`/`Songti SC`/`SimSun`），正文走 `--font-body`（Microsoft YaHei/PingFang SC/system-ui），代码走 `--font-code`；`game.css` 中针对游戏字体额外追加了 `STKaiti`/`KaiTi`，覆盖时不得破坏该回退链。（依据：`tokens.css` 与 `game.css` 两处 `--font-display` 定义）
+- **3v3 阵营标识延续既有配色体系**：阵营标签通过 `warm`/`cool` 类（`#teamName-warm`、`#teamName-cool`）结合 `--color-card-guard`、`--color-card-supply` 等卡牌家族色来区分阵营，不新增独立的阵营 token，仍复用 token 层既有色板。（依据：`game.js` 中 `tagColor = room.threeVThree ? (info.team === 1 ? "cool" : "warm") : tag[0]` 与座位渲染逻辑）
 
 ## 5. 结论
 
-该项目是一个**自研、基于 CSS Custom Properties 的轻量级设计令牌 + 原声 CSS** 前端样式方案：无构建工具、无组件库、无预处理器；通过 `tokens.css` 统一抽象视觉变量、`base.css` 承担 reset 与响应式、`game.css` 组织应用级样式并按版本拆分 `style-v2.css` / `style-v3.css`，辅以丰富的 ARIA 与 `prefers-reduced-motion` 处理实现一致的三国古风暗色界面。此轮更新（NAS 部署脚本、`.deploy.env.example`、`compose.yaml` 镜像名变更、Obsidian Wiki 源目录）不涉及前端样式层，故样式体系内容保持不变。
+该项目是一个**自研、基于 CSS Custom Properties 的轻量级设计令牌 + 原声 CSS** 前端样式方案：无构建工具、无组件库、无预处理器；通过 `tokens.css` 统一抽象视觉变量、`base.css` 承担 reset 与响应式、`game.css` 组织应用级样式并按版本拆分 `style-v2.css` / `style-v3.css`，辅以丰富的 ARIA 与 `prefers-reduced-motion` 处理实现一致的三国古风暗色界面。本轮服务端的 3v3 模式变更（`three_v_three.go`、房间状态增加 `ThreeVThree *threeVThree`、选将阶段 draftOrder→deployTeam、阵容布阵、主帅前锋结构、`startGame` 改为六席对战、`applyThreeVThreeChoice` 迁移回通用 `apply`）以及测试拆分与 wiki 更新均发生在后端与文档层，前端 `web/assets/*.css` 样式体系未发生变更，`web/assets/game.js` 新增的 `buildSeatGear`、`gearClass`、`teamTurn`、`seatOrder` 等分支通过复用既有 class 与 token 配色完成 3v3 阵营展示，故样式体系内容保持不变。

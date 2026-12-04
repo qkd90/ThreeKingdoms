@@ -1,8 +1,8 @@
 ## 1. 使用的系统与约定
 
-该仓库是一个 Go 单进程 Web 服务（`net/http` + SQLite），没有引入第三方错误库。错误处理集中在 `main.go`，配合每个业务文件的返回值传播：
+该仓库是一个 Go 单进程 Web 服务（`net/http` + SQLite），没有引入第三方错误库。错误处理集中在 `main.go`，配合每个业务文件的返回值传播；3v3 模式的相关代码同样遵循同一套约定。
 
-- **单一用户可见的错误类型**：`requestError`（定义于 `main.go`）实现了 `error` 接口，携带 HTTP 状态码与中文消息。
+- **单一用户可见的错误类型**：`requestError`（定义于 `main.go`）实现了 `error` 接口，携带 HTTP 状态码与中文消息，是前端协议的唯一入口。
 - **统一的错误分发中间件**：`serve(handler func(http.ResponseWriter, *http.Request) error)`（`main.go`）将 handler 的 `error` 返回值转为 JSON 响应；非 `requestError` 的错误统一返回 `500 / {"error":"服务器暂不可用，请重试"}`，并写入日志（排除 `context.Canceled`）。
 - **参数校验集中返回**：`readJSON` 在 `Decode` 失败或出现多余字段时返回 `400 / {"error":"请求内容有误"}`。
 - **标准库 `errors` 做分类**：通过 `errors.As` 区分可对外暴露的 `requestError`，通过 `errors.Is(err, sql.ErrNoRows)` 判断数据库无记录，通过 `errors.Is(err, http.ErrServerClosed)` 区分正常关闭。
@@ -19,9 +19,11 @@
 | `rooms.go` | 房间查询/创建/加入中对 `sql.ErrNoRows` 的判断与错误传播 |
 | `admin.go` | 管理员操作中的 `errors.Is(err, sql.ErrNoRows)` 用法 |
 | `skill_actions.go` | 技能副作用中的 `fmt.Errorf`（无结构化错误码） |
+| `flow.go` | 选将阶段与通用出牌流程；`applyPending` 中 `teamTurn` 分支使用 `requestError` 校验目标合法性 |
+| `game.go` | `apply`/`applyAction` 中心调度；对 `slash`/`collateral` 在 3v3 场景下做 `cardTarget` 三方校验与目标回退；`threeVThree != nil` 分支下的额外校验（如借刀被攻击者必须在攻击范围内、杀的多目标数量约束） |
+| `three_v_three.go` | 3v3 阶段机与 `applyThreeVThreeChoice`：用 `requestError` 表达“当前无法进行该选将操作”“该项操作由指定的主帅完成”“本方阵容已锁定”“请从本次分发的候选武将中选择”等语义错误 |
+| `three_v_three_test.go` | 以断言 `requestError` 对应 status 的方式覆盖 draftOrder/draftPick/deployTeam/openBattle 的非法调用路径（如错误席位执行、重复角色选择、重复阵容角色等） |
 | `cmd/package-image/main.go` | 打包辅助入口的错误传播 |
-| `.deploy.env.example` | 环境变量说明（与错误处理无关的部署配置） |
-| `scripts/deploy-nas.sh` | NAS 部署脚本（与错误处理无关的运维脚本） |
 
 ## 3. 架构与约定
 
@@ -44,7 +46,9 @@
 - `readJSON` 对非法 JSON、未知字段、重复字段一律返回相同的 400 `requestError`，不做更细的分野。
 - 只有 `main.go` 中存在一次 `panic(fs.Sub(...))`，属于初始化期 fatal；其余错误均通过返回值或 `log.Fatal` 传播，未见 `recover`。
 - 运行时除 `/api/*` POST 和静态资源加载外，无其他直接 writeJson 的路径。
+- 3v3 模式下错误文案需体现阵营语义：`applyThreeVThreeChoice` 在“当前无法进行该选将操作”“这项操作由指定的主帅完成”“请为主帅和两名前锋各指定一名武将”“请从本方选中的武将中选出三名不同的武将”等处使用 `requestError`；`playCard` 在 3v3 时对 `slash`/`collateral` 增加了额外的 `Targets` 校验（多目标数量、目标不同、`cardTarget` 结果须等于 requested 等），失败统一返回 `http.StatusBadRequest` 或 `StatusConflict`。
+- `collateral` 在 3v3 场景下增加 `g.ThreeVThree != nil || len(g.collateralVictims(other)) > 0` 条件，并通过 `g.collateralVictims(holder)` 过滤自身、不在攻击范围、无手牌的空城防等无效目标，使错误定位到“目标没有武器”这一根因信息。
 
 ## 5. 结论
 
-错误处理采用“小类型 + 中心中间件 + `errors.Is/As` 分支”的经典 Go 模式：一个自定义 `requestError` 作为对外协议，`serve` 作为唯一出口，`auth`、`rooms`、`admin` 等模块只负责填充错误信息与传播 DB 语义错误，不感知 HTTP 协议细节。整体覆盖度较高，但尚未形成独立的 errors 包，错误文案多为手写字符串，新增 API 需自行遵循 `requestError` 约定。
+错误处理采用“小类型 + 中心中间件 + `errors.Is/As` 分支”的经典 Go 模式：一个自定义 `requestError` 作为对外协议，`serve` 作为唯一出口，`auth`、`rooms`、`admin` 等业务模块只负责填充错误信息与传播 DB 语义错误，不感知 HTTP 协议细节。整体覆盖度较高，但尚未形成独立的 errors 包，错误文案多为手写字符串，新增 API 需自行遵循 `requestError` 约定。3v3 模式的引入并未改变既有约定，而是延续使用 `requestError` 表达阶段/权限/参数类错误，并在 `slash`/`collateral` 的出牌校验中补充 3v3 特判分支。

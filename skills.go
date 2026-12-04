@@ -222,7 +222,7 @@ func (g *room) equipCard(seat int, c card) {
 		return
 	}
 	if *slot != nil {
-		g.Discard = append(g.Discard, **slot)
+		g.discardPublic(**slot)
 		g.equipmentLost(seat)
 	}
 	copy := c
@@ -427,7 +427,7 @@ func (g *room) discardGracePool() {
 	if len(g.GracePool) == 0 {
 		return
 	}
-	g.Discard = append(g.Discard, g.GracePool...)
+	g.discardPublic(g.GracePool...)
 	g.GracePool = nil
 }
 
@@ -1155,6 +1155,12 @@ func (g *room) checkDeath(source, target int) {
 		return
 	}
 	p := &g.Players[target]
+	if battle := g.Hulao; battle != nil && battle.Stage == 1 && target == hulaoBossSeat && p.HP <= 4 {
+		if battle.Shift == "" {
+			battle.Shift = "health"
+		}
+		return
+	}
 	if p.HP > 0 || p.Dead {
 		return
 	}
@@ -1205,6 +1211,11 @@ func (g *room) eliminate(source, target int) {
 	g.Discard = append(g.Discard, p.Delayed...)
 	p.Hand, p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus, p.Delayed = nil, nil, nil, nil, nil, nil
 	p.Dead = true
+	if g.Hulao != nil {
+		g.Discard = append(g.Discard, p.Fields...)
+		g.Discard = append(g.Discard, p.Buqu...)
+		p.Fields, p.Buqu = nil, nil
+	}
 	g.record(fmt.Sprintf("%s 阵亡", p.Name))
 	for seat := range g.seatCount() {
 		if len(cards) > 0 && g.alive(seat) && g.hasSkill(seat, "xingshang") {
@@ -1235,6 +1246,13 @@ func (g *room) eliminate(source, target int) {
 		g.finish(g.victorySeat(target), target)
 		return
 	}
+	if g.Hulao != nil && target != hulaoBossSeat {
+		for _, ally := range g.allies(target) {
+			g.heal(ally, 1)
+			g.draw(ally, 2)
+		}
+		g.record("其余存活联军回复 1 点体力并各摸两张牌")
+	}
 	if g.Pending && g.PendingTarget == target {
 		g.advancePending()
 	}
@@ -1248,6 +1266,12 @@ func (g *room) finish(winner, loser int) {
 	g.Phase, g.Winner = finished, winner
 	if winner < 0 {
 		g.record("双方平局")
+	} else if g.Hulao != nil {
+		if winner == hulaoBossSeat {
+			g.record("吕布守住虎牢关")
+		} else {
+			g.record("联军攻破虎牢关")
+		}
 	} else if g.ThreeVThree != nil {
 		g.record(threeVThreeTeamNames[g.teamIndex(winner)] + "获胜")
 	} else if g.TwoVTwo {
@@ -1331,7 +1355,7 @@ func (g *room) dismantleArea(source, target int) bool {
 		return false
 	}
 	g.removeAreaCard(target, c)
-	g.Discard = append(g.Discard, c)
+	g.discardPublic(c)
 	g.record(fmt.Sprintf("%s 弃置了 %s 的一张牌「%s」", g.Players[source].Name, g.Players[target].Name, cardByID(c.Kind).Name))
 	g.onCardLost(target, c)
 	return true
@@ -1551,7 +1575,7 @@ func (g *room) resolveQuestion(seat int) {
 		g.resolveGuhuo(source, target, *c, declared)
 		return
 	}
-	g.Discard = append(g.Discard, *c)
+	g.discardPublic(*c)
 	if g.Phase == playing {
 		g.record("蛊惑牌置入弃牌堆，不产生声明效果")
 	}
@@ -1581,6 +1605,7 @@ func (g *room) resolveGuhuo(source, target int, c card, declared string) {
 }
 
 func (g *room) removeDiscard(c card) {
+	delete(g.PublicDiscards, c.ID)
 	for i := len(g.Discard) - 1; i >= 0; i-- {
 		if g.Discard[i].ID == c.ID {
 			g.Discard = slices.Delete(g.Discard, i, i+1)
@@ -1735,7 +1760,7 @@ func (g *room) zhuhaiTrigger(seat int) bool {
 		}
 		slash := owner.Hand[index]
 		owner.Hand = slices.Delete(owner.Hand, index, index+1)
-		g.Discard = append(g.Discard, slash)
+		g.discardPublic(slash)
 		g.afterHandLost(i)
 		g.onCardLost(i, slash)
 		g.ZhuhaiDone = true

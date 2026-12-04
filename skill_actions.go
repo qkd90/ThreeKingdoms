@@ -326,6 +326,22 @@ func (g *room) skillActions(seat int) []skillAction {
 	add := func(id, choice string, count int, aim string) {
 		actions = append(actions, actionFor(id, choice, count, aim))
 	}
+	if battle := g.Hulao; battle != nil && g.alive(seat) {
+		if slices.ContainsFunc(p.Hand, func(c card) bool { return cardByID(c.Kind).Type == typeWeapon }) {
+			add(hulaoRecast, "", 1, "")
+		}
+		if seat != hulaoBossSeat && !battle.RallyUsed && len(p.Hand) >= 2 {
+			rally := actionFor(hulaoRally, "", 2, "eligible")
+			for i := range hulaoBossSeat {
+				if g.Players[i].Dead && g.Players[i].MaxHP > 0 {
+					rally.EligibleTargets = append(rally.EligibleTargets, i)
+				}
+			}
+			if len(rally.EligibleTargets) > 0 {
+				actions = append(actions, rally)
+			}
+		}
+	}
 	gear := p.equipment()
 	handAndGear := append(slices.Clone(p.Hand), gear...)
 	if g.hasSkill(seat, "yijue") && !used("yijue") && len(handAndGear) > 0 {
@@ -689,6 +705,8 @@ func (g *room) validSkillCards(seat int, action skillAction, ids []int) ([]card,
 			}
 		case "qiangxi":
 			valid = action.Choice != "weapon" || cardByID(c.Kind).Type == typeWeapon
+		case hulaoRecast:
+			valid = cardByID(c.Kind).Type == typeWeapon
 		case "zhijian":
 			valid = isEquipKind(c.Kind)
 		case "qixi", "guose":
@@ -891,7 +909,7 @@ func (g *room) useSkill(seat int, action move) error {
 		event.Target, event.Card = target, "indulgence"
 	case "duanliang":
 		event.Target, event.Card = target, "supply_shortage"
-	case "kanpo", "qiangxi", "quhu", "huoji", "tianyi", "luanji", "luanwu", "jixi", "tiaoxin", "fangquan", "yijue", "fanjian", "lijian", "chuli", "gongxin", "kurou", "dimeng", "jianyan":
+	case "kanpo", "qiangxi", "quhu", "huoji", "tianyi", "luanji", "luanwu", "jixi", "tiaoxin", "fangquan", "yijue", "fanjian", "lijian", "chuli", "gongxin", "kurou", "dimeng", "jianyan", hulaoRally:
 		event.Target = target
 	case "shuangxiong":
 		if choice == "play" {
@@ -905,6 +923,19 @@ func (g *room) useSkill(seat int, action move) error {
 	g.recordCombat(event)
 
 	switch id {
+	case hulaoRecast:
+		g.draw(seat, 1)
+		if g.isComputer(seat) {
+			markUsed()
+		}
+	case hulaoRally:
+		g.Hulao.RallyUsed = true
+		fallen := g.Players[target]
+		g.Players[target] = player{ID: fallen.ID, Name: fallen.Name, Role: fallen.Role, HP: min(2, fallen.MaxHP), MaxHP: fallen.MaxHP,
+			LimitedSkills: fallen.LimitedSkills, AcquiredSkills: fallen.AcquiredSkills, Incarnations: fallen.Incarnations,
+			IncarnationSkill: fallen.IncarnationSkill, Broken: fallen.Broken}
+		g.draw(target, 2)
+		g.record(fallen.Name + " 返回虎牢关牌桌")
 	case "fenwei":
 		p.LimitedSkills = append(p.LimitedSkills, "fenwei")
 		g.PendingQueue = slices.DeleteFunc(g.PendingQueue, func(step pendingState) bool {
@@ -1451,7 +1482,7 @@ func (g *room) useSkill(seat int, action move) error {
 			g.Deck = append(g.Deck, c)
 			g.record("「攻心」将这张牌置于牌堆顶")
 		} else {
-			g.Discard = append(g.Discard, c)
+			g.discardPublic(c)
 			g.record("「攻心」弃置了这张牌")
 		}
 		g.onCardLost(other, c)

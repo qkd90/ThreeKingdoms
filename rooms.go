@@ -54,6 +54,9 @@ func (g *room) save(ctx context.Context, tx *sql.Tx) error {
 		}
 		g.AINextAt = time.Now().UnixMilli() + delay
 	}
+	if n := len(g.Discard); n > 0 {
+		g.rememberPublicDiscards(g.Discard[n-1])
+	}
 	g.Revision++
 	data, err := json.Marshal(g)
 	if err != nil {
@@ -112,7 +115,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 			return err
 		}
 	}
-	if input.Mode != "" && input.Mode != "friend" && input.Mode != "solo" && input.Mode != "team" && input.Mode != "3v3" {
+	if input.Mode != "" && input.Mode != "friend" && input.Mode != "solo" && input.Mode != "team" && input.Mode != "3v3" && input.Mode != "hulao" {
 		return requestError{http.StatusBadRequest, "未知的对战模式"}
 	}
 	ctx := r.Context()
@@ -143,6 +146,10 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 	if input.Mode == "3v3" {
 		game.ThreeVThree = &threeVThree{}
 		game.Log = []string{"3v3 房间已创建，等待好友加入或添加电脑"}
+	}
+	if input.Mode == "hulao" {
+		game.resetHulaoLobby()
+		game.Log = []string{"虎牢关房间已创建，等待联军入席"}
 	}
 	for range 5 {
 		var random [6]byte
@@ -229,17 +236,21 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) 
 				break
 			}
 		}
+	} else if game.Hulao != nil {
+		for joinSeat < hulaoBossSeat && game.Players[joinSeat].ID != 0 {
+			joinSeat++
+		}
 	}
 	if joinSeat < 0 || game.Players[joinSeat].ID != 0 {
 		return requestError{http.StatusConflict, "该房间没有可加入的空席"}
 	}
 	game.Players[joinSeat] = player{ID: account.ID, Name: account.Name}
-	if game.ThreeVThree != nil {
+	if game.ThreeVThree != nil || game.Hulao != nil {
 		game.record(account.Name + " 已入席")
 	} else {
 		game.record(account.Name + " 已加入，请选择角色")
 	}
-	if game.teamSize() > 1 {
+	if game.seatCount() > 2 {
 		game.maybeStartChoosing()
 	} else {
 		game.Phase = choosing
@@ -307,8 +318,8 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 	}
 	var response roomResponse
 	if action.Action == "end-game" {
-		if game.ThreeVThree != nil && seat != 0 {
-			return requestError{http.StatusConflict, "只有房主可以解散 3v3 房间"}
+		if (game.ThreeVThree != nil || game.Hulao != nil) && seat != 0 {
+			return requestError{http.StatusConflict, "只有房主可以解散房间"}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE code = ?`, game.Code); err != nil {
 			return err
@@ -331,7 +342,11 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			if _, err := tx.ExecContext(ctx, `DELETE FROM room_seats WHERE user_id = ?`, account.ID); err != nil {
 				return err
 			}
-			if game.ThreeVThree != nil && (game.Phase == waiting || game.Phase == choosing) {
+			if game.Hulao != nil && (game.Phase == waiting || game.Phase == choosing) {
+				game.Players[seat] = player{}
+				game.resetHulaoLobby()
+				game.record(account.Name + " 已离席，等待联军补齐")
+			} else if game.ThreeVThree != nil && (game.Phase == waiting || game.Phase == choosing) {
 				game.Players[seat] = player{}
 				game.Phase, game.ThreeVThree = waiting, &threeVThree{}
 				game.record(account.Name + " 已离席，等待补齐席位")
@@ -355,7 +370,13 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		}
 	} else {
 		if aiStep {
-			if err := game.stepAI(botSeat); err != nil {
+			var difficulty int
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
+				(SELECT ai_difficulty FROM user_settings WHERE user_id = ?), ?)`,
+				game.Players[0].ID, aiStandard).Scan(&difficulty); err != nil {
+				return err
+			}
+			if err := game.stepAI(botSeat, difficulty); err != nil {
 				return err
 			}
 		} else {

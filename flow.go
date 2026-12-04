@@ -128,7 +128,7 @@ func (g *room) applyPending(seat int, action move) error {
 		owner, asked := g.PendingSource, g.PendingTarget
 		aim, decl := g.PendingAim, g.PendingDeclared
 		g.PendingNullCount++
-		g.Discard = append(g.Discard, played)
+		g.discardPublic(played)
 		g.yajiaoCheck(seat, played)
 		g.onCardLost(seat, played)
 		g.setPending(pendingState{Kind: "nullify", Source: asked, Target: owner, Aim: aim, Declared: decl})
@@ -137,7 +137,7 @@ func (g *room) applyPending(seat int, action move) error {
 		}
 		return nil
 	}
-	g.Discard = append(g.Discard, played)
+	g.discardPublic(played)
 	if index >= 0 {
 		g.afterHandLost(seat)
 		g.yajiaoCheck(seat, played)
@@ -425,14 +425,30 @@ func (g *room) afterTurn(seat int) {
 
 func (g *room) startTurn(seat int) {
 	for steps := 0; steps < g.seatCount()*2+2 && g.Phase == playing; steps++ {
-		if seat == -1 && g.ThreeVThree != nil {
+		if battle := g.Hulao; battle != nil {
+			if battle.Reshuffles >= hulaoReshuffleCap {
+				battle.SupplyEnded = true
+				g.record("第二次洗牌后的回合已结束，联军补给耗尽")
+				g.finish(hulaoBossSeat, 0)
+				return
+			}
+			if g.startHulaoFinale() {
+				return
+			}
+			if seat == -1 {
+				seat = g.nextHulaoTurn()
+			}
+		} else if seat == -1 && g.ThreeVThree != nil {
 			seat = g.nextThreeVThreeTurn()
 			if seat == -1 {
 				return
 			}
 		}
 		if !g.alive(seat) {
-			if g.ThreeVThree != nil {
+			if seat < 0 {
+				return
+			}
+			if g.ThreeVThree != nil || g.Hulao != nil {
 				seat = g.nextTurnSeat(seat)
 			} else {
 				seat = g.nextSeat(seat)
@@ -451,6 +467,9 @@ func (g *room) startTurn(seat int) {
 		p.UsedSkills = nil
 		p.SlashUsed = 0
 		p.ExtraSlash = 0
+		if g.Hulao != nil && g.Hulao.Stage == 2 && seat == hulaoBossSeat {
+			p.ExtraSlash = 1
+		}
 		p.SlashPlayed = false
 		p.NoStrike = false
 		p.TianyiWon = false
@@ -477,7 +496,13 @@ func (g *room) startTurn(seat int) {
 		if g.Phase != playing || !g.alive(seat) {
 			return
 		}
+		if g.startHulaoFinale() {
+			return
+		}
 		g.luoshen(seat)
+		if g.startHulaoFinale() {
+			return
+		}
 		g.guanxing(seat)
 		if g.hasSkill(seat, "yinghun") && p.HP < p.MaxHP {
 			count := p.MaxHP - p.HP
@@ -491,12 +516,13 @@ func (g *room) startTurn(seat int) {
 				}
 			}
 		}
-		if g.Phase != playing {
+		if g.Phase != playing || g.startHulaoFinale() {
 			return
 		}
 		if !g.offerPhaseSkill(seat, "judge") {
 			g.finishPreparation(seat)
 		}
+		g.startHulaoFinale()
 		return
 	}
 }
@@ -519,10 +545,13 @@ func (g *room) offerPhaseSkill(seat int, phase string) bool {
 }
 
 func (g *room) finishPreparation(seat int, skipJudge ...bool) {
+	if g.Hulao.shiftPending() {
+		return
+	}
 	if len(skipJudge) == 0 || !skipJudge[0] {
 		g.judgePhase(seat)
 	}
-	if g.Phase != playing || !g.alive(seat) {
+	if g.Phase != playing || !g.alive(seat) || g.Hulao.shiftPending() {
 		return
 	}
 	if g.Pending {
@@ -531,8 +560,11 @@ func (g *room) finishPreparation(seat int, skipJudge ...bool) {
 	}
 	p := &g.Players[seat]
 	count := 2
-	if g.TurnNumber == 1 && g.ThreeVThree == nil {
+	if g.TurnNumber == 1 && g.ThreeVThree == nil && g.Hulao == nil {
 		count = 1
+	}
+	if g.Hulao != nil && g.Hulao.Stage == 2 && seat == hulaoBossSeat {
+		count += min(2, len(g.enemies(seat)))
 	}
 	if g.hasSkill(seat, "yingzi") {
 		count++
@@ -580,6 +612,9 @@ func (g *room) judgePhase(seat int) {
 			g.Discard = append(g.Discard, c)
 		}
 	}
+	if g.Hulao.shiftPending() {
+		return
+	}
 	if c, ok := p.removeDelayed("indulgence"); ok {
 		if judged, ok2 := g.judge(seat, "heart"); ok2 {
 			bad := g.effectiveSuit(seat, judged) != heart
@@ -590,6 +625,9 @@ func (g *room) judgePhase(seat int) {
 			}
 		}
 		g.Discard = append(g.Discard, c)
+	}
+	if g.Hulao.shiftPending() {
+		return
 	}
 	if c, ok := p.removeDelayed("supply_shortage"); ok {
 		if judged, ok2 := g.judge(seat, "club"); ok2 {
@@ -610,7 +648,9 @@ func (g *room) normalDraw(seat int) {
 	g.DrawingSeat = seat + 1
 	g.draw(seat, g.DrawCount)
 	g.DrawingSeat = drawing
-	g.offerPhaseSkill(seat, "play")
+	if !g.Hulao.shiftPending() {
+		g.offerPhaseSkill(seat, "play")
+	}
 }
 
 func (g *room) draw(seat, count int) {
@@ -663,8 +703,18 @@ func (g *room) takeTop() (card, bool) {
 			return card{}, false
 		}
 		g.Deck, g.Discard = g.Discard, nil
+		g.PublicDiscards = nil
 		rand.Shuffle(len(g.Deck), func(i, j int) { g.Deck[i], g.Deck[j] = g.Deck[j], g.Deck[i] })
 		g.record("弃牌堆已洗回牌堆")
+		if battle := g.Hulao; battle != nil && g.Phase == playing {
+			battle.Reshuffles++
+			if battle.Stage == 1 && battle.Shift == "" {
+				battle.Shift = "shuffle"
+			}
+			if battle.Reshuffles == hulaoReshuffleCap {
+				g.record("联军补给告急，本回合结束时将判负")
+			}
+		}
 	}
 	last := len(g.Deck) - 1
 	c := g.Deck[last]
@@ -799,8 +849,17 @@ func (g *room) chooseAI() error {
 	return nil
 }
 
-func (g *room) stepAI(seat int) error {
+func (g *room) stepAI(seat, difficulty int) error {
 	self := &g.Players[seat]
+	if difficulty >= aiExpert {
+		if g.Pending {
+			if action, chosen := g.aiTactics(seat, difficulty).response(); chosen {
+				return g.apply(seat, action)
+			}
+		} else if !g.AwaitingDraw && !self.SkipPlay {
+			return g.apply(seat, g.aiTactics(seat, difficulty).play())
+		}
+	}
 	if g.Pending {
 		if g.PendingKind == teamTurn {
 			choices := g.threeVThreeAvailable(g.teamIndex(seat))
@@ -893,7 +952,16 @@ func (g *room) stepAI(seat int) error {
 			}
 		}
 		if action.Action == "play" && g.PendingKind == "luanwu" {
-			action.Target = g.chaosTargets(seat)[0]
+			targets := g.chaosTargets(seat)
+			action.Target = targets[0]
+			if difficulty >= aiExpert {
+				for _, target := range targets {
+					if !g.sameTeam(seat, target) {
+						action.Target = target
+						break
+					}
+				}
+			}
 		}
 		return g.apply(seat, action)
 	}
@@ -901,6 +969,11 @@ func (g *room) stepAI(seat int) error {
 		actions := g.drawSkillActions(seat)
 		var chosen *skillAction
 		for _, id := range []string{"tuxi", "luoyi", "zaiqi", "shensu", "shuangxiong", "qiaobian", "haoshi", "xunxun"} {
+			if difficulty >= aiExpert && (id == "zaiqi" && self.MaxHP-self.HP < g.DrawCount ||
+				id == "shuangxiong" && len(self.Hand) < 3 ||
+				id == "luoyi" && !slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" || c.Kind == "duel" })) {
+				continue
+			}
 			for i := range actions {
 				if actions[i].ID == id && (id != "haoshi" || len(self.Hand) <= 3) {
 					chosen = &actions[i]
@@ -915,6 +988,14 @@ func (g *room) stepAI(seat int) error {
 			return g.apply(seat, move{Action: "draw"})
 		}
 		action := move{Action: "skill", Skill: chosen.ID, Choice: chosen.Choice, CardIDs: g.aiSkillCards(seat, *chosen), Target: g.aiSkillTarget(seat, *chosen)}
+		if difficulty >= aiExpert && chosen.ID == "tuxi" {
+			for _, target := range chosen.EligibleTargets {
+				if !g.sameTeam(seat, target) && (g.sameTeam(seat, action.Target) ||
+					len(g.Players[target].Hand) < len(g.Players[action.Target].Hand)) {
+					action.Target = target
+				}
+			}
+		}
 		if chosen.ID == "tuxi" && g.sameTeam(seat, action.Target) {
 			return g.apply(seat, move{Action: "draw"})
 		}
@@ -938,7 +1019,7 @@ func (g *room) stepAI(seat int) error {
 	attackSeat := g.aiAttackTarget(seat)
 	actions := g.skillActions(seat)
 	var skill move
-	for _, id := range []string{"kurou", "zhiheng", "guanxing", "rende", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "zhijian", "qixi", "guose", "wusheng", "longdan", "jianyan"} {
+	for _, id := range []string{hulaoRally, "kurou", "zhiheng", "guanxing", "rende", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "zhijian", "qixi", "guose", "wusheng", "longdan", "jianyan"} {
 		if slices.Contains(self.UsedSkills, id) {
 			continue
 		}
@@ -1062,7 +1143,7 @@ func (g *room) stepAI(seat int) error {
 			switch kind {
 			case "slash":
 				mv.Target = attackSeat
-				if limit := g.maxSlashTargets(seat); g.ThreeVThree != nil && limit > 1 {
+				if limit := g.maxSlashTargets(seat); (g.ThreeVThree != nil || g.Hulao != nil) && limit > 1 {
 					mv.Targets = []int{attackSeat}
 					for _, enemy := range g.enemies(seat) {
 						if enemy == attackSeat || len(mv.Targets) >= limit {
@@ -1086,5 +1167,12 @@ func (g *room) stepAI(seat int) error {
 		}
 	}
 
+	if g.Hulao != nil && len(g.Deck) > 0 && !slices.Contains(self.UsedSkills, hulaoRecast) {
+		for _, action := range actions {
+			if action.ID == hulaoRecast {
+				return g.apply(seat, move{Action: "skill", Skill: hulaoRecast, CardIDs: g.aiSkillCards(seat, action)})
+			}
+		}
+	}
 	return g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
 }

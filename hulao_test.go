@@ -1,0 +1,202 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+func TestHulaoLobbyAndOpening(t *testing.T) {
+	g := &room{Version: roomVersion, Players: [seatLimit]player{{ID: 1, Name: "房主"}}}
+	g.resetHulaoLobby()
+	if view := g.view(0); view.Hulao == nil || len(view.Seats) != 2 || view.Seats[1].Role != hulaoBossRole || view.Rival != nil {
+		t.Fatal("虎牢关应保留专属吕布席位")
+	}
+	if err := g.apply(0, move{Action: "remove-ai", Target: hulaoBossSeat}); err == nil {
+		t.Fatal("房主不能移除守将")
+	}
+	if err := g.apply(0, move{Action: "add-ai", Target: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if g.Phase != waiting || g.Players[1].ID != 0 || !g.isComputer(2) {
+		t.Fatal("应允许仅补齐指定的联军席位")
+	}
+	if err := g.apply(0, move{Action: "add-ai"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.Phase != choosing || len(g.Choices[hulaoBossSeat]) != 0 {
+		t.Fatal("三席齐备后仅联军进入选将")
+	}
+	seen := map[string]bool{hulaoBossRole: true}
+	for i := range hulaoBossSeat {
+		if len(g.Choices[i]) != 5 {
+			t.Fatalf("联军席位 %d 的候选数为 %d", i, len(g.Choices[i]))
+		}
+		for _, role := range g.Choices[i] {
+			if seen[role] {
+				t.Fatalf("联军候选出现重复武将 %s", role)
+			}
+			seen[role] = true
+		}
+	}
+	if err := g.chooseAI(); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.apply(0, move{Action: "choose", Role: hulaoBossRole}); err == nil {
+		t.Fatal("联军不能锁定守将武将")
+	}
+	// 固定房主为有普通开局摸牌的武将，检查每席实际发牌数。
+	g.Choices[0] = []string{"zhangfei"}
+	if err := g.apply(0, move{Action: "choose", Role: "zhangfei"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.Phase != playing || g.Turn != 0 || g.Hulao.Stage != 1 || g.Players[hulaoBossSeat].HP != hulaoGuardHP ||
+		len(g.Players[0].Hand) != 6 || len(g.Players[1].Hand) != 4 || len(g.Players[2].Hand) != 4 || len(g.Players[hulaoBossSeat].Hand) != 7 {
+		t.Fatal("守关阶段的起始体力、手牌或先手错误")
+	}
+	if g.distance(1, hulaoBossSeat) != 1 || !g.sameTeam(0, 2) || g.sameTeam(0, hulaoBossSeat) {
+		t.Fatal("应使用三名联军与单独守将的阵营和距离")
+	}
+	if err := g.apply(0, move{Action: "surrender"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.apply(0, move{Action: "rematch"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.Phase != choosing || g.Hulao.Stage != 0 || !g.isComputer(hulaoBossSeat) || g.Players[0].Role != "" {
+		t.Fatal("再战应保留席位并重置进度")
+	}
+}
+
+func hulaoTestBattle() *room {
+	g := &room{Version: roomVersion, Phase: playing, TurnNumber: 1, Hulao: &hulaoBattle{Stage: 1, NextAlly: 1}}
+	for i := range hulaoBossSeat {
+		g.Players[i] = player{ID: int64(i + 1), Name: fmt.Sprintf("联军%d", i+1), Role: "zhangfei", HP: 4, MaxHP: 4}
+	}
+	g.Players[hulaoBossSeat] = player{ID: computerID, Name: "吕布", Role: hulaoBossRole, HP: hulaoGuardHP, MaxHP: hulaoGuardHP}
+	for i := range 24 {
+		g.Deck = append(g.Deck, card{ID: 100 + i, Kind: "jink"})
+	}
+	return g
+}
+
+func TestHulaoTurnOrderAndHealthShift(t *testing.T) {
+	g := hulaoTestBattle()
+	g.Players[1].Dead = true
+	g.ExtraTurnTarget = 3
+	for _, want := range []int{2, hulaoBossSeat, 2, hulaoBossSeat, 0} {
+		if err := g.apply(g.Turn, move{Action: "end", DiscardID: g.autoDiscardIDs(g.Turn)}); err != nil {
+			t.Fatal(err)
+		}
+		if g.Turn != want || g.Pending {
+			t.Fatalf("应轮到席位 %d，当前为 %d，等待 %s", want, g.Turn, g.PendingKind)
+		}
+	}
+	boss := &g.Players[hulaoBossSeat]
+	boss.HP, boss.FaceDown, boss.Chained = 5, true, true
+	boss.Hand = []card{{ID: 20, Kind: "jink"}}
+	boss.Delayed = []card{{ID: 21, Kind: "lightning"}}
+	boss.Armor = &card{ID: 22, Kind: "renwang_shield"}
+	ally := &g.Players[0]
+	ally.Hand = []card{{ID: 1, Kind: "slash", Suit: heart}}
+	ally.Weapon = &card{ID: 2, Kind: "halberd"}
+	if err := g.apply(0, move{Action: "play", CardID: 1, Targets: []int{hulaoBossSeat, 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.apply(hulaoBossSeat, move{Action: "accept"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.Hulao.Stage != 1 || boss.HP != 4 || !g.Pending || g.PendingTarget != 2 {
+		t.Fatal("吕布达到阈值后应继续结算同一张杀的剩余目标")
+	}
+	if err := g.apply(2, move{Action: "accept"}); err != nil {
+		t.Fatal(err)
+	}
+	if g.Hulao.Stage != 2 || g.Turn != 0 || boss.HP != hulaoFinaleHP || boss.MaxHP != hulaoFinaleHP ||
+		boss.FaceDown || boss.Chained || len(boss.Delayed) != 0 || len(boss.Hand) != 4 || boss.Armor == nil || g.Players[2].HP != 3 {
+		t.Fatal("决战应重置吕布并由首位存活联军行动，保留联军结算结果")
+	}
+	if !slices.ContainsFunc(g.Discard, func(c card) bool { return c.ID == 20 }) {
+		t.Fatal("吕布的旧手牌应进入弃牌堆")
+	}
+	boss.HP = 1
+	g.damage(0, hulaoBossSeat, 1, "skill")
+	if v := g.view(1); v.Phase != finished || !v.Won || v.Winner != "联军" || g.view(hulaoBossSeat).Won {
+		t.Fatal("决战击败吕布后，包括阵亡成员在内的联军获胜")
+	}
+}
+
+func TestHulaoRecastAndSupplyDepletion(t *testing.T) {
+	g := hulaoTestBattle()
+	g.Deck, g.Discard = nil, g.Deck
+	g.Players[0].Hand = []card{{ID: 1, Kind: "crossbow"}, {ID: 2, Kind: "slash"}}
+	if err := g.apply(0, move{Action: "skill", Skill: hulaoRecast, CardIDs: []int{2}}); err == nil {
+		t.Fatal("重铸只接受手牌中的武器")
+	}
+	if err := g.apply(0, move{Action: "skill", Skill: hulaoRecast, CardIDs: []int{1}}); err != nil {
+		t.Fatal(err)
+	}
+	boss := &g.Players[hulaoBossSeat]
+	if g.Hulao.Stage != 2 || g.Hulao.Reshuffles != 1 || g.Turn != hulaoBossSeat || len(boss.Hand) != 8 || boss.ExtraSlash != 1 ||
+		len(g.Players[0].Hand) != 2 {
+		t.Fatal("重铸触发首次洗牌后，吕布应进入决战并带着额外摸牌和杀次数先行动")
+	}
+	g.Deck, g.Discard = nil, g.Deck
+	if _, ok := g.takeTop(); !ok || g.Hulao.Reshuffles != 2 || g.Phase != playing {
+		t.Fatal("第二次洗牌应允许当前角色完成回合")
+	}
+	if err := g.apply(hulaoBossSeat, move{Action: "end", DiscardID: g.autoDiscardIDs(hulaoBossSeat)}); err != nil {
+		t.Fatal(err)
+	}
+	if g.Phase != finished || g.Winner != hulaoBossSeat || !g.Hulao.SupplyEnded {
+		t.Fatal("第二次洗牌后的回合结束时应判吕布获胜")
+	}
+}
+
+func TestHulaoJudgmentShiftEndsOldTurn(t *testing.T) {
+	g := hulaoTestBattle()
+	boss := &g.Players[hulaoBossSeat]
+	boss.HP = 6
+	boss.Delayed = []card{{ID: 1, Kind: "lightning"}, {ID: 2, Kind: "indulgence"}}
+	g.Deck = append(g.Deck, card{ID: 200, Kind: "jink", Suit: spade, Rank: 5})
+	g.startTurn(hulaoBossSeat)
+	if g.Hulao.Stage != 2 || g.Turn != 0 || boss.HP != hulaoFinaleHP || len(boss.Delayed) != 0 || len(boss.Hand) != 4 {
+		t.Fatal("闪电触发决战后应跳过旧阶段剩余判定和摸牌")
+	}
+	if slices.Contains(g.Log, "吕布 的「乐不思蜀」生效，跳过出牌阶段") {
+		t.Fatal("剩余判定应随旧回合结束")
+	}
+}
+
+func TestHulaoAllianceRallyAndDefeat(t *testing.T) {
+	g := hulaoTestBattle()
+	g.Players[0].HP = 2
+	g.Players[1].HP = 1
+	g.Players[1].LimitedSkills = []string{"niepan"}
+	g.Players[1].AcquiredSkills = []string{"jixi"}
+	g.damage(hulaoBossSeat, 1, 1, "skill")
+	if g.Players[0].HP != 3 || len(g.Players[0].Hand) != 2 || len(g.Players[2].Hand) != 2 || !g.Players[1].Dead || g.Phase != playing {
+		t.Fatal("一名联军阵亡后，其余存活联军应回复体力并摸牌")
+	}
+	ids := []int{g.Players[0].Hand[0].ID, g.Players[0].Hand[1].ID}
+	if err := g.apply(0, move{Action: "skill", Skill: hulaoRally, CardIDs: ids, Target: hulaoBossSeat}); err == nil {
+		t.Fatal("只能选择阵亡联军作为救援目标")
+	}
+	if err := g.apply(0, move{Action: "skill", Skill: hulaoRally, CardIDs: ids, Target: 1}); err != nil {
+		t.Fatal(err)
+	}
+	revived := g.Players[1]
+	if revived.Dead || revived.HP != 2 || len(revived.Hand) != 2 || !g.Hulao.RallyUsed || len(g.Players[0].Hand) != 0 ||
+		!slices.Contains(revived.LimitedSkills, "niepan") || !slices.Contains(revived.AcquiredSkills, "jixi") {
+		t.Fatal("联军救援应消耗一次机会并保留觉醒和限定状态")
+	}
+	g.damage(hulaoBossSeat, 1, 3, "skill")
+	if err := g.apply(0, move{Action: "skill", Skill: hulaoRally, Target: 1}); err == nil {
+		t.Fatal("联军不能再次发动救援")
+	}
+	g.damage(hulaoBossSeat, 2, 4, "skill")
+	g.damage(hulaoBossSeat, 0, 4, "skill")
+	if g.Phase != finished || g.Winner != hulaoBossSeat {
+		t.Fatal("联军全部阵亡时，吕布应立即获胜")
+	}
+}

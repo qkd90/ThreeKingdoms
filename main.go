@@ -139,7 +139,8 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 		);
 		CREATE TABLE IF NOT EXISTS user_settings (
 			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-			ai_delay_ms INTEGER NOT NULL
+			ai_delay_ms INTEGER NOT NULL,
+			ai_difficulty INTEGER NOT NULL DEFAULT 1 CHECK (ai_difficulty BETWEEN 1 AND 3)
 		);
 		CREATE TABLE IF NOT EXISTS sessions (
 			token_hash BLOB PRIMARY KEY,
@@ -162,11 +163,36 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("迁移房间席位: %w", err)
 	}
+	if err := upgradeUserSettings(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("迁移用户设置: %w", err)
+	}
 	if _, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO admins(login_name) VALUES ('ryan')`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("初始化管理员: %w", err)
 	}
 	return db, nil
+}
+
+func upgradeUserSettings(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var hasDifficulty bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM pragma_table_info('user_settings') WHERE name = 'ai_difficulty'
+	)`).Scan(&hasDifficulty); err != nil {
+		return err
+	}
+	if !hasDifficulty {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE user_settings ADD COLUMN
+			ai_difficulty INTEGER NOT NULL DEFAULT 1 CHECK (ai_difficulty BETWEEN 1 AND 3)`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func upgradeRoomSeats(ctx context.Context, db *sql.DB) error {

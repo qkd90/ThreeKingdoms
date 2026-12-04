@@ -4,10 +4,10 @@
 
 ## 关键文件
 
-- `main.go`：唯一承载所有应用级配置读取逻辑的位置——`LISTEN_ADDR`、`TRUSTED_ORIGIN`、`DATA_DIR`、`COOKIE_SECURE`、`ADMIN_NAMES` 均在此解析。
+- `main.go`：唯一承载所有应用级配置读取逻辑的位置——`LISTEN_ADDR`、`TRUSTED_ORIGIN`、`DATA_DIR`、`COOKIE_SECURE`、`ADMIN_NAMES` 均在此解析；同时包含 healthcheck 子命令分支与 `openDatabase`/`upgradeRoomSeats` 数据库初始化逻辑。
 - `admin.go`：包含 `parseAdminNames(raw string)` 辅助函数，将 `ADMIN_NAMES` 按逗号切分并转为小写键的 map；`adminResetPassword` 使用 PBKDF2 哈希用户密码。
+- `Dockerfile`：构建期写入默认值（`ENV LISTEN_ADDR=:28647 DATA_DIR=/data`、`EXPOSE 28647`、`VOLUME ["/data"]`），`ENTRYPOINT ["/jiangguan"]`，并以非特权 `USER 10001:10001` 与 `HEALTHCHECK CMD ["/jiangguan", "healthcheck"]` 提供健康检查。
 - `compose.yaml`：编排层声明镜像 `jiangguan:v1.1`、端口映射、`environment`、`volumes`，并把 `COOKIE_SECURE`、`TRUSTED_ORIGIN` 注入容器。
-- `Dockerfile`：构建期写入默认值（`ENV LISTEN_ADDR=:28647 DATA_DIR=/data`、`EXPOSE 28647`、`VOLUME ["/data"]`），`ENTRYPOINT ["/jiangguan"]`，并通过 `HEALTHCHECK` 调用子命令 `healthcheck`。
 - `scripts/deploy-nas.sh`：面向极空间 NAS 的一键部署脚本，先 `cd` 回项目根目录，再 source 可选的 `.deploy.env`，用 `go run ./cmd/package-image` 本地打包镜像与 compose，SCP 上传到远端后 `docker load -i` 导入镜像并以 `docker compose -p <COMPOSE_PROJECT> up -d` 重建服务。
 - `.deploy.env.example`：NAS 连接参数模板（`NAS_HOST`/`NAS_USER`/`NAS_PORT`/`NAS_DIR`/`COMPOSE_PROJECT`/`DOCKER`），说明 `.deploy.env` 不会被提交。
 - `cmd/package-image/main.go`：打包器把编译后的二进制与静态 Web 资源打入 OCI Image，并生成一份 JSON 描述层（含 `Config`、`Layers`、`RepoTags`），用于记录镜像元数据——此处的 `config` 是打包器自身的中间状态结构体，并非应用配置加载路径。
