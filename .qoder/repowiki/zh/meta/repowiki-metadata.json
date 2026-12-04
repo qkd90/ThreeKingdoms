@@ -5,10 +5,10 @@
     "progress_status": "completed",
     "wiki_present_status": "COMPLETED",
     "recovery_checkpoint": "wiki_generation_completed",
-    "last_commit_id": "bdbb948b7c3650c3c761a3ecfb09b2de775cb4ef",
-    "last_commit_update": "2026-12-04T05:49:48Z",
-    "gmt_create": "2026-12-04T05:49:48Z",
-    "gmt_modified": "2026-12-04T05:49:48Z",
+    "last_commit_id": "1739133da8a80aaf23cbdef2ff4b5e3e654d496e",
+    "last_commit_update": "2026-12-04T08:28:56Z",
+    "gmt_create": "2026-12-04T08:28:56Z",
+    "gmt_modified": "2026-12-04T08:28:56Z",
     "extend_info": "{\"language\":\"zh\",\"active\":true,\"branch\":\"main\"}"
   },
   "wiki_catalogs": [
@@ -20,8 +20,8 @@
       "prompt": "撰写「密码哈希与注册流程」文档，聚焦 auth.go 中 signIn(register=true) 分支的实现细节。内容需包括：(1) 用户名校验规则——正则 `^[\\p{L}\\p{N}_-]{2,20}$`，说明 Unicode 字母数字、下划线、短横线含义及 2–20 字符限制；密码强度校验为 8–64 个 rune（非字节），超限返回 Bad Request。(2) 盐与哈希生成——调用 crypto/rand 生成 16 字节 salt，使用 crypto/pbkdf2.Key(sha256.New, password, salt, 600_000, 32) 得到 32 字节 digest，参数 600k 迭代次数与 sha256 的原因（抗暴力破解）。(3) 注册事务流程——`INSERT INTO users(name, login_name, salt, password_hash) VALUES (...) ON CONFLICT(login_name) DO NOTHING RETURNING id`，捕获 sql.ErrNoRows 返回「这个用户名已被使用」；login_name 存小写便于匹配。(4) INSERT/UPDATE 语义差异与错误码映射（Conflict / Unprocessable）。(5) 与登录共享同一函数、register 标志如何影响分支。(6) 常见问题：中文昵称是否支持（由 \\p{L} 决定）、全角/半角字符边界、注册后立即查看 user_settings 的行为（默认 AIDelayMS=2000）。给出 POST /api/register 的请求示例（JSON body 含 name/password）与成功/冲突响应体，并提示前端应在提交前做本地校验以节省一次往返。",
       "progress_status": "completed",
       "dependent_files": "auth.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "1a285533-64dd-4f7a-8272-5a9cded4c613",
       "layer_level": 1,
       "kk_dependent_files": [
@@ -36,8 +36,8 @@
       "prompt": "产出「认证与会话」子章节的完整 API 文档，聚焦 GET /api/session、POST /api/register、POST /api/login、POST /api/logout、POST /api/settings 五个端点。\n\n要求：\n1. 为每个端点给出 HTTP 方法、URL 模式、认证要求（是否需要登录 Cookie）、请求体 Schema、成功响应 JSON、错误码与 message。\n2. POST /api/register 与 POST /api/login 共用 signIn 实现，需分别说明 register=true 与 register=false 的行为差异：用户名正则 `^\\p{L}\\p{N}_- {2,20}$`、密码长度 8–64 字符、PBKDF2(sha256, 600k 迭代, 32 字节) 哈希、INSERT ... ON CONFLICT(login_name) DO NOTHING 返回 409 Conflict、首次注册创建 sessions 行并下发 jiangguan_session Cookie。\n3. 说明 authSlots channel 容量为 4 的限流行为，触发时返回 StatusTooManyRequests + \"登录请求较多，请稍后重试\"。\n4. 明确 SESSION Cookie 字段：Name=jiangguan_session、HttpOnly=true、Path=/、SameSite=Lax、Expires=7 天后；COOKIE_SECURE=1 或 TLS 下设置 Secure；登出时将 MaxAge=-1 清除 Cookie 并删除 sessions 表行，返回 204 No Content。\n5. POST /api/settings 受 requireUser 保护，AiDelayMS 校验 minAIDelayMS=1200、maxAIDelayMS=4000、aiDelayStepMS=200，非法值返回 400 + \"电脑行动间隔须为 1.2 至 4.0 秒，每档 0.2 秒\"。\n6. GET /api/session 返回 { user: {name, aiDelayMs, isAdmin}, roles: [], cards: [] }，未登录时 user 为 null。\n7. 提供真实请求/响应 JSON 示例与常见错误处理建议（重复用户名、Cookie 过期、CORS 拒绝）。\n8. 注明该组端点在 main.go routes() 中通过 mux.HandleFunc(\"POST /api/register\", serve(s.signIn(true))) 等方式注册。",
       "progress_status": "completed",
       "dependent_files": "main.go,auth.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "c8cde028-de63-4797-a3d8-97ae23031b81",
       "layer_level": 1,
       "kk_dependent_files": [
@@ -53,8 +53,8 @@
       "prompt": "本节聚焦牌局状态机的**阶段（Phase）常量与合法流转**。需详细说明：(1) `waiting` / `choosing` / `playing` / `finished` 四个阶段的语义、各自允许的操作集与禁止操作，以及 `chooseAI`/`maybeStartGame`/`startTurn` 如何驱动阶段切换；(2) 房间初始化时 Phase 初始为 `waiting`，`createRoom` 后进入等待加入或单人模式下的 choosing；(3) `roomVersion = 2` 的版本号在 `normalizeRoom` 中的用途——旧版存档如何回退到 waiting/choosing 并给出日志提示；(4) 胜利判定：`victorySeat(defeated)` 的选将逻辑（单挑返回 `1 - defeated`，2v2 返回对面座位 0/2），以及 `Winner` 字段写入时机；(5) 失败/退出分支：`Closed`、`Surrendered` 与 `surrender` 行为。请配合一张清晰的**阶段转移图**（含单向箭头与不允许的回退说明），并列出每个阶段对应的 `action` 输入（play/use/skill/advance-ai）校验入口。结合 `game_test.go` 中的用例说明预期流转。",
       "progress_status": "completed",
       "dependent_files": "game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "065fda9e-e83a-4bdf-be62-8be3d980a9b7",
       "layer_level": 1,
       "kk_dependent_files": [
@@ -69,8 +69,8 @@
       "prompt": "详细记录回合阶段的完整生命周期与状态流转。内容包括：(1) 阶段常量定义（Phase waiting/choosing/playing/finished）及其在 game.go 中的声明；(2) outAction 如何根据当前 phase 路由到不同的分支，以及 applyPending 如何接收 action 并重新进入调度；(3) 一轮内各子阶段依次经过准备→判定→摸牌→出牌→弃牌→结束的完整顺序，以及没有军令限制的设计取舍说明；(4) advanceAI / stepAI 如何在每个阶段推进 AI 行动，AINextAt 字段如何参与下一次 `advance-ai` 调度的判断；(5) Turn 指针维护、玩家切换逻辑，以及在 solo/friend/team 三种模式下目标选择差异（如队内互攻、向对手发起决斗）。请给出阶段状态机图，标注每个 transition 触发的条件、调用方（apply / stepAI / endTurn）以及失败回滚路径，并提供一个完整的 0 号位玩家从出牌到弃牌结束的最小可运行序列示例。",
       "progress_status": "completed",
       "dependent_files": "flow.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "091bba3e-5450-4084-bef6-97dd134989a8",
       "layer_level": 1,
       "kk_dependent_files": [
@@ -86,8 +86,8 @@
       "prompt": "聚焦 rooms.go 中的房间号生成机制。内容包括：(1) roomAlphabet = \"23456789ABCDEFGHJKLMNPQRSTUVWXYZ\" 剔除易混淆字符（0/O/1/I/l）的原因与设计意图；(2) validRoomCode 正则表达式如何校验 6 位输入；(3) for range 5 的重试循环——rand.Read 取随机字节后用 int(b)%len(roomAlphabet) 映射到可用字母表，构造 6 位 code；(4) INSERT INTO rooms(code, state) VALUES (?, ?) ON CONFLICT(code) DO NOTHING RETURNING code 的语义：成功时返回 savedCode，冲突时返回 ErrNoRows → continue 重试；(5) 失败边界：5 次均冲突后返回 \"生成唯一的房间号失败\"；(6) joinRoom 中 strings.ToUpper(strings.TrimSpace(...)) 后的再次正则匹配。请给出房间号碰撞处理流程图（含 retry 分支）、以及一个单元测试断言用例说明预期行为。",
       "progress_status": "completed",
       "dependent_files": "rooms.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "6ee3e511-5a16-4669-89c7-f1d608e80585",
       "layer_level": 1,
       "kk_dependent_files": [
@@ -102,8 +102,8 @@
       "prompt": "创建江关对弈（ThreeKingdoms）的项目总览文档。解释项目的定位：一款基于 Go + SQLite + 内嵌前端（//go:embed）的单二进制、单机部署的三国题材回合制卡牌对战服务。说明三种玩法模式（单人 solo、好友对战 friend、2v2 组队 team）以及\"浏览器即客户端\"的设计目标，强调无需 Node/npm 依赖、Docker 可直接运行、SQLite WAL 单文件持久化带来的部署优势。概述核心功能清单（账号注册/登录/登出、房间与房间号、牌局状态机、回合流程、技能系统、AI 延迟设置、后台管理、健康检查 /healthz、离线 tar 归档打包）。给出技术栈速览表（Go 1.25、modernc.org/sqlite、纯原生 HTML/CSS/JS、Docker Compose），并说明参考项目 QSanguosha-v2 在规则一致性上的作用。提供快速开始指引（go run . 启动，访问 http://localhost:28647；docker compose -p jiangguan-duel up -d）。面向初学者说明术语（杀/闪/桃、锦囊、装备槽、判定区、濒死、无懈可击连锁），为后续章节做铺垫。",
       "progress_status": "completed",
       "dependent_files": "README.md,AGENTS.md",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "kk_dependent_files": [
         "README.md",
         "AGENTS.md"
@@ -117,8 +117,8 @@
       "prompt": "详细说明技能系统的底层入口与查询机制。内容包括：(1) `skillCatalog` 数据结构——每个技能的 ID、Name、Text（展示文本）、Choice（用户选择项，如 draw/hp/weapon/played/discard/red/black/花色等）；(2) `hasSkill(seat, id)` 如何从 `Players[seat].Skills` 判断是否拥有某技能；(3) `useSkill(id)` / `skillActions(seat)` / `drawSkillActions(seat)` 如何汇总当前可发动的技能动作；(4) `actionFor(id, choice, count, aim)` 如何将 choice 拼装为显示名（如 `·弃置武器`、`·当杀使用`、`·乐不思蜀`），以及 SkillAction 结构体字段含义；(5) `startPendingMulti` 的群体目标队列化模型（pendingQueue + Guard + Followup），以及 `advancePending` 如何依次派发 effect/nullify/skill；(6) `PendingGuard` 倍率对响应链防御的意义。请引用源码中的函数签名与分支，说明新增武将时为何必须同步在 skillCatalog 注册，否则 `TestSkillsRoleCatalog` 会报错。给出一个具体的技能枚举+动作生成示例，例如 `wusheng → slash` 或 `kanpo → nullify`。同时指出该模块与 `room.apply`、`game.go` 中 `play/use` 出牌通道的调用关系，以及如何调试 `PendingKind`、`PendingSource`、`PendingTarget` 等 pendingState 字段排查问题。",
       "progress_status": "completed",
       "dependent_files": "skills.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "41f66ab2-9573-4878-a5c1-62791b03d736",
       "layer_level": 1,
       "kk_dependent_files": [
@@ -133,8 +133,8 @@
       "prompt": "编写从安装到首次运行的完整新手指南。依次覆盖：(1) 环境要求——Go 1.25+、Docker & Compose，或仅 Docker 即可；(2) 源码本地运行 `go run .` 后访问 http://localhost:28647；(3) 用 docker build 构建镜像再用 Compose 启动的两种方式；(4) 极空间上传 tar 归档导入并 `docker load` 的运行示例（含 --security-opt no-new-privileges、--mount type=volume 挂载 /data、端口 28647、UID/GID 10001:10001 权限说明）；(5) 外网访问方案（节点小宝组网、内网穿透 HTTPS + COOKIE_SECURE=1 + TRUSTED_ORIGIN、普通账号远程访问）。每步附带命令与预期输出说明，并指出常见失败点（如数据卷目录无写权限、未挂载导致数据丢失）。",
       "progress_status": "completed",
       "dependent_files": "README.md,Dockerfile,compose.yaml",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 1,
       "kk_dependent_files": [
         "README.md",
@@ -150,8 +150,8 @@
       "prompt": "深入说明三类特殊技能的约束与生命周期管理。内容包括：(1) 限定技（Limited Skills）——通过 `player.LimitedSkills []string` 记录已用过的 ID，`used(id)` 切片查找实现“一次一局”；检查 `!slices.Contains(p.LimitedSkills, \"luanwu\")` 之类的守卫分支；(2) 化身（Identity）——`player.Identity` 字段及化身状态下能否发动本角色的其他技能、化身失败后的处理，以及与房间 Phase 的关系；(3) 觉醒（Awakening）——觉醒条件（如 HP ≤ 指定值）、`player.WakeUp` 标志、觉醒后的增伤/减伤效果；(4) 这些状态如何随 `save()` 序列化到 BLOB 并跨请求保持；(5) 对应测试用例（如 `TestLuoyiBoostsSlashDamage` 中 Luoyi 的 `player.Luoyi`、`Zhaxiang`、`ExtraSlash` 三状态联动）。请逐条列出代码中出现的 LimitedSkills/WakeUp/Identity 相关分支，解释若遗漏这些标记会导致什么 Bug（如同局重复发动限定技、觉醒后伤害不加成）。补充扩展建议：新增觉醒类技能时需同时更新 `generals.go` 的初始数据与觉醒触发判定。",
       "progress_status": "completed",
       "dependent_files": "skills.go,skill_actions.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "41f66ab2-9573-4878-a5c1-62791b03d736",
       "layer_level": 1,
       "order": 1,
@@ -168,8 +168,8 @@
       "prompt": "详细讲解 createRoom 的实现细节。内容包括：(1) input.Mode 取值白名单校验 friend/solo/team，非法值返回 requestError{\"未知的对战模式\"}；(2) findMembership 预检——若账号已在房间内则直接返回当前 room view(seat)，避免重复创建；(3) solo/team/friend 三元分支：solo 时 Phase=choosing、填充 Players[1] 为 computer、调用 dealChoices()；team 时 TwoVTwo=true、记录 \"2v2 房间已创建...\"；friend 仅初始化 waiting；(4) room 结构体字段填充：Version=roomVersion、Revision=1、Phase、Solo、TwoVTwo、Players[0]、Log；(5) 房间号重试 + INSERT rooms + INSERT room_seats(user_id=account.ID, seat=0) 的事务提交顺序；(6) 返回 HTTP 201 与 game.view(0)。请补充状态流转图（waiting→choosing）与错误场景（已在房、DB 写入失败）的排查说明。",
       "progress_status": "completed",
       "dependent_files": "rooms.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "6ee3e511-5a16-4669-89c7-f1d608e80585",
       "layer_level": 1,
       "order": 1,
@@ -186,8 +186,8 @@
       "prompt": "本节聚焦 **`player` 结构体**（位于 `game.go`）作为牌局数据的核心载体。需逐段拆解其 20+ 字段的含义与作用域：(1) 身份类：`ID`（0 表示空位）、`Name`、`Role`（武将名）、`FaceDown`（化身隐面）、`Broken`；(2) 体力类：`HP` / `MaxHP`、`Drunk`、`Luoyi`、`TishenHP`、`Dead`、`DealtDamage`；(3) 手牌与弃牌：`Hand`、`Discard`（房间级）、`UsedSkills`、`LimitedSkills`、`AcquiredSkills`、`Incarnations`、`IncarnationSkill`；(4) 装备槽：`Weapon`、`Armor`、`HorsePlus`、`HorseMinus`，以及与 `slot(kind)` / `hasEquip(kind)` / `equipment()` 的映射关系，说明 `typeWeapon/typeArmor/typeHorseUp/typeHorseDown` 如何把牌类型归入对应槽；(5) 标记位：`SlashUsed` / `ExtraSlash`（一杀额外伤害）、`NoStrike`（无懈响应屏蔽）、`SkipDiscard` / `SkipPlay` / `SkipDraw`（跳过结算）、`Jushou`（据守）、`ExtraTurn`、`Shuangxiong`、`JudgementColor`、`HandGiven`、`SlashPlayed`、`Rematch`；(6) 延时类：`Fields`（判定区）、`Buqu`（备用牌堆）、`Delayed`（乐不思蜀等延迟锦囊）。请给出字段分组表格与一段展示 `room.Players[i].Hand`、`room.Players[i].Weapon` 访问语法的代码片段，并解释这些字段如何被 `view(seat)` 过滤。",
       "progress_status": "completed",
       "dependent_files": "game.go,cards.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "065fda9e-e83a-4bdf-be62-8be3d980a9b7",
       "layer_level": 1,
       "order": 1,
@@ -204,8 +204,8 @@
       "prompt": "撰写「登录与登出流程」文档，聚焦 signIn(register=false)、signOut、signedInUser 三者组成的认证闭环。内容需包括：(1) 登录读取路径——`SELECT u.id, u.name, u.salt, u.password_hash, COALESCE(p.ai_delay_ms, ?)` 左连 user_settings 取 ai_delay_ms，未设置回退 defaultAIDelayMS=2000。(2) 密码比对使用 subtle.ConstantTimeCompare 防止时序侧信道攻击，账户不存在（account.ID == 0）或哈希不匹配均返回 Unauthorized。\n(3) Session 创建——rand.Text() 生成 token，对 token 做 sha256.Sum256 存 token_hash，expires_at = now + 7*24h；同时清除过期 sessions 行（用于定期瘦身）与同账号旧 session（token_hash 去重），保证一用户多端互踢语义。(4) Cookie 写入字段——Name=jian guan_session、Path=/、HttpOnly=true、Secure=secureCookie||r.TLS!=nil、SameSite=Lax、Expires+MaxAge 双设置，解释每个字段的用途与安全考量。(5) 登出流程——删除对应 token_hash、Set-Cookie MaxAge=-1 失效，返回 204 No Content。\n(6) signedInUser 解析 cookie → sessions JOIN users LEFT JOIN user_settings 的完整查询语句与时序要求（expires_at > now）；返回 nil 表示未登录而非错误，供 requireUser 区分。\n(7) 给出 POST /api/login 请求/响应示例、POST /api/logout 示例、以及未携带 cookie 时 GET /api/session 返回的空 user 结构；说明浏览器开发者工具中如何验证 Secure/SameSite 标记。补充常见问题：跨站点场景下 SameSite=Lax 导致 Cookie 丢失、HTTP 环境下 Secure 被强制置 true 后无法登录（需关闭 COOKIE_SECURE 或用 HTTPS）、登出后其他标签页仍持有效会话的处理方式。",
       "progress_status": "completed",
       "dependent_files": "auth.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "1a285533-64dd-4f7a-8272-5a9cded4c613",
       "layer_level": 1,
       "order": 1,
@@ -221,8 +221,8 @@
       "prompt": "详细记录 applyPending 的分支调度机制。内容包括：(1) action 类型枚举——skill/question/accept/play/leave 等及其在 rooms.go roomAction → game.apply → flow.go applyPending 的完整调用链；(2) applyPending 内部如何根据 pending 结构体（Type/SourceSeat/TargetSeat/Prompt/Response/Count/PendingNullCount/Guard）分发到 useSkill、resolveQuestion、acceptPending、advancePending 或 resolveNullify；(3) PendingGuard 防御倍率的计算方式与对 play/use 动作的影响，以及 Guard 未满足时动作被拒绝的返回语义；(4) resolveQuestion/acceptPending/advancePending 三者各自的输入参数、前置校验与返回值含义，并说明它们何时再次写入 pending 导致循环等待。请给出 applyPending 的分支流程图、pending 结构体关键字段说明表，以及与 skill_actions.go 中技能动作的交互关系。",
       "progress_status": "completed",
       "dependent_files": "flow.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "091bba3e-5450-4084-bef6-97dd134989a8",
       "layer_level": 1,
       "order": 1,
@@ -239,8 +239,8 @@
       "prompt": "产出「房间管理」子章节的完整 API 文档，聚焦 GET /api/room、POST /api/room、POST /api/room/join、POST /api/room/action 四个端点。\n\n要求：\n1. 说明房间号生成规则：roomAlphabet = \"23456789ABCDEFGHJKLMNPQRSTUVWXYZ\"（剔除 0/O/1/I/l），6 位随机字符串，validRoomCode 正则匹配，CREATE 时用 INSERT ... ON CONFLICT(code) DO NOTHING 重试最多 5 次。\n2. POST /api/room 请求体结构 `{ mode string }`，mode 仅接受 friend/solo/team 之一，未知值返回 400 \"未知的对战模式\"；已在线用户再次调用会直接返回其当前房间视图而非新建，返回 201 Created + roomView(seat=0)。\n3. solo 分支自动填充 Players[1] 为 computerID/computerName，Phase 置 choosing 并调用 dealChoices()；team 分支 TwoVTwo=true，日志提示等待好友加入。\n4. POST /api/room/join 需要 `{ code string }`，先 trim+ToUpper，不匹配则 400；若已在线且 Code 不同则 400 \"请先退出当前房间\"；找不到房间返回 404；房间非 waiting 状态返回 409 \"该房间已满或已结束\"。\n5. GET /api/room 必须携带有效 session，返回 `{ room: view(seat) }`；ETag 使用 `fmt.Sprintf('\"%s-%d-%d\"', game.Code, game.Revision, seat)` 格式，If-None-Match 命中时返回 304 NotModified 且不序列化 body，这是高频轮询优化的核心机制。\n6. POST /api/room/action 请求体含 mode/inputType 及具体 action（play/use/skill/advance-ai/leave），由 rooms.roomAction 在事务中反序列化 state BLOB → game.apply(seat, action) → save 写回 Revision++ → commit，然后返回 view(seat)。\n7. 说明 advance-ai 走的是 stepAI(botSeat) + AINextAt 倒计时路径，以及 leave 的离席逻辑。\n8. 列出所有错误码、message 与推荐客户端重试策略（退避轮询）。\n9. 提供完整的请求/响应 JSON 示例（含 roomView 中 HP、Hand、Weapon、Armor、HorsePlus/HorseMinus、Fields、Buqu、Delayed、Log 等关键字段）。",
       "progress_status": "completed",
       "dependent_files": "main.go,rooms.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "c8cde028-de63-4797-a3d8-97ae23031b81",
       "layer_level": 1,
       "order": 1,
@@ -258,8 +258,8 @@
       "prompt": "全面说明拼点（Pindian）与判定改判机制。内容包括：(1) 拼点的发起——`startPending(kind=\"strike\"|\"pindian\", ...)`、`PendingDeclared` 携带比出的牌/花色，目标需 `accept` 或反击；(2) `canStrike(seat)` 等前置校验（手牌数、阵营、距离）；(3) 判定系统——`player.Delayed` 区域牌、`player.Dead` 与濒死流程中判定区的处理、`isRed/isBlack` 基于 `effectiveSuit`（含 `hongyan` 红心等效）；(4) 改判能力——重点讲「看破」`kanpo`：`canNullify` 中对黑色手牌的识别，以及 `kanpo` 在 `startTrick`/`startAreaTrick` 中被当作无懈可击参与连锁的方式；(5) `PendingNullCount` 如何统计无人响应的次数并在 `resolveNullify` 中结算；(6) 与 `flow.go` 中 `applyPending` 的衔接——`question`/`accept` 分支如何把拼点结果回推给源玩家。请结合 `TestKongchengForbidsSlashTarget`、`TestWushengPlaysRedCardAsSlash` 等用例说明输出断言位置，并给出排查“拼点后未进入 Pending”“改判被视为无懈”等常见问题的方法。",
       "progress_status": "completed",
       "dependent_files": "skills.go,flow.go,skill_actions.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "41f66ab2-9573-4878-a5c1-62791b03d736",
       "layer_level": 1,
       "order": 2,
@@ -277,8 +277,8 @@
       "prompt": "深入讲解 joinRoom 与 leaveRoom 的状态机交互。内容包括：(1) joinRoom 输入校验（readJSON + validRoomCode 匹配），字符串规范化 ToUpper/TrimSpace；(2) 已在房内检查——current.Code != code 返回 409 \"请先退出当前房间\"；(3) 查 rooms WHERE code=？→ ErrNoRows 返回 404；反序列化 + normalizeRoom；(4) phase 检查：phase != waiting 返回 409 \"该房间已满或已结束\"；(5) 填入 Players[1] 并 record(\"%s 已加入，请选择角色\")；(6) TwoVTwo 分支调用 maybeStartChoosing()，否则 Phase=choosing + dealChoices();(7) INSERT room_seats(user_id, room_code, seat=1) 与 save/Commit；(8) leaveRoom 的三类释放：进行中返回 409；Solo/Closed 或 seat==0 且未 finished 时 DELETE FROM rooms 删除整个房间；否则只删 seat 行并根据 Phase 决定重建 waiting 局或 Closed=true+record。请给出 leaveRoom 决策伪代码（if-else 树）及对应测试用例参考 rooms_test.go。",
       "progress_status": "completed",
       "dependent_files": "rooms.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "6ee3e511-5a16-4669-89c7-f1d608e80585",
       "layer_level": 1,
       "order": 2,
@@ -294,8 +294,8 @@
       "prompt": "全面记录部署与运维相关主题。内容包括：(1) 环境变量参考表——LISTEN_ADDR、DATA_DIR、COOKIE_SECURE、ADMIN_NAMES、TRUSTED_ORIGIN、GAME_PORT 的作用、默认值与安全建议（HTTPS 下开启 Secure Cookie、TRUSTED_ORIGIN 填写协议+主机名+非默认端口）；(2) Dockerfile 双阶段构建解析（golang:1.25-alpine 编译 → scratch 运行，HEALTHCHECK，USER 10001:10001，CGO_ENABLED=0 静态链接，ELF PT_INTERP 校验）；(3) compose.yaml 逐项说明（pull_policy、ports 映射、命名卷 jiangguan-data、no-new-privileges）；(4) .dockerignore 与 .gitignore 排除策略；(5) 运维要点——备份先停容器再拷贝 data 卷、通过 `/healthz` 实现 Kubernetes liveness 探测、日志查看方式；(6) 排错清单（端口冲突、容器健康检查失败、SQLite WAL busy、跨域被拒绝等）。",
       "progress_status": "completed",
       "dependent_files": "main.go,Dockerfile,compose.yaml,.dockerignore,.gitignore",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 2,
       "kk_dependent_files": [
         "main.go",
@@ -313,8 +313,8 @@
       "prompt": "撰写「Session 校验与限流保护」文档，聚焦 signedInUser 的调用位置与 authSlots channel 的限速机制。内容需包括：(1) signedInUser 作为唯一入口的设计意图——所有需要身份的接口都通过它获取 account，避免重复解析 cookie 与拼接 SQL。(2) signedInUser 返回值约定：err 为数据库错误、nil 表示无 session、&user 表示已登录，callers 必须显式区分这三态（如 requireUser 中的判断逻辑）。(3) 超时清理策略——每次登录时执行 `DELETE FROM sessions WHERE expires_at <= now`，这是一种懒惰式（lazy）过期清理，并非定时任务，因此长时间无人登录的过期记录会残留；这是已知权衡点。(4) 限流保护——authSlots channel 容量为 4，select/case 取信令失败则直接返回 TooManyRequests，用 Go channel 做进程内并发上限，比外部速率限制更贴合单进程 SQLite 模型；解释为什么不做全局计数器而用 channel 缓冲。(5) 在 main.go 中 server.authSlots 如何初始化、如何在构造 server 时注入。\n(6) 性能与风险：channel 容量过小会导致正常注册也被拒绝（误杀），过大则失去防护意义；建议压测 4 并发下的行为与观察日志/状态码分布。\n(7) 常见问题排查：登录后频繁报 429、高负载时注册成功率下降、以及鉴权接口未被限流保护的扩展位置。给出从 HTTP 层 trace 到 pbkdf2 调用的调用链路图，标注每条链路上的 error 返回路径。",
       "progress_status": "completed",
       "dependent_files": "auth.go,main.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "1a285533-64dd-4f7a-8272-5a9cded4c613",
       "layer_level": 1,
       "order": 2,
@@ -331,8 +331,8 @@
       "prompt": "详细记录三条关键结算链路。内容包括：(1) 无懈可击连锁——setPending 反方向再次询问（从 sourceSeat 指向 targetSeat 后，再反向回查）、PendingNullCount++ 的增长规则、chainID 的作用、直到无人应答后 resolveNullify 清理 pending 的退出条件，以及在决斗/南蛮入侵/万箭齐发等不同触发场景下的差异；(2) guhuo 互质链路——谁先发动谁受益还是受害者受益的判断依据、与判定改判的配合、以及 guhuo 结束后是否触发新的待定项；(3) dying 濒死链路——damage 累计到 HP≤0 后如何触发 applyDying、桃的使用顺序（自身优先还是他人优先）、dying 的响应链与最终死亡结算（移除角色、掉装备、摸弃牌堆等）及流出的 combatEvent。请为这三条链路分别给出状态转换示意（含 source/target/null 三个端点），并给出一个包含“杀 → 闪 → 无懈 → guhuo”的完整事件序列示例。",
       "progress_status": "completed",
       "dependent_files": "flow.go,game.go,skills.go,skill_actions.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "091bba3e-5450-4084-bef6-97dd134989a8",
       "layer_level": 1,
       "order": 2,
@@ -351,8 +351,8 @@
       "prompt": "产出「后台管理」子章节的完整 API 文档，聚焦 GET /api/admin/users、DELETE /api/admin/users/{id}、POST /api/admin/users/{id}/password 三个端点。\n\n要求：\n1. 前置条件：全部受 requireAdmin 保护，管理员名单由 ADMIN_NAMES 环境变量逗号分隔解析，比较时对 account.Name 做 toLower 匹配；未登录返回 401 \"请先登录\"，非管理员返回 403 \"没有后台管理权限\"。\n2. GET /api/admin/users 返回 `{ users: [adminUserView] }`，每条记录包含 id、name、roomCode（COALESCE 空串表示不在任何房间）、sessions（COUNT(sessions WHERE expires_at > now)）、isSelf（当前管理员账号自身为 true）；查询 SQL 见 adminUsers。\n3. DELETE /api/admin/users/{id} 使用 r.PathValue(\"id\") 解析，小于等于 0 返回 400 \"用户编号无效\"；若被删者即管理员自己返回 409 \"不能删除当前登录的账号\"；不存在返回 404 \"用户不存在\"；删除前先 DELETE FROM rooms WHERE code IN (SELECT room_code ...)，再 DELETE FROM users，成功后返回 204 No Content。\n4. POST /api/admin/users/{id}/password 请求体 `{ password string }`，长度必须 8–64 字符，否则 400；使用新的 16 字节 salt 与 PBKDF2(sha256, 600k, 32) 计算新 hash 并 UPDATE；不存在返回 404；完成后 DELETE FROM sessions WHERE user_id=? 强制下线；返回 `{ ok: true }`。\n5. 强调外键级联 CASCADE：删除用户时 sessions 与 user_settings 随 users.id 自动清理，room_seats 上引用该用户的行也会被级联删除。\n6. 给出 curl 示例与错误排查（ADMIN_NAMES 拼写大小写、用户 ID 取错、跨域被拒）。",
       "progress_status": "completed",
       "dependent_files": "main.go,admin.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "c8cde028-de63-4797-a3d8-97ae23031b81",
       "layer_level": 1,
       "order": 2,
@@ -369,8 +369,8 @@
       "prompt": "本节阐述**战斗事件记录**与**多玩家数据隔离**。需详细说明：(1) `combatEvent` 结构（`ID` / `Source` / `Target` / `Card` / `Suit` / `Rank` / `Skill` / `Response`）各字段的赋值来源——每次造成伤害、出牌、技能发动都通过 `recordCombatEvent(...)` 追加进 `room.CombatEvents`，用于前端回放与调试；(2) `Log` 字符串日志与 `CombatEvents` 结构化日志的区别，前者写人类可读文本（如 `g.record(\"双方已选定武将，对战开始\")`），后者供客户端解析；(3) `view(seat int)` 方法：如何根据当前请求席位只返回该座位可见的字段，即对手的手牌不暴露、敌方的 HP 是否可见的规则、`Choices[seat]` 的选择列表仅对当前玩家可见；(4) 为何这是必要的——因为房间状态（`state` BLOB）会经 `json.Marshal` 整体序列化并通过 HTTP 返回，必须在序列化前完成视图裁剪，避免多玩家互相窥探；(5) 与 `findMembership` 的配合：先反序列化 `state` → `apply`/`stepAI` → `save` → `view(seat)` → 返回给客户端。请提供 `view(seat)` 的伪实现参考与前端调用 `/api/room` 后 JSON 结构的示例。",
       "progress_status": "completed",
       "dependent_files": "game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "065fda9e-e83a-4bdf-be62-8be3d980a9b7",
       "layer_level": 1,
       "order": 2,
@@ -386,8 +386,8 @@
       "prompt": "撰写服务端整体架构文档。描述分层设计：HTTP 路由层（main.run/routes）→ 业务模块层（auth/rooms/game/flow/skills/admin）→ 数据层（sqlite DB + state BLOB）。说明组件关系图：server 结构体持有 *sql.DB、authSlots、adminNames、origin CrossOriginProtection，并通过 routes() 统一注册所有端点；rooms.go 作为读房唯一入口 findMembership，写入走 createRoom/joinRoom/roomAction；game.go 维护 Phase 状态机并由 flow.go 的 applyPending 驱动待处理链。解释关键技术决策：(1) 嵌入式前端（webFiles FS Sub + http.FileServerFS）替代独立前端服务；(2) serve(func(...) error) 包装错误返回 requestError{status,message}；(3) requireUser/requireAdmin 装饰器复用上下文注入；(4) SetMaxOpenConns(1)+SetMaxIdleConns(1)+WAL 让 SQLite 天然串行；(5) ETag code-revision-seat 短路轮询。给出架构图和数据流时序图（注册登录、房间创建、出牌、轮询更新、无懈连锁）。",
       "progress_status": "completed",
       "dependent_files": "main.go,auth.go,rooms.go,game.go,flow.go,skills.go,skill_actions.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 3,
       "kk_dependent_files": [
         "main.go",
@@ -407,8 +407,8 @@
       "prompt": "逐项说明 `skill_actions.go` 中各技能的效果实现。内容包括：(1) 按类别分组讲解——摸牌类（`luoyi`、`tuxi`、`xunxun`、`haoshi`、`shensu`、`zaiqi`、`qiaobian`）、抢牌类（`qiangxi`、`quhu`、`tianyi`、`zhijian`、`fangquan`）、干扰类（`jianyan`、`liaohui`、`tiaoxin`、`duanliang`、`luanji`、`shuangxiong`、`huoji`）、装备交互类（`lianhuan`、`jixi`）、爆发类（`jiuchi`、`luanwu`、`jushou`）；(2) 每个动作如何写回 `player` 字段（HP/MaxHP/Hand/Weapon/Armor/HorsePlus/HorseMinus/Fields/LimitedSkills/SkillsUsed 等）并追加日志；(3) 如何触发后续效果——`g.draw`、`g.record`、`g.equipCard`、`g.takeSlot`、`g.startTrick`、`g.startPendingMulti` 等公共原语；(4) `applyBasicEffect`/`applyTrickEffect` 与 `startTrick` 的配合，以及锦囊的无懈连锁如何被复用；(5) AI 侧的 `chooseAI`/`stepAI` 如何选择 action。请给出至少三个技能的完整调用链示例（如 `testApply(t, &g, seat, move{Action: \"skill\", Skill: \"xxx\", Choice: \"...\", CardIDs: [...]})`），并对照 `TestLuoyiBoostsSlashDamage`、`TestZhihengDiscardAndDraw`、`TestTuxiStealsInsteadOfDraw` 说明测试断言应检查的状态。补充常见问题：卡牌 ID 被误加入 Hand/Discard、`UsedSkills` 导致技能无法再次发动、`SkipPlay`/`SkipDiscard` 未设置导致循环卡顿。",
       "progress_status": "completed",
       "dependent_files": "skill_actions.go,skills.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "41f66ab2-9573-4878-a5c1-62791b03d736",
       "layer_level": 1,
       "order": 3,
@@ -425,8 +425,8 @@
       "prompt": "讲解 room_seats 表与 seat 字段的语义及其在房间系统中的贯穿影响。内容包括：(1) schema 约束 user_id(PK)、room_code(FK→rooms.code ON DELETE CASCADE)、seat(CHECK IN(0,1)) 以及唯一索引 (room_code, seat)；(2) seat=0 代表房主/先入者，seat=1 代表后来加入者，两者在 view(seat) 中看到的 player 可见字段不同；(3) solo 占 1 席、双人队（TwoVTwo=false）占 2 席、team（TwoVTwo=true）占 4 席时的 seatLimit=4 行动顺序 0→2→1→3；(4) aiSeat() 如何根据 seat 与 TeamOf 推断 AI 座次；(5) createRoom 写 seat=0、joinRoom 写 seat=1，leaveRoom 按 seat 选择性删行的关系；(6) 席位数据与 rooms.state BLOB 的双向一致性约定（normalizeRoom 负责补齐缺失字段）。请给出席位关系表（用户 ↔ 房间 ↔ 座位编号）与常见歧义（如多人抢同一 seat）的处理说明。",
       "progress_status": "completed",
       "dependent_files": "rooms.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "6ee3e511-5a16-4669-89c7-f1d608e80585",
       "layer_level": 1,
       "order": 3,
@@ -443,8 +443,8 @@
       "prompt": "产出「全局约定与共享接口」子章节，汇总全站通用协议规范与未在功能端点中单独展开的基础能力。\n\n要求：\n1. 静态资源路由：GET /（no-cache，ServeFileFS 输出 web/index.html）、GET /assets/*（fs.Sub(webFiles, \"web\") 后的 http.FileServerFS）。\n2. 健康检查：GET /healthz 执行 db.PingContext，失败时返回 503 ServiceUnavailable + { message: \"数据库暂不可用\" }；同时支持 go run . healthcheck 子命令做启动自检。\n3. requestError 统一错误包装：所有业务 handler 返回 struct{status int; message string}，由 main.serve 统一 writeJSON(w, status, map[string]string{\"message\": ...}) 或直接 WriteHeader，说明前端应据此弹窗提示。\n4. requireUser / requireAdmin 装饰器工作模式：中间件层先调用 signedInUser 解析 cookie → sessions 表 JOIN users 查 name + COALESCE(user_settings.ai_delay_ms, 2000)，再把 user 注入给下游 handler；会话有效期 7×24h，index on sessions.expires_at 用于批量清理。\n5. CORS 策略：http.NewCrossOriginProtection() + AddTrustedOrigin(TRUSTED_ORIGIN)，未列入可信来源的预检请求会被拒绝；无 TRUSTED_ORIGIN 时等价禁用防护，部署时应显式设置。\n6. Server 超时参数：ReadHeaderTimeout=5s、ReadTimeout=10s、WriteTimeout=15s、IdleTimeout=60s，以及 graceful shutdown 通过 signal.NotifyContext + httpServer.Shutdown(10s)。\n7. 数据目录：DATA_DIR 默认 data，sqlite 文件路径通过 filepath.ToSlash 规范化，DSN 含 _pragma busy_timeout(5000)、foreign_keys(1)、journal_mode(WAL)。\n8. 连接池约束：SetMaxOpenConns(1) + SetMaxIdleConns(1) 保证同一进程内串行访问 SQLite，避免房间事务抢占写锁；对并发能力的上限影响需说明。\n9. 提供一份「所有公开端点速查表」，按分组列出方法、路径、认证、简要语义。",
       "progress_status": "completed",
       "dependent_files": "main.go,auth.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "c8cde028-de63-4797-a3d8-97ae23031b81",
       "layer_level": 1,
       "order": 3,
@@ -461,8 +461,8 @@
       "prompt": "详细记录出牌前的各类合法性校验与距离判定。内容包括：(1) apply 中对 phase 与 turn 的检查，以及 card 可用性的通用校验（手牌存在、未被锁、不在弃牌堆/装备区/判定区）；(2) range 攻击范围的计算——weapon slot 中武器牌的 attackRange 取值、无武器时的默认范围 1、-1/+1 坐骑对实际距离的修正；(3) 顺手牵羊「距离 1」与拆借武器的特殊距离规则，以及这些规则落点在 flow.go 还是 game.go 的具体函数名与判定顺序；(4) 锦囊类牌的适用性校验（如南蛮入侵、万箭齐发、决斗的目标筛选范围、aoe 的全场遍历）；(5) 装备区交互——slot()/hasEquip() 的行为、装备替换与卸除时机、装备区空槽时对战斗效果的二次影响；(6) 与 skills.go 中限定技/化身/觉醒等技能校验的先后关系，以及校验失败时返回的错误语义。请给出一个“使用决斗攻击远距离目标”的校验失败用例，以及一张武器牌从进入装备区到参与攻击范围的完整数据变化序列。",
       "progress_status": "completed",
       "dependent_files": "game.go,flow.go,cards.go,generals.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "091bba3e-5450-4084-bef6-97dd134989a8",
       "layer_level": 1,
       "order": 3,
@@ -481,8 +481,8 @@
       "prompt": "本节说明**AI 自动推进机制**。需详细说明：(1) AI 在 `roomAction` 中被 `advance-ai` action 触发：先校验请求的 `Revision` 与房间 `Revision` 一致（防并发冲突），再通过 `stepAI(botSeat)` 执行一个单位的 AI 决策（摸牌/出牌/结束回合），最后 `save` 更新 `AINextAt`；(2) `AINextAt`（int64 Unix 时间戳）的含义：下一次可由客户端推进 AI 的最早时间点，前端轮询 `GET /api/room` 时会检查该时间并决定是否渲染\"继续\"按钮；(3) `AIDelayMS` 档位体系：用户设置（`user_settings.ai_delay_ms`，范围 1.2–4.0s，步长 0.2s）经由 `saveSettings` 保存，`stepAI` 内部据此计算每次 AI 思考的延迟，档位越慢则 AI 出牌节奏越逼真；(4) `computerID = -1` / `computerName = \"电脑对手\"` 在 seat 判断与显示中的作用；(5) 单人模式（Solo）下 AI 的默认目标选择逻辑（`defaultEnemy`、`targetEnemy`、`targetOther`、`targetAny`、`allyTarget`、`targetMale`、`slashProhibited`）；(6) `chooseAI` 负责在未指定时从可选武将中随机挑选；(7) 结合时序图说明：客户端 advance-ai → Revision 校验 → stepAI → save(AINextAt) → 前端下次轮询发现时间到达再次请求。请指出常见故障（AI 不动、重复推进报错\"revision 不一致\"、AIDelayMS 未生效）及其排查路径。",
       "progress_status": "completed",
       "dependent_files": "game.go,rooms.go,auth.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "065fda9e-e83a-4bdf-be62-8be3d980a9b7",
       "layer_level": 1,
       "order": 3,
@@ -500,8 +500,8 @@
       "prompt": "撰写「管理员鉴权与设置保存」文档，覆盖 parseAdminNames/isAdmin/requireAdmin 守卫链与 saveSettings 设置持久化。内容需包括：(1) 管理员名单来源——ADMIN_NAMES 环境变量逗号分隔、忽略大小写、TrimSpace，空片段被跳过，解析结果存入 server.adminNames map；强调该 map 在服务启动时一次性构建，运行时修改环境变量不生效（热重载缺失，属改进点）。(2) isAdmin(account) 的判定顺序与 requireAdmin 守卫的三层检查（无 session → Unauthorized、非管理员 → Forbidden、通过 → 调用 handler）；说明 requireUser 与 requireAdmin 都是装饰器模式，可组合在路由注册时使用。(3) 后台管理端点鉴权归属——adminUsers/adminDeleteUser/adminResetPassword 都经由 requireAdmin 包裹，列出其 URL 路径与 HTTP 方法、请求/响应 schema（adminUserView、adminTargetID 解析）、以及级联删除 rooms 与级联删 sessions 的外键语义。(4) saveSettings 逻辑——AI 延迟校验区间 [minAIDelayMS=1200, maxAIDelayMS=4000] 且 (delay-1200)%200 == 0，否则返回 Bad Request；使用 ON CONFLICT(user_id) DO UPDATE 做 upsert，避免冗余插入；成功后将 delay 回填到当前 account 一并返回。(5) SETTING 读取路径——LEFT JOIN user_settings p ON p.user_id = u.id，COALESCE(p.ai_delay_ms, 2000)，说明默认值与覆盖优先级。\n(6) 给出 POST /api/settings 的 JSON 请求示例（aiDelayMs）与成功响应，POST /api/admin/users/{id}/password 的密文重置示例，以及 adminUsers 返回列表样例；提示管理员不可删除自身账号（StatusConflict）。\n(7) 常见问题：ADMIN_NAMES 配置后后台仍显示禁止访问（拼写或大小写问题、服务未重启）、settings 保存无效（档位越界或步长不为 0.2s）、重置密码后旧会话被清但仍能继续游戏（服务端状态未刷新）。",
       "progress_status": "completed",
       "dependent_files": "admin.go,auth.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "1a285533-64dd-4f7a-8272-5a9cded4c613",
       "layer_level": 1,
       "order": 3,
@@ -518,8 +518,8 @@
       "prompt": "详述五张持久化表的结构、约束与访问策略。(1) users(id PK, name, login_name UNIQUE, salt, password_hash)，(2) user_settings(user_id PK, FK→users.id ON DELETE CASCADE, ai_delay_ms)，(3) sessions(token_hash PK, user_id FK→users.id ON DELETE CASCADE, expires_at INDEX)，(4) rooms(code PK, state BLOB)，(5) room_seats(user_id PK, room_code FK→rooms.code ON DELETE CASCADE, seat CHECK IN(0,1))，(room_code,seat) UNIQUE。说明 openDatabase() 建表逻辑、ON CONFLICT DO NOTHING 与级联删除行为。解释 state BLOB 的序列化结构（roomVersion=2 带 Revision++ 的版本字段，但尚无迁移函数）、card/combatEvent/player/room 等结构的 JSON/BLOB 含义。说明 WAL 模式与并行访问策略（连接池限制为 1 的原因及其并发上限影响）。给出 Schema 图、索引策略及备份恢复流程。",
       "progress_status": "completed",
       "dependent_files": "main.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 4,
       "kk_dependent_files": [
         "main.go"
@@ -533,8 +533,8 @@
       "prompt": "讲解 findMembership、currentRoom 与 roomAction 组成的读取/写入统一入口。内容包括：(1) findMembership 通过 JOIN room_seats 与 rooms 一次性取出 state BLOB 与 seat，解出 error.Is(ErrNoRows) 表示未入场，nil 即有效结果；(2) currentRoom 的 ETag 短路——ETag = \"{code}-{revision}-{seat}\"，If-None-Match 命中返回 304，否则返回 view(seat)，大幅降低轮询带宽；(3) roomAction 作为所有 /api/room/action 的统一入口：解析 move action；(4) advance-ai 特殊路径——要求 action.Code 与 game.Code 一致、Revision 一致、Phase==playing 且 AINextAt<=now，然后 game.stepAI(botSeat) 并由调用方保存，其他并发请求同步最新牌局；(5) 非 advance-ai 路径下 code 不一致返回 404、Revision 不一致返回 409 防止脏写；(6) action 派发：leave 走 leave 分支；advance-ai 走 stepAI；其他走 game.apply(seat, action) 后再 game.chooseAI() 推进 AI；(7) 最终统一 game.save(ctx, tx) 与 response.Room = game.view(seat)。请给出动作分发流程图与参数契约表格（action 字段、code、revision 的作用）。",
       "progress_status": "completed",
       "dependent_files": "rooms.go,game.go,flow.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "6ee3e511-5a16-4669-89c7-f1d608e80585",
       "layer_level": 1,
       "order": 4,
@@ -552,8 +552,8 @@
       "prompt": "总结各技能触发时机与全局结算顺序，作为新增武将/技能时的权威依据。内容包括：(1) 时机清单——回合开始、准备阶段、判定阶段、摸牌阶段（`AwaitingDraw`）、出牌阶段（`SkipPlay=false`）、弃牌阶段（`SkipDiscard=false`）、受伤/濒死（`dying`）、死亡、回合结束（`endTurn`）；(2) 每类时机对应的代码入口：`drawSkillActions(seat)`、`skillActions(seat)`、`endTurn` 的弃牌上限计算、`startPending` 链式回调；(3) 结算优先级——决斗→无双→拼点→判定→拼点改判→觉醒→限定技/化身支持情况（明确哪些已在 `useSkill` 中短路）；(4) 与 QSanguosha-v2 规则的对齐要求：强调遵循 `AGENTS.md`，先对照官方规则文本核对触发时机与结算顺序；(5) 如何通过 `game_test.go` 中的 `move{Action}` 编排时序来验证正确性。请用表格形式列出每种时机、对应函数、可插入的代码点，并给出一个完整的「技能发动→无懈可击连锁→伤害结算」时序图。",
       "progress_status": "completed",
       "dependent_files": "skills.go,flow.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "41f66ab2-9573-4878-a5c1-62791b03d736",
       "layer_level": 1,
       "order": 4,
@@ -571,8 +571,8 @@
       "prompt": "本节聚焦 **`room` 结构体的全局字段**及其配套辅助方法。需详细说明：(1) 版本与会话字段：`Version`、`Code`、`Revision`（每次持久化自增，供客户端 ETag 与并发保护使用）、`Closed`、`Surrendered`；(2) 待处理链字段：`Pending` / `PendingKind` / `PendingSource` / `PendingTarget` / `PendingAim` / `PendingDamage` / `PendingGuard` / `PendingCard` / `PendingDeclared` / `PendingNullCount` / `PendingQueue`（`pendingState`：`Kind`、`Source`、`Target`、`Aim`、`Damage`、`Guard`、`Declared`、`Card`、`Followup`），说明它们与 `flow.go` 中 `applyPending` 的读写契约；(3) 抽牌/等待字段：`AwaitingDraw`、`DrawCount`、`ResumeEnd`、`ResumeDiscard`；(4) 牌堆字段：`Deck`、`Discard`、`TurnDiscards`；(5) 最近动作缓存：`LastDamageCard`、`LastSlashCard`、`ZhuhaiDone`；(6) 其他：`Solo`、`TwoVTwo`、`Turn`、`TurnNumber`、`Choices[seatLimit][]string`、`Winning`、`Log`、`CombatEvents`、`AINextAt`、`Winner`；(7) 辅助方法族：`seatCount()`（solo=2，team=4）、`sameTeam(a,b)`、`alive(seat)`、`enemies(seat)`、`allies(seat)`、`nextSeat(seat)`（2v2 的 0→2→1→3 顺序）、`nextAliveSeat(seat)`、`ringDistance(a,b)`、`distance(from,to)`（含马/距离技能修正）、`attackRange(seat)`、`maxEnemyHP(seat)`、`teamAlive(seat)`、`victorySeat(defeated)`、`startGame(first)`（洗牌 + 起手 4 张）、`dear(...) / draw(...)` 抽牌/摸牌的内部用法。请给出关键方法的签名与返回值说明。",
       "progress_status": "completed",
       "dependent_files": "game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "065fda9e-e83a-4bdf-be62-8be3d980a9b7",
       "layer_level": 1,
       "order": 4,
@@ -588,8 +588,8 @@
       "prompt": "详细说明用户认证与会会话机制的实现。内容包括：(1) 密码哈希——PBKDF2(sha256, 600k 迭代, 32 字节盐)，salt 存储方式与哈希比对流程；(2) 注册流程——用户名正则校验（2-20 字符、字母数字下划线短横线）、密码强度、重复检测、INSERT/UPDATE users 事务；(3) 登录/登出——生成 token_hash 存 sessions 表、Set-Cookie 设置 Path=/ HttpOnly SameSite、登出清理事务；(4) Session 校验——signedInUser 解析 cookie → sessions 行 → ctx 注入当前用户，过期清理思路；(5) 限流保护——authSlots channel 容量 4 防止暴力破解；(6) 管理员身份——parseAdminNames 逗号分隔忽略大小写、requireAdmin 守卫、后台接口鉴权；(7) 设置保存——saveSettings 更新 user_settings.ai_delay_ms、读取时 LEFT JOIN。给出每个 HTTP 端点的请求/响应 JSON 示例（/api/register、/api/login、/api/logout、/api/settings），并提示常见问题（cookie 跨域、Secure 标志、ADMIN_NAMES 未生效）。",
       "progress_status": "completed",
       "dependent_files": "auth.go,main.go,admin.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 5,
       "kk_dependent_files": [
         "auth.go",
@@ -605,8 +605,8 @@
       "prompt": "提供从零新增一名武将及技能的可操作步骤。内容包括：(1) 在 `generals.go` 的 `roles` 切片中追加武将条目——ID、姓名、初始 HP、Pack、`Skills []roleSkill{{ID, Name}}`；(2) 在 `skill_catalog`（即 `skillCatalog`）中登记技能的 ID/Name/Text/Choices；(3) 在 `skill_actions.go` 的 `skillActions` / `drawSkillActions` 中按技能 ID 添加 `add(...)` 分支，实现效果；(4) 在 `skills.go` 补充必要的判定原语与状态位（如 `Luoyi`/`Zhaxiang`/`Shuangxiong`）；(5) 在 `skills_test.go` 中添加断言覆盖：验证武将数量、ID 唯一性、Pack 计数（standard=30、jie=1、sp=1、wind/woods/fire/mountain 各 8）以及具体行为；(6) 运行 `go test ./... -run TestSkillsRoleCatalog` 确认没有遗漏；(7) 对照 `AGENTS.md` 中「先对照 QSanguosha-v2 规则文本」的要求核对。请给出一个最小可用示例（如仿照 `wusheng` 或 `qingguo` 添加新技能），并列出发布前必须检查的配置项清单（角色 ID、技能 ID 唯一性、Pack 计数、名称对齐）。",
       "progress_status": "completed",
       "dependent_files": "skills.go,skill_actions.go,generals.go,skills_test.go,AGENTS.md",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "parent_id": "41f66ab2-9573-4878-a5c1-62791b03d736",
       "layer_level": 1,
       "order": 5,
@@ -626,8 +626,8 @@
       "prompt": "深入讲解房间系统的设计与实现。内容包括：(1) 房间号生成——roomAlphabet 剔除易混淆字符（0/O/1/I/l 等）后随机取 6 位，配合 INSERT ... ON CONFLICT DO NOTHING 的 for-loop 重试防冲突；(2) 创建房间——createRoom 校验是否已在房间、input.Mode 分支（friend/solo/team）、state BLOB 初始构造、插入 rooms 与 room_seats 的事务提交；(3) 加入与离开——joinRoom 的输入正则校验与状态检查、leaveRoom 对 Solo/双人队/choosing 的不同释放逻辑；(4) 席位模型——room_seats 的 seat IN (0,1) 语义，solo 占 1 席、双人队占 2 席、team 占 4 席时的 0→2→1→3 行动顺序；(5) 读房唯一入口 findMembership 的职责与锁约定；(6) 动作入口 roomAction 如何将 action 分发到 game.apply。给出房间号碰撞处理流程图与加入/离开的状态判断伪代码。",
       "progress_status": "completed",
       "dependent_files": "rooms.go,rooms_test.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 6,
       "kk_dependent_files": [
         "rooms.go",
@@ -642,8 +642,8 @@
       "prompt": "系统阐述牌局状态机的设计。内容包括：(1) 阶段常量 waiting/choosing/playing/finished 的语义与合法流转；(2) player 模型的 20+ 字段——HP/MaxHP、Hand、Weapon/Armor/HorsePlus/HorseMinus、Fields、Buqu、Delayed 及各 flag 位（outOfAmmo、isGuoshi 等）的含义；(3) card 结构（ID/Kind/Suit/Rank）与 combatEvent 战斗日志（ID/Source/Target/Card/Suit/Rank/Skill/Response）的用途；(4) view(seat) 视角隔离过滤——只返回当前座位可见的字段，保证多玩家数据隔离；(5) AI 行为——chooseAI/stepAI/advance-ai 的流程、Revision 一致性校验、AINextAt 调度与 AIDelayMS 档位控制（1.2–4.0s，步长 0.2s）；(6) 再战（Rematch）保留原房间号的逻辑；(7) slot()/hasEquip()/equipment() 等辅助方法。配合状态转移图与 AI 推进时序说明。",
       "progress_status": "completed",
       "dependent_files": "game.go,game_test.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 7,
       "kk_dependent_files": [
         "game.go",
@@ -658,8 +658,8 @@
       "prompt": "详细记录回合流程调度器。内容包括：(1) 回合阶段依次经过准备→判定→摸牌→出牌→弃牌→结束，没有军令限制；(2) outAction 的 phase 路由如何落到 applyPending；(3) applyPending 的分支调度——skill/question/accept/play，PendingGuard 防御倍率，resolveQuestion/acceptPending/advancePending 的调用关系；(4) 无懈可击连锁——setPending 反方向再次询问、PendingNullCount++、直到无人应答 resolveNullify；(5) guhuo 互质与 dying 濒死链路的触发与退出条件；(6) endTurn 弃牌校验——手牌超过体力值（英姿为体力上限）时需弃至上限；(7) 出牌条件校验（range/skill）与武器攻击范围、顺手牵羊距离 1 等规则落点。给出 applyPending 分支流程图与各 chain 的状态转换示意。",
       "progress_status": "completed",
       "dependent_files": "flow.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 8,
       "kk_dependent_files": [
         "flow.go",
@@ -674,8 +674,8 @@
       "prompt": "全面说明技能系统的判定与执行。内容包括：(1) 技能枚举与 hasSkill/useSkill 判定入口；(2) 限定技/化身/觉醒的触发条件与一次性的约束；(3) 拼点与判定改判（看破可将黑色手牌当无懈可击）；(4) skill_actions.go 中各技能的具体效果执行；(5) 触发时机与结算顺序——决斗、无双、拼点、判定、拼点改判、觉醒、限定技与化身的支持情况；(6) 与 skills_test.go 中的用例对照。说明新增武将/技能时的扩展点（generals.go 追加数据、skills.go 添加枚举、skill_actions.go 添加动作），并强调遵循 AGENTS.md 对照 QSanguosha-v2 的规则文本核对触发时机与结算顺序。",
       "progress_status": "completed",
       "dependent_files": "skills.go,skill_actions.go,skills_test.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 9,
       "kk_dependent_files": [
         "skills.go",
@@ -691,8 +691,8 @@
       "prompt": "整理牌堆与武将数据的组织方式与扩展方法。内容包括：(1) cards.go 的标准牌定义——30 张杀、15 张闪、8 张桃，以及决斗、无中生有、顺手牵羊、过河拆桥、借刀杀人、无懈可击、五谷丰登、桃园结义、南蛮入侵、万箭齐发、乐不思蜀、闪电等锦囊；(2) 花色映射 spade/heart/club/diamond 与 rank 值；(3) 装备槽归类 slot()/typeWeapon/typeArmor/typeHorseUp/typeHorseDown，以及 effectWeapon/effectArmor/effectHorseUp/effectHorseDown 的特效（青釭剑无视防具、青龙偃月刀追击、贯石斧强命中等）；(4) generals.go 中 64 名将武将的数据结构（姓名、初始 HP、技能列表），按标准/界限突破/SP/风/林/火/山 七包分组；(5) 新增卡牌与武将的注册位置与注意事项。给出牌堆统计表格与武将包归属表。",
       "progress_status": "completed",
       "dependent_files": "cards.go,generals.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 10,
       "kk_dependent_files": [
         "cards.go",
@@ -707,8 +707,8 @@
       "prompt": "说明后台管理能力。内容包括：(1) 权限守卫 parseAdminNames 与 requireAdmin——ADMIN_NAMES 逗号分隔、忽略大小写，未设置时无人能进后台；(2) 用户列表视图 adminUsers——含活跃 session 数；(3) 删除用户 adminDeleteUser——级联删除其房间与会话（FK ON DELETE CASCADE）；(4) 重置密码 adminResetPassword 并清洗现有会话；(5) 后端接口 /api/admin/users、DELETE /api/admin/users/{id}、POST /api/admin/users/{id}/password 的请求/响应 Schema。给出使用示例与注意事项（必须配置 ADMIN_NAMES、删除操作不可逆、清理残留数据等）。",
       "progress_status": "completed",
       "dependent_files": "admin.go,admin_test.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 11,
       "kk_dependent_files": [
         "admin.go",
@@ -723,8 +723,8 @@
       "prompt": "产出完整的 REST API 参考文档。逐端点列出：GET /（返回内嵌 index.html，no-cache）、GET /assets/*（静态资源 FileServerFS）、GET /healthz、GET /api/session、POST /api/register、POST /api/login、POST /api/logout、POST /api/settings、GET /api/room、POST /api/room、POST /api/room/join、POST /api/room/action（body 含 mode/inputType 及 play/use/skill/advance-ai/leave）、GET /api/admin/users、DELETE /api/admin/users/{id}、POST /api/admin/users/{id}/password。为每个端点注明：HTTP 方法、URL 模式、认证要求、请求体 Schema、成功响应、错误码（requestError 的 status+message）、示例 JSON。补充 ETag 与 If-None-Match 在 GET /api/room 上的缓存短路机制，以及 TRUSTED_ORIGIN + http.CrossOriginProtection 的跨域防护策略。",
       "progress_status": "completed",
       "dependent_files": "main.go,auth.go,rooms.go,admin.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 12,
       "kk_dependent_files": [
         "main.go",
@@ -741,8 +741,8 @@
       "prompt": "记录 cmd/package-image 的离线归档打包流程。内容包括：(1) 前置检查——检测 Dockerfile 是否存在、dist 目录是否已有产物；(2) CGO_ENABLED=0 静态编译 amd64 目标；(3) ELF 校验确保不含 PT_INTERP；(4) 组装 tar 镜像包（jiangguan-duel_1.0.0_linux_amd64.tar）与镜像名 jiangguan-duel:1.0.0；(5) 成功生成后替换上一次同名包，并清理能确认由本项目生成的旧 amd64/arm64 包与只有生成文件的旧归档目录；(6) PyCharm 运行配置（jiangguan-package-amd64.run.xml）与 `go run ./cmd/package-image` 命令；(7) main_test.go 中的断言用例。说明 Windows 上直接运行与 NAS 导入步骤，并给出常见问题（CGO 未禁用、缺少 go/bin 导致报错、dist 目录权限）。",
       "progress_status": "completed",
       "dependent_files": "cmd/package-image/main.go,cmd/package-image/main_test.go,Dockerfile",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 13,
       "kk_dependent_files": [
         "cmd/package-image/main.go",
@@ -758,8 +758,8 @@
       "prompt": "梳理现有测试套件与覆盖率现状。说明每个测试文件的职责：rooms_test.go（房间创建/加入/离开的状态与席位行为）、game_test.go（出牌与回合阶段流转）、skills_test.go（技能枚举与 useSkill 判定）、admin_test.go（后台用户操作）、team_test.go（队伍座次 0→2→1→3 交替验证）。总结测试运行方式（go test ./...）、关键断言模式（比较 Phase/HP/Hand 期望值、检查 roomCode 不冲突、验证 team 队伍组成），并指出缺口（flow.go 的 applyPending 与连锁逻辑缺乏测试）。给出改进建议：为目标分支增加 case，补覆盖 PendingNullCount/guhuo/dying 等路径，以及引入表驱动用例。",
       "progress_status": "completed",
       "dependent_files": "rooms_test.go,game_test.go,skills_test.go,admin_test.go,team_test.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 14,
       "kk_dependent_files": [
         "rooms_test.go",
@@ -777,8 +777,8 @@
       "prompt": "汇总性能与排错指引。内容包括：(1) 性能——连接池 SetMaxOpenConns(1)/SetMaxIdleConns(1) 与 WAL 的收益与并发上限；ETag 轮询减少的网络开销；静态资源 gzip 压缩潜力（当前未内置）；(2) 潜在瓶颈评估——单进程 + SQLite 串行写对高并发房间的制约、内存对象未做索引；(3) 健康检查 /healthz 的超时与健康语义；(4) 常见问题排查——端口冲突、容器 HEALTHCHECK 持续失败、跨域被拒绝（TRUSTED_ORIGIN 配置不当）、Cookie 未生效（未在 HTTPS 下设置 COOKIE_SECURE）、房间号碰撞重试卡住、WAL 文件增长、CPU 占用过高等，并为每项给出症状、原因与解决步骤。",
       "progress_status": "completed",
       "dependent_files": "main.go,rooms.go,game.go,flow.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 15,
       "kk_dependent_files": [
         "main.go",
@@ -795,8 +795,8 @@
       "prompt": "汇总已知的技术债务与可实施的改进项。内容包括：(1) 路由集中化——目前 routes() 散在 main.go，建议抽成 router.go 并统一 error 处理；(2) 房间序列化解耦——roomVersion=2 + Revision++ 已有版本字段但尚无迁移函数，新增字段时需处理兼容；(3) 内存对象索引——当前依赖 SQLite 串行读写的做法在大规模房间下不够高效，建议引入内存 map 索引 + SQLite 背板；(4) 真正 WebSocket 替代 ETag 轮询以降低服务器压力；(5) 可扩展性——新增 Mode 需在 createRoom 加分支、新增武将/技能/卡牌的扩展点清单；(6) 监控指标缺失——暂无内置导出接口对接 Prometheus/ELK 的思路建议。每条建议注明所在文件与实施优先级。",
       "progress_status": "completed",
       "dependent_files": "AGENTS.md,main.go,rooms.go,game.go",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z",
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z",
       "order": 16,
       "kk_dependent_files": [
         "AGENTS.md",
@@ -816,8 +816,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "277994e1-93a7-4ff6-aec0-05aa35d70bc9",
@@ -828,8 +828,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "2f7cdac7-f5ee-41c7-8237-e5513fef634d",
@@ -840,8 +840,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "3f219968-401b-47a2-bdf4-1badd79bae3f",
@@ -852,8 +852,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "5a3f0074-45bd-4c08-9700-c1ce5e040001",
@@ -864,8 +864,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "a4539a0d-a660-423e-a981-a0b979aa4c6a",
@@ -876,8 +876,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "e038a1fb-dfdb-4d12-a7f4-43304d19e8ce",
@@ -888,8 +888,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "47c98275-7c68-45a9-b8c1-3981b2b09ddd",
@@ -900,8 +900,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "651bec34-8610-40fd-a1cb-d59d1e48635b",
@@ -912,8 +912,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "914a776e-b2e8-4825-ad0f-199ae4ba5a0d",
@@ -924,8 +924,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "c1342284-5fd8-4c95-bedb-04fe41948d1e",
@@ -936,8 +936,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "e8ebd9bd-b2e1-4c24-80da-9f273e8c3297",
@@ -948,8 +948,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "f130f60c-072b-48ef-8158-c78b82401a6b",
@@ -960,8 +960,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "feb21a4a-0385-4387-a617-0bbb0d24ab35",
@@ -972,8 +972,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "0027e386-f266-4b68-bd3d-e2dbcc758779",
@@ -984,8 +984,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "58773778-0789-4416-8dbf-60cd56bea4ba",
@@ -996,8 +996,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "66bb4246-df29-45bb-b2eb-3d0934126b30",
@@ -1008,8 +1008,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "723e8929-f1bc-4cfb-987d-857c2301c5c4",
@@ -1020,8 +1020,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "7a940f7a-c728-421b-95ee-904fd7606461",
@@ -1032,8 +1032,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "cd83d9bf-d352-4896-a309-2a516b1a1064",
@@ -1044,8 +1044,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "edcca45a-a393-4549-8ada-a9578be750b8",
@@ -1056,8 +1056,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "3440095f-31c2-43e0-862b-203c88e0d97d",
@@ -1068,8 +1068,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "44aadb2c-12c3-4755-be2a-ccb34d07be64",
@@ -1080,8 +1080,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "46475ca1-6631-488c-a2c8-64a4e7d461fb",
@@ -1092,8 +1092,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "4c711c59-1ce8-4a1c-ab94-b08a922b38f0",
@@ -1104,8 +1104,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "4d5d528c-47bf-4beb-b22c-cd1ee066371d",
@@ -1116,8 +1116,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "51a175a0-bd3d-4323-a6ab-5d70bc5ff0fa",
@@ -1128,8 +1128,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "e9922e11-decf-4bcb-b2a3-f16e6c4a6cc2",
@@ -1140,8 +1140,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "770051c9-8c8b-4036-b648-0ab9470d566e",
@@ -1152,8 +1152,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "7897567f-d4f5-416e-a9b9-40a132c09820",
@@ -1164,8 +1164,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "be7494fc-b312-4a70-a79a-e59496210162",
@@ -1176,8 +1176,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "c5ce6d89-3c86-4803-b25a-b7ac340d3f05",
@@ -1188,8 +1188,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "1a285533-64dd-4f7a-8272-5a9cded4c613",
@@ -1200,8 +1200,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "ea5dd14f-3dba-4791-ab16-9d4ee5f6313f",
@@ -1212,8 +1212,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "6ee3e511-5a16-4669-89c7-f1d608e80585",
@@ -1224,8 +1224,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "065fda9e-e83a-4bdf-be62-8be3d980a9b7",
@@ -1236,8 +1236,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "091bba3e-5450-4084-bef6-97dd134989a8",
@@ -1248,8 +1248,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "41f66ab2-9573-4878-a5c1-62791b03d736",
@@ -1260,8 +1260,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "12716512-e9e2-4634-9f0a-4ec83cd36b16",
@@ -1272,8 +1272,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "e9cc9732-b26a-4ec0-b704-80198f17dd61",
@@ -1284,8 +1284,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "c8cde028-de63-4797-a3d8-97ae23031b81",
@@ -1296,8 +1296,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "f276f76a-a6cb-4c56-8aba-3e5d6f24a3be",
@@ -1308,8 +1308,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "19bd52e7-4b39-4e14-9d6f-ae8b7c0d30b5",
@@ -1320,8 +1320,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "4479202f-726f-47db-88e4-ff77a44dd402",
@@ -1332,8 +1332,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": "0058e21f-f52d-4b3e-a3bc-9abe347010bc",
@@ -1344,8 +1344,8 @@
       "progress_status": "completed",
       "repo_id": "23cbafe2-cb8d-51d0-1864-9bb2216f68c0",
       "reference_count": 0,
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     }
   ],
   "knowledge_relations": [
@@ -1356,8 +1356,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 2,
@@ -1366,8 +1366,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 3,
@@ -1376,8 +1376,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 4,
@@ -1386,8 +1386,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 5,
@@ -1396,8 +1396,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 6,
@@ -1406,8 +1406,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 7,
@@ -1416,8 +1416,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 8,
@@ -1426,8 +1426,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 9,
@@ -1436,8 +1436,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 10,
@@ -1446,8 +1446,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 11,
@@ -1456,8 +1456,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 12,
@@ -1466,8 +1466,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 13,
@@ -1476,8 +1476,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 14,
@@ -1486,8 +1486,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 15,
@@ -1496,8 +1496,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 16,
@@ -1506,8 +1506,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 17,
@@ -1516,8 +1516,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 18,
@@ -1526,8 +1526,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 19,
@@ -1536,8 +1536,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 20,
@@ -1546,8 +1546,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 21,
@@ -1556,8 +1556,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 22,
@@ -1566,8 +1566,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 23,
@@ -1576,8 +1576,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 24,
@@ -1586,8 +1586,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 25,
@@ -1596,8 +1596,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 26,
@@ -1606,8 +1606,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 27,
@@ -1616,8 +1616,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     },
     {
       "id": 28,
@@ -1626,8 +1626,8 @@
       "source_type": "WIKI_ITEM",
       "target_type": "WIKI_ITEM",
       "relationship_type": "PARENT_CHILD",
-      "gmt_create": "2026-12-04T05:49:48Z",
-      "gmt_modified": "2026-12-04T05:49:48Z"
+      "gmt_create": "2026-12-04T08:28:56Z",
+      "gmt_modified": "2026-12-04T08:28:56Z"
     }
   ]
 }

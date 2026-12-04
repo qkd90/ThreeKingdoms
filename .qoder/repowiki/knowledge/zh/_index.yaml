@@ -1,9 +1,9 @@
 # 知识卡导出索引文件
 schema_version: 1
 locale: zh-CN
-commit: bdbb948b7c3650c3c761a3ecfb09b2de775cb4ef
+commit: 1739133da8a80aaf23cbdef2ff4b5e3e654d496e
 branch: main
-exported_at: "2026-12-04T05:23:44Z"
+exported_at: "2026-12-04T08:42:01Z"
 modules:
     root:
         dir_name: 江关对弈游戏项目（Go 单服务 + Web 前端）
@@ -38,7 +38,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_client
+              reason: 前端通过浏览器 HTTP 请求调用服务端基于 net/http 暴露的 REST API（登录、大厅、房间、牌局状态、管理员后台），二者构成前后端同一进程嵌入的前后端契约。
     web_client:
         dir_name: Web 前端客户端（江关对弈）
         title: Web 前端客户端（江关对弈）

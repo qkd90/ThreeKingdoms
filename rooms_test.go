@@ -179,17 +179,39 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	} else {
 		t.Fatal("房间查询缺少版本标记")
 	}
-	// 摸牌阶段可能因武将技能（突袭、裸衣等）暂停，先正常摸牌再校验手牌。
-	if ownerView.CanDraw {
-		ownerView = act(owner, ownerView, move{Action: "draw"}, 200)
-		guestView = get(guest)
+	// 流程测试直接完成阶段提示，技能的发动与效果由各技能测试覆盖。
+	finishPhasePrompts := func(client *http.Client, view *roomView) *roomView {
+		t.Helper()
+		for range 10 {
+			if view.CanDraw {
+				view = act(client, view, move{Action: "draw"}, 200)
+				continue
+			}
+			if !view.Responding {
+				return view
+			}
+			switch view.PendingKind {
+			case "shensu-judge", "shensu-play", "shensu-discard", "qiaobian-judge", "qiaobian-play", "qiaobian-discard", "jushou-offer", "qingjian":
+				view = act(client, view, move{Action: "accept"}, 200)
+			case "benghuai":
+				view = act(client, view, move{Action: "skill", Skill: "benghuai", Choice: "max-hp"}, 200)
+			default:
+				return view
+			}
+		}
+		t.Fatal("阶段提示未结束")
+		return nil
 	}
-	if guestView.CanDraw {
-		guestView = act(guest, guestView, move{Action: "draw"}, 200)
+	if ownerView.YourTurn {
+		ownerView = finishPhasePrompts(owner, ownerView)
+		guestView = get(guest)
+	} else {
+		guestView = finishPhasePrompts(guest, guestView)
 		ownerView = get(owner)
 	}
 	if ownerView.Phase != playing || ownerView.YourTurn == guestView.YourTurn || len(ownerView.Hand)+len(guestView.Hand) != 9 {
-		t.Fatal("开局手牌、阶段或先手错误")
+		t.Fatalf("开局手牌、阶段或先手错误，房主 %s/%d 张，好友 %s/%d 张，阶段 %s，待响应 %s",
+			ownerView.You.Role, len(ownerView.Hand), guestView.You.Role, len(guestView.Hand), ownerView.Phase, ownerView.PendingKind)
 	}
 	for _, a := range ownerView.Hand {
 		for _, b := range guestView.Hand {
@@ -211,7 +233,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		for i := 0; i < excess; i++ {
 			ids = append(ids, view.Hand[i].ID)
 		}
-		return act(client, view, move{Action: "end", DiscardID: ids}, 200)
+		return finishPhasePrompts(client, act(client, view, move{Action: "end", DiscardID: ids}, 200))
 	}
 	act(second, secondView, move{Action: "end"}, 409)
 	endWithDiscards(first, firstView)
@@ -219,11 +241,9 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	if !secondView.YourTurn || secondView.TurnNumber != 2 {
 		t.Fatal("回合交接错误")
 	}
-	if secondView.CanDraw {
-		secondView = act(second, secondView, move{Action: "draw"}, 200)
-	}
+	secondView = finishPhasePrompts(second, secondView)
 	excess := len(secondView.Hand) - secondView.HandLimit
-	if excess > 0 {
+	if excess > 0 && secondView.You.Role != "zhanghe" && secondView.You.Role != "xiahouyuan" {
 		act(second, secondView, move{Action: "end"}, 409)
 		bad := make([]int, excess)
 		for i := range bad {
@@ -279,16 +299,14 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	if solo.Phase != playing || solo.Rival.Role == "" {
 		t.Fatalf("电脑没有自动选角并开局: %+v", solo)
 	}
-	for solo.YourTurn && solo.CanDraw {
-		solo = act(owner, solo, move{Action: "draw"}, 200)
+	// 固定电脑可用的牌，避免随机击杀遮住本用例要检查的行动间隔和回合交接。
+	if _, err := db.Exec(`UPDATE rooms SET state = CAST(json_set(CAST(state AS TEXT),
+		'$.Deck', json('[]'), '$.Discard', json('[]'), '$.Players[1].Hand', json('[]')) AS BLOB) WHERE code = ?`, solo.Code); err != nil {
+		t.Fatal(err)
 	}
+	solo = finishPhasePrompts(owner, get(owner))
 	if solo.YourTurn && solo.TurnNumber == 1 {
-		excess := len(solo.Hand) - solo.HandLimit
-		ids := make([]int, 0, max(0, excess))
-		for i := 0; i < excess; i++ {
-			ids = append(ids, solo.Hand[i].ID)
-		}
-		solo = act(owner, solo, move{Action: "end", DiscardID: ids}, 200)
+		solo = endWithDiscards(owner, solo)
 	}
 	checkedPace := false
 	for steps := 0; steps < 80 && (solo.AIWaitMS != nil || solo.Responding); steps++ {

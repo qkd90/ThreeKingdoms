@@ -396,7 +396,7 @@ function selectTarget(seat) {
     return;
   }
   const selected = targeting.selectedTargets;
-  if (selected.includes(seat)) targeting.selectedTargets = selected.filter((item) => item !== seat);
+  if (selected.includes(seat)) targeting.selectedTargets = targeting.collateral && selected[0] === seat ? [] : selected.filter((item) => item !== seat);
   else if (targeting.candidates.includes(seat) && selected.length < targeting.targetCount) targeting.selectedTargets = [...selected, seat];
   targeting.candidates = targetCandidates(targeting, targeting.aim).map((item) => item.seat);
   render();
@@ -720,6 +720,33 @@ function renderThreePreparation() {
 
 /* ---------------- 牌桌渲染 ---------------- */
 
+const gearClass = { weapon: "weapon", armor: "armor", "horse+1": "horse-up", "horse-1": "horse-down" };
+
+function buildSeatGear(info) {
+  const list = info.gearCards?.length ? info.gearCards : (info.gear ?? []).map((kind) => ({ kind }));
+  if (!list.length) return null;
+  const gear = element("div", "seat-gear");
+  for (const item of list) {
+    const cardInfo = cards.get(item.kind);
+    const type = cardInfo?.type ?? "";
+    const row = element("div", `gear-row ${gearClass[type] ?? "gear"}`);
+    if (cardInfo) row.title = `${typeNames[type] ?? "装备"}：${cardInfo.name}。${cardInfo.text}`;
+    const art = element("span", "gear-art");
+    art.append(cardArt(item.kind));
+    row.append(
+      art,
+      element("span", "gear-type", typeShort[type] ?? "装备"),
+      element("span", "gear-name", cardInfo?.name ?? item.kind)
+    );
+    if (item.suit) {
+      const red = item.suit === "heart" || item.suit === "diamond";
+      row.append(element("span", `gear-rank${red ? " red" : ""}`, `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`));
+    }
+    gear.append(row);
+  }
+  return gear;
+}
+
 function buildSeat(info) {
   const seat = element("div", "seat");
   seat.dataset.seat = info.seat;
@@ -739,7 +766,9 @@ function buildSeat(info) {
     card.append(element("span", "seat-strip", info.ready ? "已锁定" : "未选将"));
   }
   const tag = info.isYou ? ["you", "你"] : info.isAlly ? ["ally", "队友"] : ["foe", "对手"];
-  card.append(element("span", `seat-tag ${tag[0]}`, tag[1]));
+  const identity = room.threeVThree ? `${teamNames[info.team ?? 0]}${info.captain ? "主帅" : "前锋"}` : tag[1];
+  const tagColor = room.threeVThree ? (info.team === 1 ? "cool" : "warm") : tag[0];
+  card.append(element("span", `seat-tag ${tagColor}`, identity));
   if (info.maxHp) {
     const hp = element("span", "seat-hp");
     hp.setAttribute("aria-hidden", "true");
@@ -751,15 +780,6 @@ function buildSeat(info) {
   hand.title = `手牌 ${info.handCount} 张`;
   card.append(hand);
 
-  if (info.gear?.length) {
-    const gear = element("div", "seat-gear");
-    for (const kind of info.gear) {
-      const chip = element("span", "gear-chip", gearShort(kind));
-      chip.title = cards.get(kind)?.name ?? kind;
-      gear.append(chip);
-    }
-    card.append(gear);
-  }
   const pileDefs = [];
   if (info.fieldCards?.length) pileDefs.push(["田", info.fieldCards]);
   if (info.buquCards?.length) pileDefs.push(["不屈", info.buquCards]);
@@ -779,6 +799,7 @@ function buildSeat(info) {
   }
   const avatar = element("div", "seat-avatar");
   avatar.append(card);
+  const gear = buildSeatGear(info);
   const meta = element("div", "seat-meta");
   const name = element("div", "seat-name");
   name.title = `${tag[1]} · ${info.name}`;
@@ -810,7 +831,9 @@ function buildSeat(info) {
     }
     meta.append(zone);
   }
-  seat.append(avatar, meta);
+  seat.append(avatar);
+  if (gear) seat.append(gear);
+  seat.append(meta);
   seat.addEventListener("mouseenter", () => showHeroTip(info, seat));
   seat.addEventListener("mouseleave", hideHeroTip);
   seat.addEventListener("focusin", () => showHeroTip(info, seat));
@@ -825,7 +848,7 @@ function renderSeats() {
   container.replaceChildren();
   self.replaceChildren();
   $("arena").classList.toggle("targeting", Boolean(targeting));
-  const order = room.twoVTwo ? [0, 2, 1, 3] : [0, 1];
+  const order = room.threeVThree?.seatOrder ?? (room.twoVTwo ? [0, 2, 1, 3] : [0, 1]);
   const mine = mySeat();
   const myPos = Math.max(0, order.indexOf(mine));
   for (const info of room.seats ?? []) {
@@ -889,7 +912,8 @@ function renderEquipment() {
 function renderTurnOrder() {
   const list = $("turn-order-list");
   list.replaceChildren();
-  const order = room.twoVTwo ? [0, 2, 1, 3] : [0, 1];
+  const order = room.threeVThree?.seatOrder ?? (room.twoVTwo ? [0, 2, 1, 3] : [0, 1]);
+  $("turn-order-heading").textContent = room.threeVThree ? "行动状态" : "行动顺序";
   for (const seatNumber of order) {
     const seat = (room.seats ?? []).find((item) => item.seat === seatNumber);
     if (!seat) continue;
@@ -898,7 +922,8 @@ function renderTurnOrder() {
     item.classList.toggle("in-turn", Boolean(seat.inTurn));
     item.classList.toggle("responding", Boolean(seat.responding));
     item.classList.toggle("dead", Boolean(seat.dead));
-    const state = seat.dead ? "阵亡" : seat.responding ? `${relation} · 响应中` : seat.inTurn ? `${relation} · 行动中` : `${relation} · ${roles.get(seat.role)?.name ?? "等待"}`;
+    const waiting = room.threeVThree ? (seat.acted ? "已行动" : "待行动") : (roles.get(seat.role)?.name ?? "等待");
+    const state = seat.dead ? "阵亡" : seat.responding ? `${relation} · 响应中` : seat.inTurn ? `${relation} · 行动中` : `${relation} · ${waiting}`;
     const copy = element("span", "turn-order-copy");
     copy.append(element("span", "turn-order-name", seat.name), element("span", "turn-order-state", state));
     item.append(copy);
@@ -983,12 +1008,6 @@ function showHeroTip(info, anchor) {
 
 function hideHeroTip() {
   $("hero-tip").hidden = true;
-}
-
-function gearShort(kind) {
-  const name = cards.get(kind)?.name ?? kind;
-  const table = { crossbow: "连弩", double_sword: "双剑", qinggang_sword: "青釭", ice_sword: "寒冰", blade: "青龙", spear: "蛇矛", axe: "贯石", halberd: "画戟", kylin_bow: "麒麟", eight_diagram: "八卦", renwang_shield: "仁王" };
-  return table[kind] ?? name.slice(0, 2);
 }
 
 function delayedShort(kind) {
@@ -1199,7 +1218,8 @@ function renderTimeline() {
   $("timeline-round").textContent = room.phase === "finished" ? "对局结束" : `第 ${room.turnNumber} 回合`;
   const current = (room.seats ?? []).find((seat) => seat.inTurn);
   let actor = current?.name ?? "";
-  if (room.phase === "finished") actor = room.winner ? `${room.winner} 获胜` : "";
+  if (room.phase === "finished") actor = room.winner ? `${room.winner} 获胜` : "平局";
+  else if (room.pendingKind === "team-turn") actor = `${seatName(room.pendingTargetSeat)} · 安排行动`;
   else if (room.pending) actor = `${actor} · 响应中`;
   $("timeline-actor").textContent = actor;
 
@@ -1277,7 +1297,12 @@ function renderTable() {
   }
   if (done) {
     title = room.won ? "对局胜利" : "对局结束";
-    note = room.surrendered ? "已有一方认输。" : "一方武将全部阵亡。";
+    if (room.surrendered) note = "已有一方认输。";
+    else if (room.threeVThree?.timedOut) note = "对局已按限时规则裁定。";
+    else note = room.threeVThree ? "一方主帅阵亡。" : "一方武将全部阵亡。";
+  } else if (room.pendingKind === "team-turn") {
+    title = responding ? "安排本方行动" : `等待 ${seatName(room.pendingTargetSeat)} 安排行动`;
+    note = responding ? "选择一名尚未行动的本方角色。若选前锋，另一名可行动的前锋随后行动。" : "";
   } else if (responding) {
     title = responseTitle ?? "完成响应";
     const hasResponse = room.hand.some((card) => card.playable) || (room.skills ?? []).length;
@@ -1383,7 +1408,7 @@ function renderHand() {
     button.dataset.cardId = c.id;
     button.disabled = busy || room.you.dead || (!discarding && !selectedSkill && !c.playable);
     let badge = typeShort[info.type] ?? "";
-    if (room.responding && c.playable) badge = room.pendingKind === "dying" ? "自救" : room.pendingKind === "nullify" ? "无懈" : "应对";
+    if (room.responding && c.playable) badge = room.pendingKind === "dying" ? (room.pendingAimSeat === mySeat() ? "自救" : "救援") : room.pendingKind === "nullify" ? "无懈" : "应对";
     button.append(...buildCardFace(info, { suit: c.suit, rank: c.rank, badge }));
     button.title = `${info.name}：${info.text}`;
     button.setAttribute("aria-label", `${info.name} ${suitNames[c.suit] ?? ""}${rankNames[c.rank] ?? ""}`);
@@ -1402,8 +1427,14 @@ function renderHand() {
           return;
         }
         if (!room.responding && targetedCards.has(c.kind)) {
-          const tianyi = c.kind === "slash" && room.tianyiWon && room.twoVTwo;
-          beginTarget({ type: "card", cardId: c.id, targetCount: c.kind === "collateral" || tianyi ? 2 : 1, minTargets: tianyi ? 1 : undefined }, "any", cards.get(c.kind)?.name ?? "");
+          const slashTargets = c.maxTargets ?? (c.kind === "slash" && room.tianyiWon && room.twoVTwo ? 2 : 1);
+          const collateral = c.kind === "collateral";
+          beginTarget({ type: "card", cardId: c.id, targetCount: collateral ? 2 : slashTargets,
+            minTargets: slashTargets > 1 ? 1 : undefined, eligibleTargets: c.eligibleTargets, collateral: Boolean(room.threeVThree) && collateral }, "any", info.name);
+          return;
+        }
+        if (room.threeVThree && !room.responding && directedCards.has(c.kind)) {
+          chooseAreaDirection("play", { cardId: c.id }, info.name, button.getBoundingClientRect());
           return;
         }
         action("play", { cardId: c.id }, button.getBoundingClientRect());
@@ -1517,7 +1548,7 @@ function renderMatch() {
   $("normal-draw").disabled = busy;
   $("end-turn").hidden = !active || room.canDraw || discarding || Boolean(selectedSkill) || Boolean(targeting);
   $("end-turn").disabled = busy;
-  $("accept-hit").hidden = !responding || ["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick"].includes(room.pendingKind);
+  $("accept-hit").hidden = !responding || ["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick", "team-turn"].includes(room.pendingKind);
   $("accept-hit").disabled = busy;
   const acceptLabels = {
     guhuo: "不质疑", nullify: "允许生效", dying: room.pendingAimSeat === mySeat() ? "放弃自救" : "不救",
@@ -1529,6 +1560,17 @@ function renderMatch() {
     "jushou-offer": "不发动据守"
   };
   $("accept-hit").textContent = acceptLabels[room.pendingKind] ?? "承受伤害";
+  const teamOptions = $("team-turn-options");
+  const teamChoices = room.threeVThree?.turnChoices ?? [];
+  teamOptions.hidden = teamChoices.length === 0;
+  teamOptions.replaceChildren();
+  for (const seat of teamChoices) {
+    const option = element("button", "pill-gold", `${threeSeatNames[seat % 3]} · ${seatName(seat)}`);
+    option.type = "button";
+    option.disabled = busy;
+    option.addEventListener("click", () => action("team-turn", { target: seat }));
+    teamOptions.append(option);
+  }
   $("question").hidden = !room.canQuestion;
   $("question").disabled = busy;
   $("cancel-discard").hidden = !discarding;
@@ -1537,9 +1579,9 @@ function renderMatch() {
   $("confirm-discard").disabled = busy || selectedCards.size !== room.hand.length - room.handLimit;
   $("cancel-target").hidden = !targeting && !selectedSkill;
   $("cancel-target").disabled = busy;
-  $("surrender").hidden = done;
+  $("surrender").hidden = done || (Boolean(room.threeVThree) && mySeat() % 3 !== 0);
   $("surrender").disabled = busy || room.you.dead;
-  $("end-game").hidden = done;
+  $("end-game").hidden = done || (Boolean(room.threeVThree) && mySeat() !== 0);
   $("end-game").disabled = busy;
   $("toggle-log").disabled = false;
   updateTargetHint();
@@ -1565,11 +1607,15 @@ function renderResult(done) {
   $("result").hidden = !done;
   if (!done) return;
   const card = $("result").querySelector(".result-card");
-  card.classList.toggle("defeat", !room.won);
-  $("result-kicker").textContent = room.twoVTwo ? (room.won ? "队伍获胜" : "队伍落败") : room.won ? "对局胜利" : "对局结束";
-  $("result-title").textContent = room.won ? "胜" : "败";
+  const team = room.twoVTwo || room.threeVThree;
+  const draw = room.threeVThree?.timedOut && !room.winner;
+  card.classList.toggle("defeat", !room.won && !draw);
+  $("result-kicker").textContent = draw ? "对局平分" : team ? (room.won ? "队伍获胜" : "队伍落败") : room.won ? "对局胜利" : "对局结束";
+  $("result-title").textContent = draw ? "平" : room.won ? "胜" : "败";
   let note = "";
   if (room.surrendered) note = room.won ? "对方认输。" : "已认输。";
+  else if (room.threeVThree?.timedOut) note = draw ? "双方存活人数和损失体力相同。" : `限时裁定，${room.winner}获胜。`;
+  else if (room.threeVThree) note = room.won ? "敌方主帅阵亡。" : "我方主帅阵亡。";
   else if (room.twoVTwo) note = room.won ? "敌方武将全部阵亡。" : "我方武将全部阵亡。";
   else note = room.won ? "对手体力归零。" : "你的体力归零。";
   $("result-note").textContent = note;
@@ -1578,7 +1624,8 @@ function renderResult(done) {
   $("rematch").disabled = busy || room.you.rematch;
   let rematchStatus = "";
   if (room.closed) rematchStatus = "其他玩家已返回大厅。";
-  else if (room.you.rematch) rematchStatus = room.twoVTwo ? "已发起再战，等待队友确认。" : "已发起再战，等待对手确认。";
+  else if (room.you.rematch) rematchStatus = room.threeVThree ? "已发起再战，等待其他玩家确认。" : room.twoVTwo ? "已发起再战，等待队友确认。" : "已发起再战，等待对手确认。";
+  else if (room.threeVThree && room.seats.some((seat) => seat.rematch && !seat.isYou)) rematchStatus = "有玩家邀请你再战一局。";
   else if (room.twoVTwo && (room.seats ?? []).some((seat) => seat.rematch && !seat.isYou)) rematchStatus = "队友邀请你再战一局。";
   else if (room.rival?.rematch) rematchStatus = "对手邀请你再战一局。";
   $("rematch-status").textContent = rematchStatus;
@@ -1590,7 +1637,20 @@ function sendSkill(skill, cardIds) {
     beginTarget({ type: "skill", skill: skill.id, choice: skill.choice, cardIds, targetCount: skill.targets ?? 1, minTargets: skill.minTargets, eligibleTargets: skill.eligibleTargets }, skill.aim, skill.name);
     return;
   }
-  action("skill", { skill: skill.id, choice: skill.choice, cardIds });
+  const fields = { skill: skill.id, choice: skill.choice, cardIds };
+  if (room.threeVThree && skill.id === "luanji") {
+    chooseAreaDirection("skill", fields, skill.name);
+    return;
+  }
+  action("skill", fields);
+}
+
+function chooseAreaDirection(type, fields, name, origin) {
+  const dialog = $("direction-dialog");
+  areaMove = { type, fields, origin };
+  $("direction-heading").textContent = `${name} · 选择结算方向`;
+  dialog.returnValue = "cancel";
+  dialog.showModal();
 }
 
 /* ---------------- 后台管理 ---------------- */
@@ -1782,9 +1842,8 @@ function render() {
   $("account-name").textContent = profile?.name ?? "";
   $("logout").hidden = !profile;
   $("logout").disabled = busy;
-  $("open-rules").disabled = !loaded;
   $("submit-auth").disabled = !loaded || busy;
-  for (const id of ["create-solo", "create-room", "create-team"]) $(id).disabled = busy;
+  for (const id of ["create-solo", "create-room", "create-team", "create-three"]) $(id).disabled = busy;
   $("join-form").querySelector("button").disabled = busy;
   for (const tab of $("auth-mode").children) tab.disabled = !loaded || busy;
   renderTopbar();
@@ -1796,7 +1855,8 @@ function render() {
     renderAdmin();
   } else if (preGame) renderPreGame();
   else if (room) {
-    $("arena").classList.toggle("duel", !room.twoVTwo);
+    $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree);
+    $("arena").classList.toggle("three-v-three", Boolean(room.threeVThree));
     renderMatch();
   } else {
     hideHeroTip();
@@ -1924,6 +1984,7 @@ $("admin-tab-users").addEventListener("click", () => {
 $("create-solo").addEventListener("click", () => void submit(roomsPath, { mode: "solo" }, (data) => setRoom(data.room)));
 $("create-room").addEventListener("click", () => void submit(roomsPath, { mode: "friend" }, (data) => setRoom(data.room)));
 $("create-team").addEventListener("click", () => void submit(roomsPath, { mode: "team" }, (data) => setRoom(data.room)));
+$("create-three").addEventListener("click", () => void submit(roomsPath, { mode: "3v3" }, (data) => setRoom(data.room)));
 $("join-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void submit(`${roomsPath}/join`, { code: $("join-code").value }, (data) => setRoom(data.room));
@@ -1977,7 +2038,7 @@ $("close-log").addEventListener("click", () => {
   $("toggle-log").focus();
 });
 $("surrender").addEventListener("click", () => {
-  $("surrender-copy").textContent = room?.twoVTwo
+  $("surrender-copy").textContent = room?.twoVTwo || room?.threeVThree
     ? "认输会让整支队伍告负。只需暂时离开时，可以关闭页面，回来后仍可继续。"
     : "对手将赢得这局。只需暂时离开时，可以关闭页面，回来后仍可继续。";
   $("surrender-dialog").returnValue = "cancel";
@@ -1993,7 +2054,14 @@ $("end-game").addEventListener("click", () => {
 $("end-game-dialog").addEventListener("click", (event) => {
   if (event.target instanceof HTMLButtonElement && event.target.value === "end-game") action("end-game");
 });
-$("open-rules").addEventListener("click", () => $("rules-dialog").showModal());
+$("direction-dialog").addEventListener("close", (event) => {
+  const move = areaMove;
+  areaMove = null;
+  const direction = event.target.returnValue;
+  if (move && (direction === "clockwise" || direction === "counterclockwise")) {
+    action(move.type, { ...move.fields, direction }, move.origin);
+  }
+});
 $("seats").addEventListener("click", (event) => {
   if (!targeting) return;
   const node = event.target.closest(".seat");
@@ -2042,11 +2110,6 @@ async function start() {
   profile = data.user;
   roles = new Map(data.roles.map((role) => [role.id, role]));
   cards = new Map(data.cards.map((card) => [card.id, card]));
-  for (const card of cards.values()) {
-    const entry = element("div", "");
-    entry.append(element("dt", "", `${card.name}（${typeNames[card.type] ?? "锦囊牌"}）`), element("dd", "", card.text));
-    $("card-rules").append(entry);
-  }
   loaded = true;
   notify("");
   render();

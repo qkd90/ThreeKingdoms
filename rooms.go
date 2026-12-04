@@ -234,7 +234,11 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) 
 		return requestError{http.StatusConflict, "该房间没有可加入的空席"}
 	}
 	game.Players[joinSeat] = player{ID: account.ID, Name: account.Name}
-	game.record(account.Name + " 已入席")
+	if game.ThreeVThree != nil {
+		game.record(account.Name + " 已入席")
+	} else {
+		game.record(account.Name + " 已加入，请选择角色")
+	}
 	if game.teamSize() > 1 {
 		game.maybeStartChoosing()
 	} else {
@@ -339,7 +343,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 						players[i] = game.Players[i]
 					}
 				}
-				*game = room{Version: roomVersion, Code: game.Code, Revision: game.Revision, Phase: waiting, TwoVTwo: game.TwoVTwo,
+				*game = room{Code: game.Code, Revision: game.Revision, Phase: waiting, TwoVTwo: game.TwoVTwo,
 					Players: players, Log: []string{"对手已离开，等待新对手加入"}}
 			} else {
 				game.Closed = true

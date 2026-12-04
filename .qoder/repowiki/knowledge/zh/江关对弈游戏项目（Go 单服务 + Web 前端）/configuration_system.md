@@ -1,14 +1,17 @@
 ## 配置方式概览
 
-本项目没有使用任何第三方配置库，也没有 `config/` 目录或 `.env`、`.yaml`（除 Compose 外）形式的配置文件。全部运行时配置通过进程启动前的环境变量注入，结合 `go:embed` 内嵌前端资源，由单个 Go 可执行文件在运行期直接读取。
+本项目没有使用任何第三方配置库，也没有 `config/` 目录、`.env`（除 `.deploy.env`）或 `.yaml`（除 Compose 外）形式的运行时配置文件。全部运行时配置通过进程启动前的环境变量注入，结合 `go:embed` 内嵌前端资源，由单个 Go 可执行文件在运行期直接读取。
 
 ## 关键文件
 
-- `main.go`：唯一承载所有配置读取逻辑的位置——`LISTEN_ADDR`、`TRUSTED_ORIGIN`、`DATA_DIR`、`COOKIE_SECURE`、`ADMIN_NAMES` 均在此解析。
-- `compose.yaml`：编排环境变量的声明点，对 `COOKIE_SECURE`、`TRUSTED_ORIGIN`、`GAME_PORT` 提供 shell 变量回退。
-- `Dockerfile`：构建期镜像中写入默认值（`ENV LISTEN_ADDR=:28647 DATA_DIR=/data`、`EXPOSE 28647`、`VOLUME ["/data"]`），并以 `CMD ["/jiangguan", "healthcheck"]` 暴露健康检查入口；容器内以非特权用户 `10001:10001` 运行。
-- `cmd/package-image/main.go`：打包工具把编译后的二进制与静态 Web 资源打入 OCI Image，并生成一份 JSON 描述层（含 `Config`、`Layers`、`RepoTags`），用于记录镜像元数据——此处的 `config` 是打包器自身的中间状态结构体，并非应用配置加载路径。
-- `admin.go`：包含 `parseAdminNames(raw string)` 辅助函数，将 `ADMIN_NAMES` 按逗号切分并转为小写键的 map，供认证层判定管理员权限。
+- `main.go`：唯一承载所有应用级配置读取逻辑的位置——`LISTEN_ADDR`、`TRUSTED_ORIGIN`、`DATA_DIR`、`COOKIE_SECURE`、`ADMIN_NAMES` 均在此解析。
+- `admin.go`：包含 `parseAdminNames(raw string)` 辅助函数，将 `ADMIN_NAMES` 按逗号切分并转为小写键的 map；`adminResetPassword` 使用 PBKDF2 哈希用户密码。
+- `compose.yaml`：编排层声明镜像 `jiangguan:v1.1`、端口映射、`environment`、`volumes`，并把 `COOKIE_SECURE`、`TRUSTED_ORIGIN` 注入容器。
+- `Dockerfile`：构建期写入默认值（`ENV LISTEN_ADDR=:28647 DATA_DIR=/data`、`EXPOSE 28647`、`VOLUME ["/data"]`），`ENTRYPOINT ["/jiangguan"]`，并通过 `HEALTHCHECK` 调用子命令 `healthcheck`。
+- `scripts/deploy-nas.sh`：面向极空间 NAS 的一键部署脚本，先 `cd` 回项目根目录，再 source 可选的 `.deploy.env`，用 `go run ./cmd/package-image` 本地打包镜像与 compose，SCP 上传到远端后 `docker load -i` 导入镜像并以 `docker compose -p <COMPOSE_PROJECT> up -d` 重建服务。
+- `.deploy.env.example`：NAS 连接参数模板（`NAS_HOST`/`NAS_USER`/`NAS_PORT`/`NAS_DIR`/`COMPOSE_PROJECT`/`DOCKER`），说明 `.deploy.env` 不会被提交。
+- `cmd/package-image/main.go`：打包器把编译后的二进制与静态 Web 资源打入 OCI Image，并生成一份 JSON 描述层（含 `Config`、`Layers`、`RepoTags`），用于记录镜像元数据——此处的 `config` 是打包器自身的中间状态结构体，并非应用配置加载路径。
+- `.run/Jiangguan-deploy-nas.run.xml`：PyCharm 运行配置，封装对 `scripts/deploy-nas.sh` 的触发。
 
 ## 架构与约定
 
@@ -30,25 +33,26 @@
 `openDatabase(ctx, dir)` 会用 `os.MkdirAll(dir, 0700)` 保证目录存在且权限为 `0700`，然后拼接 `jiangguan.sqlite` 并用 `url.URL` + `_pragma` query 参数开启 `busy_timeout(5000)`、`foreign_keys(1)`、`journal_mode(WAL)`。连接池被强制设为 `MaxOpenConns=1` / `MaxIdleConns=1`，注释说明这是为了避免同一进程内 SQLite 写事务互相抢占锁。
 
 ### 4. Compose 作为部署级“配置清单”
-`compose.yaml` 只定义服务、端口映射、`environment` 和 `volumes`：
+`compose.yaml` 当前声明镜像 `image: jiangguan:v1.1`，`pull_policy: never`，`restart: unless-stopped`，仅暴露 `COOKIE_SECURE`、`TRUSTED_ORIGIN`、`GAME_PORT`（宿主机 `${GAME_PORT:-28647}`）、挂载卷 `jiangguan-data:/data`，并通过 `security_opt` 施加 `no-new-privileges:true`。
 
-- `ports` 使用 `${GAME_PORT:-28647}` 做宿主机端口映射回退。
-- `COOKIE_SECURE` 与 `TRUSTED_ORIGIN` 通过 shell 变量注入进容器。
-- volumes 挂载到 `/data`（与 Dockerfile 中的 VOLUME 一致），容器内 `DATA_DIR=/data` 对应宿主卷。
+### 5. NAS 一键部署通道
+`scripts/deploy-nas.sh` 提供了除 Docker 本机外的第三条配置/部署通路：依赖 `.deploy.env`（示例见 `.deploy.env.example`），默认 SSH 到 `root@$NAS_HOST:$NAS_PORT`，目标目录为 `NAS_DIR`，并使用 `COMPOSE_PROJECT` 作为 compose 项目名决定数据卷名。脚本以 `set -euo pipefail` 保证失败即停，`NAS_HOST` 为必填项（`${NAS_HOST:?}`），其余带默认值；它同时上传 `compose.yaml` 到远端，因此远端服务的环境变量仍由这份 compose 决定。
 
-### 5. 无 secret 管理机制
+### 6. 无 secret 管理机制
 密码等敏感信息不走环境变量注入：密码存放在 SQLite 的 `users.salt` 与 `password_hash` 字段，使用 `crypto/pbkdf2.Key` + 16 字节随机 salt + SHA-256 + 600,000 轮数存储（见 `admin.go` 中的 adminResetPassword）。Session 的过期时间、会话表（`sessions`）亦落盘 SQLite，而非内存或 Redis。
 
 ## 约束与规则
 
-1. **所有运行时可调项必须通过 `os.Getenv` 显式声明** —— 新增配置需同步修改 `main.go` 中的 `run()` 分支及 `Dockerfile`/`compose.yaml` 两处，目前不存在配置注册中心或自动扫描机制。
+1. **所有运行时可调项必须通过 `os.Getenv` 显式声明** —— 新增配置需同步修改 `main.go` 中的 `run()` 分支及 `Dockerfile`/`compose.yaml` 两处；此外若该配置需要在 NAS 侧生效，还需更新 `.deploy.env.example` 与 `scripts/deploy-nas.sh`，目前不存在配置注册中心或自动扫描机制。
 2. **`DATA_DIR` 在运行期会被 `filepath.Abs` 规范化** —— 无论传入的是相对路径还是绝对路径，SQLite 最终总是使用绝对路径（且统一走 `filepath.ToSlash`），因此 `DATA_DIR` 不应依赖 Windows 风格的路径前缀；容器环境下建议直接给 `/data`。
 3. **`ADMIN_NAMES` 仅做大小写无关匹配，不做长度、格式校验** —— `parseAdminNames` 直接 `strings.ToLower(strings.TrimSpace(part))`，空片段会被跳过，但没有最小长度或非空白校验，语义上只接受“用户名”。
 4. **`COOKIE_SECURE` 只有精确等于 `"1"` 才生效** —— 其他任意值（包括空串）均视为关闭 Secure Cookie，不存在布尔模糊解析，避免误开。
 5. **跨域白名单每次请求不会重建** —— 若 `TRUSTED_ORIGIN` 为空，`run()` 内的 `origin` 会被 `nil` 传递到 `routes()` 再 `http.NewCrossOriginProtection()`，即实际在首次路由构造时决定策略。
 6. **容器健康检查入口固定为子命令 `healthcheck`** —— `Dockerfile` HEALTHCHECK 与 `main()` 的参数分支强耦合，任何调整需两边同时修改。
 7. **配置无热更新** —— 全部在进程启动阶段读一次，重启服务才能生效（这也是 SIGINT/SIGTERM 优雅关停流程被实现的配套原因）。
+8. **`.deploy.env` 明确忽略提交** —— 示例注释写明“.deploy.env 不会被提交”，连接信息只能放在本地文件或运行环境中覆盖；脚本要求 `NAS_HOST` 必须存在，否则报错退出。
+9. **镜像版本与 Compose 镜像名必须成对维护** —— `Dockerfile` 产出 `/out/jiangguan` 二进制，Compose 中 `image: jiangguan:v1.1` 与 `.deploy-nas.sh` 中 `ls -1t dist/jiangguan-v*.tar` 的归档命名约定共同约束版本一致性。
 
 ## 小结
 
-该仓库的配置系统极度精简：**Go 代码内硬编码的环境变量名 + `Dockerfile` 的 `ENV` 默认值 + `compose.yaml` 的编排级注入**三者组合。没有配置文件格式选型、没有 schema 校验、没有 feature flag 体系；安全性方面通过 `no-new-privileges`、非特权用户 ID、`secure_cookie` 标志与 PBKDF2 哈希共同实现。扩展新配置时，需要手动补充这三处，并注意默认值与文档的一致性。
+该仓库的配置系统极度精简：**Go 代码内硬编码的环境变量名 + `Dockerfile` 的 `ENV` 默认值 + `compose.yaml` 的编排级注入**三者组合，额外由 `scripts/deploy-nas.sh` + `.deploy.env(.example)` 提供远端 NAS 的编排部署通道。没有配置文件格式选型、没有 schema 校验、没有 feature flag 体系；安全性方面通过 `no-new-privileges`、非特权用户 ID、`secure_cookie` 标志与 PBKDF2 哈希共同实现。扩展新配置时，需要手动补充 `main.go`、`Dockerfile`、`compose.yaml`，并在 NAS 场景下同步 `.deploy.env.example` 与部署脚本。

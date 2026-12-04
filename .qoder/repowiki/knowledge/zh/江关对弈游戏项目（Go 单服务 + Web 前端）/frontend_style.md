@@ -1,16 +1,16 @@
 ## 1. 使用的体系/方法
 
-- **纯 CSS，无预处理器**：项目未引入 SCSS/Less/Sass，也不含 `tailwind.config.*`、PostCSS 配置或 npm 包依赖；所有样式均为原生 CSS，通过 `<link rel="stylesheet">` 在 `web/index.html` 中依次加载。
-- **Design Tokens（设计令牌）**：颜色、字号、间距、动效时长、字体族、z-index 层叠等全部以 CSS Custom Properties 集中在 `web/assets/tokens.css` 的 `:root` 块中声明（`--space-*`、`--text-*`、`--color-*`、`--ease-*`、`--dur-*`、`--font-*`、`--container`、`--gutter`、`--gap-columns`、`--section-gap*`、`--z-*` 等），并在 base 与业务样式里通过 `var(--name)` 消费。
+- **纯原生 CSS，无预处理器**：项目未引入 SCSS/Less/Sass，也不含 `tailwind.config.*`、PostCSS 配置或 npm 包依赖；所有样式均为原生 CSS，通过 `<link rel="stylesheet">` 在 `web/index.html` 中依次加载。
+- **Design Tokens（设计令牌）**：颜色、字号、间距、动效时长、字体族、z-index 层叠等全部以 CSS Custom Properties 集中在 `web/assets/tokens.css` 的 `:root` 块中声明（`--space-*`、`--text-*`、`--color-*`、`--ease-*`、`--dur-*`、`--font-*`、`--container`、`--gutter`、`--gap-columns`、`--section-gap*`、`--z-*` 等），并在 base 与业务样式里通过 `var(--name)` 消费。当前文件仅 `:root` 一个块，共约 51 行。
 - **深色主题默认**：`tokens.css` 中显式设置 `color-scheme: dark`，配合 `--color-paper` / `--color-ink` / `--color-accent` 等令牌定义暗色基底与金色主强调色（`#e2bb76`），全局一致呈现古风深色调 UI。
 - **响应式策略**：不使用断点变量库，直接在 `base.css` 中用 `@media (max-width: 60rem)` 与 `40rem` 调整 `--gutter`、`--section-gap-*` 等令牌；布局尺寸大量使用 `clamp()`（如 `--layout-gutter: clamp(16px, 4vw, 48px)`、`--panel-pad: clamp(24px, 4.5vw, 58px)`）和 `minmax()` 实现弹性布局。
-- **无 UI 组件库**：按钮、表单、面板等通过自有语义 class（`pill`、`pill-gold`、`pill-danger`、`cta`、`panel-head`、`stacked-form`、`seg`、`field-note` 等）实现，未在 CSS 中引用第三方库。
+- **无 UI 组件库**：按钮、表单、面板等通过自有语义 class（`pill`、`pill-gold`、`pill-danger`、`cta`、`panel-head`、`stacked-form`、`seg`、`field-note`、`topbar`、`arena`、`timeline-round`…）实现，未在 CSS 中引用第三方库。
 
 ## 2. 关键文件
 
 | 文件 | 作用 |
 | --- | --- |
-| `web/assets/tokens.css` | 设计令牌集中定义区（颜色、排版、间距、层级、字体、方向） |
+| `web/assets/tokens.css` | 设计令牌集中定义区（颜色、排版、间距、层级、字体、方向），仅一个 `:root` 块 |
 | `web/assets/base.css` | 全局 reset / 容器 `.container` / 响应式与无障碍基础样式（`prefers-reduced-motion`、`[data-slot]` 图片覆瓦） |
 | `web/assets/game.css` | 游戏主样式入口：`@import` tokens 与 base，定义顶栏、通用按钮、牌桌区域结构（约 720 行） |
 | `web/assets/style-v2.css` | v2：牌桌状态、回合时间线、血量条、动效等 |
@@ -37,4 +37,4 @@
 
 ## 5. 结论
 
-该项目是一个**自研、基于 CSS Custom Properties 的轻量级设计令牌 + 原声 CSS** 前端样式方案：无构建工具、无组件库、无预处理器；通过 `tokens.css` 统一抽象视觉变量、`base.css` 承担 reset 与响应式、`game.css` 组织应用级样式并按版本拆分 `style-v2.css` / `style-v3.css`，辅以丰富的 ARIA 与 `prefers-reduced-motion` 处理实现一致的三国古风暗色界面。
+该项目是一个**自研、基于 CSS Custom Properties 的轻量级设计令牌 + 原声 CSS** 前端样式方案：无构建工具、无组件库、无预处理器；通过 `tokens.css` 统一抽象视觉变量、`base.css` 承担 reset 与响应式、`game.css` 组织应用级样式并按版本拆分 `style-v2.css` / `style-v3.css`，辅以丰富的 ARIA 与 `prefers-reduced-motion` 处理实现一致的三国古风暗色界面。此轮更新（NAS 部署脚本、`.deploy.env.example`、`compose.yaml` 镜像名变更、Obsidian Wiki 源目录）不涉及前端样式层，故样式体系内容保持不变。

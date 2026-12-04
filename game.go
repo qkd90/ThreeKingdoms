@@ -586,7 +586,7 @@ func (g *room) startGame(first int) {
 	}
 	g.Phase = playing
 	if g.ThreeVThree != nil {
-		g.record("双方亮出阵容，六席对战开始")
+		g.record("六席对战开始")
 	} else if g.TwoVTwo {
 		g.record("四方入席，对战开始")
 	} else {
@@ -1011,16 +1011,22 @@ func (g *room) playCard(seat int, action move) error {
 	reverse := action.Direction == "counterclockwise"
 	info := cardByID(played.Kind)
 	target := seat
+	requested, targets := action.Target, action.Targets
+	if g.ThreeVThree != nil && len(targets) > 0 && (played.Kind == "slash" || played.Kind == "collateral") {
+		requested = targets[0]
+	}
 	switch played.Kind {
 	case "slash", "snatch", "dismantlement", "duel", "collateral", "indulgence", "supply_shortage":
-		resolved, err := g.cardTarget(seat, played, action.Target)
+		resolved, err := g.cardTarget(seat, played, requested)
 		if err != nil {
 			return err
+		}
+		if g.ThreeVThree != nil && !g.isComputer(seat) && resolved != requested {
+			return requestError{http.StatusBadRequest, "指定的角色不能成为这张牌的目标"}
 		}
 		target = resolved
 	}
 	var extraSlashTargets []int
-	targets := action.Targets
 	if played.Kind == "slash" && len(targets) > 0 {
 		if len(targets) > g.maxSlashTargets(seat) {
 			return requestError{http.StatusBadRequest, "请选择正确数量的不同杀目标"}
@@ -1040,7 +1046,11 @@ func (g *room) playCard(seat int, action move) error {
 		if len(targets) > 1 {
 			requestedVictim = targets[1]
 		}
-		g.CollateralVictim = g.collateralVictim(seat, target, requestedVictim)
+		victim := g.collateralVictim(seat, target, requestedVictim)
+		if g.ThreeVThree != nil && !g.isComputer(seat) && (victim < 0 || victim != requestedVictim) {
+			return requestError{http.StatusBadRequest, "请选择被借刀者攻击范围内的角色"}
+		}
+		g.CollateralVictim = victim
 	}
 	self.Hand = slices.Delete(self.Hand, index, index+1)
 	g.afterHandLost(seat)
@@ -1157,7 +1167,8 @@ func (g *room) cardTarget(seat int, played card, requested int) (int, error) {
 		return resolve(others(func(other int) bool { return g.canDismantle(seat, other) }), "当前没有可选的目标")
 	case "collateral":
 		return resolve(others(func(other int) bool {
-			return g.Players[other].Weapon != nil && !g.hasSkill(other, "qianxun")
+			return g.Players[other].Weapon != nil && !g.hasSkill(other, "qianxun") &&
+				(g.ThreeVThree == nil || len(g.collateralVictims(other)) > 0)
 		}), "目标没有武器")
 	}
 	return seat, nil
@@ -1341,7 +1352,8 @@ func (g *room) canPlay(seat int, c card) bool {
 		return hasTarget(func(other int) bool { return g.canDismantle(seat, other) })
 	case "collateral":
 		return hasTarget(func(other int) bool {
-			return g.Players[other].Weapon != nil && !g.hasSkill(other, "qianxun")
+			return g.Players[other].Weapon != nil && !g.hasSkill(other, "qianxun") &&
+				(g.ThreeVThree == nil || len(g.collateralVictims(other)) > 0)
 		})
 	}
 	return true

@@ -24,7 +24,7 @@
 本参考文档给出江关对弈后端 REST API 的完整端点说明，涵盖认证、房间管理、用户管理以及跨域与缓存策略。所有请求/响应均以 JSON 形式传输（`application/json; charset=utf-8`），错误统一通过 `requestError` 包装器以 HTTP 状态码加 `{ "error": "..." }` 的结构返回。
 
 ## 项目结构
-路由在 HTTP 服务器中集中注册，公共前缀 `/api/` 会附加 `no-store` 缓存控制，并对 POST 强制要求 `Content-Type: application/json`；`GET /` 返回内嵌的 `index.html` 且带 `no-cache`；`/assets/*` 由嵌入的文件系统提供静态资源；安全头部在根处理器上统一设置；跨域保护使用 `http.CrossOriginProtection`。
+路由在 HTTP 服务器中集中注册，公共前缀 `/api/` 会附加 `no-store` 缓存控制，并对 POST 强制要求 `Content-Type: application/json`；`GET /` 返回内嵌的 `web/index.html` 且带 `no-cache`；`/assets/*` 由嵌入的文件系统提供静态资源；安全头部在根处理器上统一设置；跨域保护使用 `http.CrossOriginProtection`。
 
 ```mermaid
 graph TB
@@ -53,26 +53,26 @@ graph TB
 ```
 
 **图表来源**
-- [main.go:108-135](file://main.go#L108-L135)
-- [main.go:201-225](file://main.go#L201-L225)
-- [main.go:227-260](file://main.go#L227-L260)
-
-**章节来源**
-- [main.go:1-260](file://main.go#L1-L260)
+- [main.go:209-273](file://main.go#L209-L273)
 
 ## 核心组件
-- **server**：持有数据库连接、Cookie 加密标志、并发认证槽位、跨域保护对象与管理员名单。
+- **server**：持有数据库连接、Cookie 加密标志、并发认证槽位、`*http.CrossOriginProtection` 对象与管理员名单 `adminNames`。
 - **requestError**：通用错误封装，携带 HTTP status 与 message，被统一中间件转换为 `{ "error": ... }`。
 - **user / sessionCookie**：会话 Cookie 名称为 `jiangguan_session`，默认有效期 7 天，HttpOnly，SameSite=Lax，可按配置启用 Secure。
-- **requireUser / requireAdmin**：鉴权中间件；前者要求已登录，后者额外校验管理员。
+- **requireUser / requireAdmin**：鉴权中间件；`requireUser` 基于 `signedInUser` 检查会话，未登录时返回 401；`requireAdmin` 额外调用 `isAdmin`，非管理员返回 403。
+- **isAdmin / adminTargetID / adminDeleteUser / adminResetPassword**：后台管理鉴权与目标用户解析；删除密码重置分别实现用户数据与会话清理。
 - **readJSON / writeJSON**：强制未知字段拒绝（防止注入）与统一的 JSON 编码。
 
 **章节来源**
-- [main.go:28-45](file://main.go#L28-L45)
-- [main.go:227-260](file://main.go#L227-L260)
-- [auth.go:22-40](file://auth.go#L22-L40)
-- [auth.go:163-207](file://auth.go#L163-L207)
+- [main.go:34-41](file://main.go#L34-L41)
+- [main.go:209-273](file://main.go#L209-L273)
+- [auth.go:28-37](file://auth.go#L28-L37)
+- [auth.go:200-207](file://auth.go#L200-L207)
+- [auth.go:189-206](file://auth.go#L189-L206)
 - [admin.go:38-60](file://admin.go#L38-L60)
+- [admin.go:62-92](file://admin.go#L62-L92)
+- [admin.go:94-136](file://admin.go#L94-L136)
+- [admin.go:138-176](file://admin.go#L138-L176)
 
 ## 架构总览
 
@@ -94,8 +94,7 @@ sequenceDiagram
 ```
 
 **图表来源**
-- [main.go:227-244](file://main.go#L227-L244)
-- [main.go:201-225](file://main.go#L201-L225)
+- [main.go:209-273](file://main.go#L209-L273)
 
 ## 端点详解
 
@@ -103,9 +102,11 @@ sequenceDiagram
 - Content-Type：`application/json; charset=utf-8`
 - 失败响应体：`{ "error": "消息" }`，HTTP 状态码依语义而定。
 - 全局错误映射：非公开 `requestError` 异常被转为 500 + `服务器暂不可用，请重试`；上下文取消不记录日志；其余异常打印到日志。
+- 跨域保护：请求到达路由前先经过 `http.CrossOriginProtection`，来源不在 `TRUSTED_ORIGIN` 白名单时由保护层直接拒绝。
 
 **章节来源**
-- [main.go:227-244](file://main.go#L227-L244)
+- [main.go:246-273](file://main.go#L246-L273)
+- [main.go:209-273](file://main.go#L209-L273)
 
 ---
 
@@ -117,7 +118,7 @@ sequenceDiagram
 - **成功响应**：HTML 文本，状态 200。
 
 **章节来源**
-- [main.go:108-116](file://main.go#L108-L116)
+- [main.go:210-213](file://main.go#L210-L213)
 
 ---
 
@@ -125,11 +126,11 @@ sequenceDiagram
 - **方法**：GET
 - **URL 模式**：`/assets/<文件>`
 - **认证要求**：无需
-- **行为**：通过嵌入的文件系统提供的 FileServer 服务，用于加载前端静态资源（JS/CSS/图片等）。
+- **行为**：通过嵌入文件系统提供的 `FileServerFS` 服务，用于加载前端静态资源（JS/CSS/图片等）。
 - **成功响应**：对应文件的二进制内容。
 
 **章节来源**
-- [main.go:113-117](file://main.go#L113-L117)
+- [main.go:214-218](file://main.go#L214-L218)
 
 ---
 
@@ -142,7 +143,7 @@ sequenceDiagram
 - **错误码**：当数据库 Ping 失败时返回 503 + `{"error":"数据库暂不可用"}`。
 
 **章节来源**
-- [main.go:117-128](file://main.go#L117-L128)
+- [main.go:218-226](file://main.go#L218-L226)
 
 ---
 
@@ -157,8 +158,8 @@ sequenceDiagram
 - **错误码**：内部异常 → 500 + `服务器暂不可用，请重试`。
 
 **章节来源**
-- [main.go:202-203](file://main.go#L202-L203)
-- [auth.go:197-206](file://auth.go#L197-L206)
+- [main.go:227](file://main.go#L227)
+- [auth.go:189-206](file://auth.go#L189-L206)
 
 ---
 
@@ -169,21 +170,20 @@ sequenceDiagram
 - **请求体 Schema**：
   ```json
   {
-    "name": "<字符串，2–20 个汉字/字母/数字/下划线/短横线>",
+    "name": "<字符串，长度 2–20，只包含汉字、字母、数字、下划线或短横线>",
     "password": "<字符串，长度 8–64>"
   }
   ```
 - **成功响应**：`{ "user": { "name": "...", "aiDelayMs": <int>, "isAdmin": bool } }`，状态 201；Cookie `jiangguan_session` 已设置（HttpOnly、SameSite=Lax，按 TLS 配置决定是否 Secure）。
 - **错误码**：
   - 400：用户名格式或密码长度不合法，或请求 JSON 解析失败。
-  - 401：无（注册不检查已有凭据）。
   - 409：用户名已被使用。
-  - 429：登录请求较多（并发认证槽位占满），请稍后重试。
+  - 429：认证通道占用满，请求较多，请稍后重试。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
-- [auth.go:41-152](file://auth.go#L41-L152)
+- [main.go:228](file://main.go#L228)
+- [auth.go:38-152](file://auth.go#L38-L152)
 
 ---
 
@@ -192,17 +192,17 @@ sequenceDiagram
 - **URL 模式**：`/api/login`
 - **认证要求**：无需
 - **请求体 Schema**：同 `/api/register`。
-- **成功响应**：`{ "user": {...} }`，状态 200；刷新会话 Cookie，并清除旧 token 过期会话。
+- **成功响应**：`{ "user": {...} }`，状态 200；刷新会话 Cookie，并清除过期会话与旧 token。
 - **错误码**：
   - 400：参数非法。
   - 401：用户名或密码有误。
-  - 409：用户名重复（内部走同一接口逻辑）。
+  - 409：用户名重复（注册分支走同一接口逻辑）。
   - 429：请求过多。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
-- [auth.go:41-152](file://auth.go#L41-L152)
+- [main.go:229](file://main.go#L229)
+- [auth.go:38-152](file://auth.go#L38-L152)
 
 ---
 
@@ -215,7 +215,7 @@ sequenceDiagram
 - **错误码**：内部数据库错误 → 500。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
+- [main.go:230](file://main.go#L230)
 - [auth.go:154-174](file://auth.go#L154-L174)
 
 ---
@@ -223,7 +223,7 @@ sequenceDiagram
 ### POST /api/settings
 - **方法**：POST
 - **URL 模式**：`/api/settings`
-- **认证要求**：需已登录。
+- **认证要求**：需已登录（`requireUser`）。
 - **请求体 Schema**：
   ```json
   {
@@ -233,33 +233,33 @@ sequenceDiagram
 - **成功响应**：`{ "user": { "name": "...", "aiDelayMs": <新值>, "isAdmin": bool } }`，状态 200。
 - **错误码**：
   - 401：请先登录。
-  - 400：电脑行动间隔须为 1.2 至 4.0 秒，每档 0.2 秒（含边界值检查）。
+  - 400：电脑行动间隔须为 1.2 至 4.0 秒，每档 0.2 秒。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
-- [auth.go:176-195](file://auth.go#L176-L195)
+- [main.go:231](file://main.go#L231)
+- [auth.go:176-187](file://auth.go#L176-L187)
 
 ---
 
 ### GET /api/room
 - **方法**：GET
 - **URL 模式**：`/api/room`
-- **认证要求**：需已登录。
+- **认证要求**：需已登录（`requireUser`）。
 - **请求体**：无
 - **成功响应**：
   - 未在房间：`{ "room": null }`，状态 200。
-  - 已在房间：`{ "room": { ...roomView } }`，状态 200。
+  - 已在房间：`{ "room": <roomView> }`，状态 200。
 - **ETag 与 If-None-Match 缓存短路**：
   - 响应头包含 ETag，形如 `"代码-版本号-座位号"`。
   - 若请求头 `If-None-Match` 与当前 ETag 完全相同，服务端直接返回 304 Not Modified 且无响应体。
-  - 这允许浏览器/代理在未变化的场景下短路重传，减少网络与数据库开销。
+  - 这允许浏览器或代理在未变化的场景下短路重传，减少网络与数据库开销。
 - **错误码**：
   - 401：请先登录。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
+- [main.go:232](file://main.go#L232)
 - [rooms.go:84-107](file://rooms.go#L84-L107)
 
 ---
@@ -267,11 +267,11 @@ sequenceDiagram
 ### POST /api/room
 - **方法**：POST
 - **URL 模式**：`/api/room`
-- **认证要求**：需已登录。
+- **认证要求**：需已登录（`requireUser`）。
 - **请求体 Schema**：
   ```json
   {
-    "mode": "<可选，'friend'|'solo'|'team'>，留空等价于普通朋友局"
+    "mode": "<可选，'friend'|'solo'|'team'>，留空等价于普通朋友局>"
   }
   ```
 - **成功响应**：
@@ -282,11 +282,11 @@ sequenceDiagram
 - **错误码**：
   - 400：未知的对战模式。
   - 401：请先登录。
-  - 409：生成唯一房间号冲突（底层重试 5 次仍失败则报错）。
+  - 409：生成唯一房间号冲突。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
+- [main.go:233](file://main.go#L233)
 - [rooms.go:109-175](file://rooms.go#L109-L175)
 
 ---
@@ -294,7 +294,7 @@ sequenceDiagram
 ### POST /api/room/join
 - **方法**：POST
 - **URL 模式**：`/api/room/join`
-- **认证要求**：需已登录。
+- **认证要求**：需已登录（`requireUser`）。
 - **请求体 Schema**：
   ```json
   {
@@ -303,23 +303,22 @@ sequenceDiagram
   ```
 - **成功响应**：`{ "room": <roomView> }`，状态 200。
 - **错误码**：
-  - 400：请输入 6 位房间号（正则不匹配或为空）。
+  - 400：请输入 6 位房间号。
   - 401：请先登录。
   - 404：这个房间不存在，请核对房间号。
-  - 409：该房间已满或已结束（Phase 不是 waiting）；或在不同房间时尝试 join 另一个房间。
+  - 409：该房间已满或已结束；或在不同房间时尝试 join 另一个房间。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
-- [rooms.go:177-204](file://rooms.go#L177-L204)
-- [rooms.go:201-217](file://rooms.go#L201-L217)
+- [main.go:234](file://main.go#L234)
+- [rooms.go:177-217](file://rooms.go#L177-L217)
 
 ---
 
 ### POST /api/room/action
 - **方法**：POST
 - **URL 模式**：`/api/room/action`
-- **认证要求**：需已登录。
+- **认证要求**：需已登录（`requireUser`）。
 - **请求体 Schema**（move 结构，常用字段）：
   ```json
   {
@@ -330,8 +329,8 @@ sequenceDiagram
   }
   ```
 - **行为摘要**：
-  - `advance-ai`：推进 AI 行动。当 AI 尚未轮到时，直接返回最新牌局（同步）；首次触发的玩家实际执行 `stepAI(botSeat)`，其他并发请求只同步状态，保证幂等与一致。
-  - `leave`：离开房间。进行中的对战不允许立即退出（可稍后重连或认输）；若是房主且非决赛阶段或单人局，则删除房间；否则释放座位，并在“选将”阶段回退为等待状态，其他阶段标记 Closed。
+  - `advance-ai`：推进 AI 行动。AI 尚未轮到时返回最新牌局；首次触发的玩家执行 `stepAI(botSeat)`，其他并发请求同步状态。
+  - `leave`：离开房间。进行中的对战不允许立即退出；若是房主且非决赛阶段或单人局，则删除房间；否则释放座位，“选将”阶段回退为等待状态，其他阶段标记 Closed。
   - `end-game`：彻底删除房间，清空房间表项。
   - 其他动作（play/use/skill/choose/surrender 等）经 `game.apply(seat, action)` 应用后，必要时触发 `chooseAI()` 与 `save`。
 - **成功响应**：`{ "room": <roomView> }` 或 `{} `（end-game 时）。
@@ -339,11 +338,11 @@ sequenceDiagram
   - 400：请求 JSON 解析失败。
   - 401：请先登录。
   - 404：你已不在这个房间。
-  - 409：牌局已更新，请在同步后重试；进行中的对战不能直接离开；单人/ Closed 房间退出时的条件不满足等。
+  - 409：牌局已更新，请在同步后重试；进行中的对战不能直接退出；单人或 Closed 房间退出条件不满足等。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
+- [main.go:235](file://main.go#L235)
 - [rooms.go:219-319](file://rooms.go#L219-L319)
 
 ---
@@ -351,16 +350,16 @@ sequenceDiagram
 ### GET /api/admin/users
 - **方法**：GET
 - **URL 模式**：`/api/admin/users`
-- **认证要求**：需已登录且具有后台管理权限（管理员可由 `ADMIN_NAMES` 环境变量 + `admins` 表共同决定）。
+- **认证要求**：需已登录且具有后台管理权限（管理员可由 `ADMIN_NAMES` 环境变量与 `admins` 表共同决定，由 `isAdmin` 判定）。
 - **请求体**：无
-- **成功响应**：`{ "users": [{ "id": <int>, "name": "...", "roomCode": "<6 位|空>", "sessions": <int>, "isSelf": bool }] }`，状态 200。其中 `sessions` 为当前有效会话数。
+- **成功响应**：`{ "users": [{ "id": <int64>, "name": "...", "roomCode": "<6 位|空>", "sessions": <int>, "isSelf": <bool> }] }`，状态 200。其中 `sessions` 为当前有效会话数，`isSelf` 指示该条目是否为当前登录账号。
 - **错误码**：
   - 401：请先登录。
   - 403：没有后台管理权限。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:201](file://main.go#L201)
+- [main.go:236](file://main.go#L236)
 - [admin.go:62-92](file://admin.go#L62-L92)
 - [admin.go:38-60](file://admin.go#L38-L60)
 
@@ -370,18 +369,18 @@ sequenceDiagram
 - **方法**：DELETE
 - **URL 模式**：`/api/admin/users/{id}`
 - **认证要求**：需已登录且具有后台管理权限。
-- **路径参数**：`id` — 正整数，通过 `PathValue("id")` 解析。
-- **成功响应**：空响应体，状态 204；同时删除用户所在房间及其他玩家的席位（外键级联）、会话与设置一并清除。
+- **路径参数**：`id` — 正整数，通过 `PathValue("id")` 解析；非正整数或不合法时返回 400 `用户编号无效`。
+- **成功响应**：空响应体，状态 204；在同一事务中先删除该用户所在房间（连带其他玩家的席位），再删除用户本身。
 - **错误码**：
-  - 400：用户编号无效（非正整数或解析失败）。
+  - 400：用户编号无效。
   - 401：请先登录。
   - 403：没有后台管理权限。
-  - 409：不能删除当前登录的账号。
+  - 409：当前登录账号不可自删。
   - 404：用户不存在。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:202](file://main.go#L202)
+- [main.go:237](file://main.go#L237)
 - [admin.go:94-136](file://admin.go#L94-L136)
 
 ---
@@ -394,26 +393,26 @@ sequenceDiagram
 - **请求体 Schema**：
   ```json
   {
-    "password": "<字符串，长度 8–64>"
+    "password": "<字符串，长度 8–64 个 UTF-8 字符>"
   }
   ```
-- **成功响应**：`{ "ok": true }`，状态 200。重置密码后会删除该用户全部会话，迫使其重新登录。
+- **成功响应**：`{ "ok": true }`，状态 200。密码以 pbkdf2(keyLen=32, sha256.New, salt=16 字节, iter=600_000) 计算后覆盖 `salt`/`password_hash`；随后在事务中清除该用户的全部会话，迫使其重新登录。
 - **错误码**：
-  - 400：密码需为 8–64 个字符；用户编号无效。
+  - 400：密码需为 8–64 个字符；用户编号无效；请求 JSON 解析失败。
   - 401：请先登录。
   - 403：没有后台管理权限。
   - 404：用户不存在。
   - 500：服务器暂不可用，请重试。
 
 **章节来源**
-- [main.go:203](file://main.go#L203)
+- [main.go:238](file://main.go#L238)
 - [admin.go:138-176](file://admin.go#L138-L176)
 
 ## 依赖关系分析
 
 ```mermaid
 graph LR
-    Auth["auth.go<br/>signin/signOut/saveSettings/session"] --> Server["main.go<br/>server.routes()"]
+    Auth["auth.go<br/>signIn/signOut/saveSettings/session"] --> Server["main.go<br/>server.routes()"]
     Rooms["rooms.go<br/>currentRoom/createRoom/joinRoom/roomAction"] --> Server
     Admin["admin.go<br/>adminUsers/adminDeleteUser/adminResetPassword"] --> Server
     Server --> DB[("SQLite<br/>users/user_settings/sessions/rooms/room_seats/admins")]
@@ -421,14 +420,7 @@ graph LR
 ```
 
 **图表来源**
-- [main.go:108-135](file://main.go#L108-L135)
-- [main.go:201-225](file://main.go#L201-L225)
-
-**章节来源**
-- [main.go:108-135](file://main.go#L108-L135)
-- [auth.go:22-207](file://auth.go#L22-L207)
-- [rooms.go:1-319](file://rooms.go#L1-L319)
-- [admin.go:1-176](file://admin.go#L1-L176)
+- [main.go:209-273](file://main.go#L209-L273)
 
 ## 性能考量
 - 读写 SQLite 进程内最大连接数为 1，避免多协程竞争写锁导致死锁。
@@ -440,23 +432,24 @@ graph LR
 **章节来源**
 - [main.go:151-165](file://main.go#L151-L165)
 - [main.go:118](file://main.go#L118)
-- [main.go:244-260](file://main.go#L244-L260)
+- [main.go:246-273](file://main.go#L246-L273)
 - [rooms.go:84-107](file://rooms.go#L84-L107)
 
 ## 故障排查指南
 - 无法读取任何 API：检查是否未登录或 Cookie 缺失（`jiangguan_session`）；注意所有 `/api/` 响应均为 `Cache-Control: no-store`，调试时可临时关闭缓存。
 - 429 TooManyRequests：登录/注册频率过高，请稍后重试。
-- 409 Conflict：用户名已被使用、房间已满/已结束、或修订版本冲突（`POST /api/room/action` 时需携带最新 Revision）。
+- 409 Conflict：用户名已被使用、房间已满/已结束、修订版本冲突，或尝试删除当前登录账号。
 - 404 Not Found：房间不存在、用户不存在、或角色不在该房间。
-- 400 Bad Request：参数校验失败（房间号必须是 6 位、AI 延迟必须在 1.2–4.0s 且步长为 0.2s、密码长度 8–64 等）。
+- 400 Bad Request：参数校验失败（房间号必须是 6 位、AI 延迟必须在 1.2–4.0s 且步长为 0.2s、密码长度 8–64、用户编号无效等）。
+- 401/403：请先登录或缺少后台管理权限，可通过 `isAdmin` 与管理员白名单排查。
 - 500 Internal Server Error：统一由 `serve` 中间件转换，查看服务器日志中的原始错误以便定位。
 
 **章节来源**
-- [main.go:227-244](file://main.go#L227-L244)
+- [main.go:246-273](file://main.go#L246-L273)
 - [auth.go:57-65](file://auth.go#L57-L65)
-- [auth.go:176-195](file://auth.go#L176-L195)
+- [auth.go:176-187](file://auth.go#L176-L187)
 - [rooms.go:109-175](file://rooms.go#L109-L175)
-- [admin.go:94-136](file://admin.go#L94-L136)
+- [admin.go:94-176](file://admin.go#L94-L176)
 
 ## 结论
-本 API 围绕会话认证、房间生命周期、游戏动作与后台用户管理四条主线展开。错误处理采用统一的 `requestError` 机制，保证客户端能以稳定格式消费异常；缓存与安全方面，通过 ETag 短路、`no-store`、安全的 Cookie 属性、`no-sniff`、Referrer-Policy 与 CSP 等多层防护提升健壮性与安全性。跨域由 `TRUSTED_ORIGIN` + `http.CrossOriginProtection` 驱动，未列入白名单的来源会被拒绝。
+本 API 围绕会话认证、房间生命周期、游戏动作与后台用户管理四条主线展开。错误处理采用统一的 `requestError` 机制，保证客户端能以稳定格式消费异常；缓存与安全方面，通过 ETag 短路、`no-store`、安全的 Cookie 属性、`no-sniff`、Referrer-Policy 与 CSP 等多层防护提升健壮性与安全性；后台用户管理新增 `isSelf` 标识、明确的事务化删除（含房间及同房间席位）以及基于 PBKDF2-SHA256 的重置密码流程；跨域由 `TRUSTED_ORIGIN` + `http.CrossOriginProtection` 驱动，未列入白名单的来源会被直接拒绝。

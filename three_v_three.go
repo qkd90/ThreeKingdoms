@@ -40,18 +40,17 @@ type threeVThree struct {
 }
 
 type threeVThreeView struct {
-	Stage        string      `json:"stage,omitempty"`
-	DecisionSeat int         `json:"decisionSeat"`
-	Pool         []string    `json:"pool,omitempty"`
-	Picks        [2][]string `json:"picks"`
-	Ready        [2]bool     `json:"ready"`
-	Lineup       []string    `json:"lineup,omitempty"`
-	SeatOrder    []int       `json:"seatOrder"`
-	TurnChoices  []int       `json:"turnChoices,omitempty"`
-	Round        int         `json:"round,omitempty"`
-	OvertimeAt   int64       `json:"overtimeAt,omitempty"`
-	DeadlineAt   int64       `json:"deadlineAt,omitempty"`
-	TimedOut     bool        `json:"timedOut,omitempty"`
+	Stage        string         `json:"stage,omitempty"`
+	DecisionSeat int            `json:"decisionSeat"`
+	Pool         []string       `json:"pool,omitempty"`
+	Picks        [2][]string    `json:"picks"`
+	Ready        [2]bool        `json:"ready"`
+	SeatOrder    [seatLimit]int `json:"seatOrder"`
+	TurnChoices  []int          `json:"turnChoices,omitempty"`
+	Round        int            `json:"round,omitempty"`
+	OvertimeAt   int64          `json:"overtimeAt,omitempty"`
+	DeadlineAt   int64          `json:"deadlineAt,omitempty"`
+	TimedOut     bool           `json:"timedOut,omitempty"`
 }
 
 func threeVThreeOrder(start int, reverse bool) [seatLimit]int {
@@ -130,8 +129,8 @@ func (g *room) applyThreeVThreeChoice(seat int, action move) error {
 		m.Picks[team] = append(m.Picks[team], action.Role)
 		g.record(threeVThreeTeamNames[team] + "选中 " + roleByID(action.Role).Name)
 		if len(m.Picks[0])+len(m.Picks[1]) == len(threeVThreePickOrder) {
-			m.Stage = deployTeam
-			g.record("双方面向己方席位布阵")
+			m.Stage, m.Pool = deployTeam, nil
+			g.record("选将结束，双方主帅为己方席位布阵")
 		}
 	case deployTeam:
 		if len(m.Lineups[team]) != 0 {
@@ -149,7 +148,7 @@ func (g *room) applyThreeVThreeChoice(seat int, action move) error {
 		g.record(threeVThreeTeamNames[team] + "已锁定阵容")
 		if len(m.Lineups[0]) > 0 && len(m.Lineups[1]) > 0 {
 			m.Stage = openBattle
-			g.record("请冷方主帅决定首回合由哪方主帅行动")
+			g.record("双方阵容已公布，请冷方主帅决定首回合由哪方主帅行动")
 		}
 	}
 	return nil
@@ -241,15 +240,12 @@ func (g *room) finishThreeVThreeOnTime() {
 func (g *room) threeVThreeView(seat int) *threeVThreeView {
 	m := g.ThreeVThree
 	v := &threeVThreeView{Stage: m.Stage, DecisionSeat: m.decisionSeat(), Pool: m.Pool, Picks: m.Picks,
-		SeatOrder: slices.Clone(threeVThreeSeats[:]), Round: m.Round, OvertimeAt: m.OvertimeAt, TimedOut: m.TimedOut}
+		SeatOrder: threeVThreeSeats, Round: m.Round, OvertimeAt: m.OvertimeAt, TimedOut: m.TimedOut}
 	if m.OvertimeAt > 0 {
 		v.DeadlineAt = m.OvertimeAt + threeVThreeOvertime.Milliseconds()
 	}
 	for team, lineup := range m.Lineups {
 		v.Ready[team] = len(lineup) != 0
-		if team == g.teamIndex(seat) {
-			v.Lineup = lineup
-		}
 	}
 	if g.Pending && g.PendingKind == teamTurn {
 		v.DecisionSeat = g.PendingTarget

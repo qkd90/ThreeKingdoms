@@ -776,7 +776,7 @@ func (g *room) chooseAI() error {
 			case openBattle:
 				action.Target = seat
 			}
-			if err := g.applyThreeVThreeChoice(seat, action); err != nil {
+			if err := g.apply(seat, action); err != nil {
 				return err
 			}
 			continue

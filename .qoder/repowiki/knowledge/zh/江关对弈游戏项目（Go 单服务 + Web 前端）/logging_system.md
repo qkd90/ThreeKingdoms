@@ -18,3 +18,4 @@
 - **不存在**仓库范围内的日志等级配置、结构化字段规范、多 sink（文件/控制台分离）或异步队列。所有输出都走标准库默认输出。
 - 代码中对 `context.Canceled` 做了刻意跳过（`!errors.Is(err, context.Canceled)`），避免连接关闭这类预期行为刷屏——这是已实现的唯一“过滤”规则，来源见 `main.go` 的 `serve` 函数。
 - 由于只有 `standard lib/log`，日志内容固定为前缀时间戳 + 文本消息，无法按结构体字段区分上下文。
+- 本轮新增的 `scripts/deploy-nas.sh`、`.deploy.env.example`、`.run/Jiangguan-deploy-nas.run.xml`、`wiki/.obsidian`、`wiki/武将技能.md` 以及 Dockerfile HEALTHCHECK 改为 `CMD /jiangguan healthcheck`、compose.yaml 镜像名同步 `jiangguan:v1.1`，均属于部署脚本与环境配置变更，不涉及任何日志输出逻辑的改动。

@@ -23,7 +23,6 @@
     </div>
     <div class="topbar-actions">
       <span id="account-name" class="account-name" hidden></span>
-      <button id="open-rules" class="pill" type="button" disabled>规则</button>
       <button id="open-admin" class="pill" type="button" aria-controls="admin" hidden>后台</button>
       <button id="open-settings" class="pill" type="button" aria-controls="settings" hidden>设置</button>
       <button id="logout" class="pill" type="button" hidden>退出</button>
@@ -284,25 +283,6 @@
     </section>
   </main>
 
-  <dialog id="rules-dialog" aria-labelledby="rules-heading">
-    <div class="dialog-top"><h2 id="rules-heading">对战规则</h2><form method="dialog"><button class="pill" autofocus>关闭</button></form></div>
-    <ol class="rule-steps">
-      <li>单人对弈为 1v1 人机；2v2 组队中，你与好友（0、1 号位）对阵两台电脑（2、3 号位），座次按 0 → 2 → 1 → 3 交替行动。</li>
-      <li>1v1 和 2v2 每名玩家从独立的五名候选武将中选一名，系统决定先手。3v3 由双方主帅从公示的 18 名武将中交替选将，各取六名后为己方三席布阵。</li>
-      <li>各席起手 4 张。回合依次经过准备、判定、摸牌、出牌、弃牌和结束。1v1 和 2v2 的全局首回合基础摸 1 张，3v3 的每个回合基础摸 2 张。</li>
-      <li>出牌阶段可以任意使用手牌：杀每回合限一次（诸葛连弩与咆哮不受限），桃恢复体力，装备牌进入武器、防具与坐骑位。</li>
-      <li>杀需要目标在攻击范围内；顺手牵羊与兵粮寸断只能对距离 1 以内的角色使用。坐骑与马术会改变距离，武器决定攻击范围。</li>
-      <li>锦囊牌可以被无懈可击抵消，也可以用看破等技能化解。乐不思蜀、闪电与兵粮寸断置入判定区，在判定阶段生效。</li>
-      <li>体力归零时进入濒死，任何角色都可以使用桃救援；无人救援则武将阵亡。手牌超过体力值（英姿为体力上限）时需在弃牌阶段弃至上限。</li>
-      <li>需要选目标时，先点牌或技能，再点击高亮的敌方武将。发动需要选牌的技能时，先点技能，再选手牌并确认。牌堆用完时，将弃牌洗回牌堆。</li>
-      <li>2v2 中一名武将阵亡后，其队友继续作战；任一方两名武将全部阵亡即告负。认输会让整队告负。</li>
-      <li>3v3 由主帅安排自己或两名前锋连续行动，主帅体力上限 +1，主帅阵亡或认输时全队告负。对战 40 分钟后在本轮结束时判定，最多加时 5 分钟。先比较存活人数，再比较损失体力。</li>
-      <li>3v3 牌堆移除闪电，四种群体锦囊由使用者选择结算方向。击杀前锋的存活角色摸 3 张牌。</li>
-      <li>武将牌上的「田」「不屈」等标记可以点击，查看具体是哪几张牌。</li>
-    </ol>
-    <h3>牌库</h3>
-    <dl id="card-rules" class="card-rules"></dl>
-  </dialog>
   <dialog id="direction-dialog" aria-labelledby="direction-heading">
     <div class="dialog-top"><h2 id="direction-heading">选择结算方向</h2></div>
     <p>以你所在席位为起点，顺时针从左侧开始，逆时针从右侧开始。</p>

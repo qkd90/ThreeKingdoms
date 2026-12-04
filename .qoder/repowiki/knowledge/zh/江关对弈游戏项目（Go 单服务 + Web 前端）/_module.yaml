@@ -30,7 +30,7 @@ kk_cards:
         title: 江关对弈游戏项目（Go 单服务 + Web 前端）
     build_system:
         id: 5db336cf-451b-4474-aa01-d3a0ac6015f7
-        title: Go 单服务 + Docker 镜像打包构建系统
+        title: Go 单服务 + Docker 镜像打包构建系统（含 NAS 部署脚本）
     configuration_system:
         id: cdcfc1bf-55d5-4c10-a0fd-f73bd7e155a2
         title: 环境变量 + Dockerfile/Compose 驱动的运行时配置系统
