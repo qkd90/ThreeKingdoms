@@ -2,33 +2,27 @@
 
 江关对弈是一款三国题材的回合制卡牌对战游戏，支持 1v1 人机、1v1 好友、2v2、3v3 和虎牢关联军挑战。玩家使用各自的账号，在电脑或手机浏览器里凭房间号入席，也可由房主安排电脑补位。不同房间可以同时开局。Go 服务负责发牌、校验出牌和结算，SQLite 保存账号、房间和牌局。
 
-## PyCharm 一键打包
+## 打包 amd64 镜像
 
-在 PyCharm 打开项目，在运行配置列表选择 **江关对弈 · 打包 amd64**，再点运行。也可直接在项目根目录的 Terminal 执行同一条命令。打包需要 Go 1.25 或更高版本。 [PyCharm Shell Script 运行配置](https://www.jetbrains.com/help/pycharm/run-debug-configuration-shell-script.html)
+在项目根目录执行以下命令。打包需要 Go 1.25 或更高版本。
 
 ```powershell
 go run ./cmd/package-image
 ```
 
-生成的文件为 `dist/jiangguan-v2.2.tar`，镜像名为 `jiangguan:v2.2`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+当前生成的文件为 `dist/jiangguan-v2.3.tar`，镜像名为 `jiangguan:v2.3`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
-把该 `.tar` 上传到极空间的 `docker/jiangguan`。在 amd64 的极空间上进入存放归档的目录，执行以下命令。 [Docker 镜像导入](https://docs.docker.com/reference/cli/docker/image/load/) · [Docker 容器启动参数](https://docs.docker.com/reference/cli/docker/container/run/)
+登录 Windows 极空间客户端并挂载 `R:`，然后在 IDE 运行 **部署到极空间**，或从项目根目录执行以下命令。把 `zspace.exe` 和同版本的 `zspace-mcp.exe` 放在 `%LOCALAPPDATA%\JiangguanDeploy\bin` 或 `PATH` 中的同一目录。[zspace-cli v0.1.5](https://github.com/vangie/zspace-cli/releases/tag/v0.1.5)
 
-```sh
-docker load -i jiangguan-v2.2.tar
-docker run -d --name jiangguan-duel --pull never --restart unless-stopped \
-  --security-opt no-new-privileges \
-  -p 28647:28647/tcp \
-  --mount type=volume,source=jiangguan-duel_jiangguan-data,target=/data \
-  jiangguan:v2.2
-docker exec jiangguan-duel /jiangguan healthcheck
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 ```
 
-局域网访问地址是 `http://<极空间局域网 IP>:28647`。也可以在极空间界面导入镜像，再创建容器并映射 TCP `28647:28647`，给 `/data` 挂载持久化卷。使用 NAS 文件夹做目录映射时，目录需允许 UID/GID `10001:10001` 读写。
+脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.3`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
 
-使用 Compose 时，把项目的 `compose.yaml` 一并上传，导入镜像后执行 `docker compose -p jiangguan-duel up -d`。相同的项目名会使用 `jiangguan-duel_jiangguan-data`。已有部署更新时，沿用原容器的 `/data` 挂载。
+局域网访问地址是 `http://<极空间局域网 IP>:28647`。
 
 ## 好友如何从外网加入
 
@@ -43,7 +37,7 @@ docker exec jiangguan-duel /jiangguan healthcheck
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v2.2 .
+docker build --platform linux/amd64 -t jiangguan:v2.3 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -92,3 +86,9 @@ docker compose -p jiangguan-duel up -d
 既有武将卡面与卡牌插画包含来自 QSanguosha-v2（太阳神三国杀）的素材，分别位于 `web/assets/generals/` 和 `web/assets/card-art/`。一将成名武将的默认头像位置显示姓名标识。扩展包头像位于 `web/assets/portraits/`，大厅插画位于 `web/assets/fort.webp`。
 
 皮肤立绘位于 `web/assets/skins/`，每名武将一款，取自[三国杀 OL Wiki](https://wiki.xiaochao.org/skins/) 的皮肤图鉴（最高品质的静态皮肤，裁成 600×760）。新增武将后运行 `python scripts/fetch-skins.py` 重新抓取并生成 `skins.go`。
+
+卡牌配音位于 `web/assets/sfx/`，按牌名命名，出牌与响应时播放。
+
+## 版权与素材声明
+
+源代码版权归 qkd90 所有，保留所有权利，见 [LICENSE](LICENSE)。仓库中的立绘、皮肤、卡牌插画、卡牌配音与三国杀相关文本归各自权利人所有，本项目仅用于个人与内网自用，详见 [NOTICE.md](NOTICE.md)。

@@ -1030,14 +1030,39 @@ const sfxVoices = {
   }
 };
 
+// 卡牌配音文件，缺失时回退到合成提示音。
+const sfxFiles = new Set([
+  "slash", "jink", "peach", "duel", "ex_nihilo", "snatch", "dismantlement", "collateral", "nullification",
+  "amazing_grace", "god_salvation", "savage_assault", "archery_attack", "iron_chain", "indulgence",
+  "lightning", "supply_shortage", "equip"
+]);
+const sfxClips = new Map();
+const sfxMissing = new Set();
+
+function playSfxClip(kind) {
+  let clip = sfxClips.get(kind);
+  if (!clip) {
+    clip = new Audio(`/assets/sfx/${kind}.mp3`);
+    clip.preload = "auto";
+    clip.addEventListener("error", () => sfxMissing.add(kind), { once: true });
+    sfxClips.set(kind, clip);
+  }
+  clip.volume = sfxPrefs.volume;
+  clip.currentTime = 0;
+  const started = clip.play();
+  if (started) started.catch(() => {});
+}
+
 function playSfx(kind) {
   if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
+  if (sfxFiles.has(kind) && !sfxMissing.has(kind)) {
+    playSfxClip(kind);
+    return;
+  }
   const ctx = sfxAudio();
   if (!ctx) return;
   (sfxVoices[kind] ?? sfxVoices.trick)(ctx);
 }
-
-const sfxKinds = { slash: "slash", jink: "jink", peach: "peach", equip: "equip" };
 
 // 浏览器要求先有用户操作才能出声，首次交互时解锁音频。
 for (const type of ["pointerdown", "keydown"]) {
@@ -1245,7 +1270,7 @@ function animateCombat() {
   const src = seatOf(event.source);
   const dst = seatOf(event.target);
   const card = cards.get(event.card);
-  if (card) playSfx(sfxKinds[fxKeyFor(card)] ?? "trick");
+  if (card) playSfx(equipTypes.has(card.type) ? "equip" : card.id);
   const skill = event.skill ? skillDisplayName(event.skill) : "";
   const name = skill || card?.name || "";
   const sourceName = seatName(src);
@@ -1757,7 +1782,7 @@ function renderMatch() {
   $("toggle-log").disabled = false;
   updateTargetHint();
   $("target-hint").hidden = !targeting;
-  $("hand").classList.toggle("locked", done || (Boolean(room.debugPausedAt) && !active && !responding) || room.you.dead);
+  $("hand").classList.toggle("locked", done || (Boolean(room.debugPausedAt) && !active && !responding) || Boolean(room.you.dead));
   renderHand();
   renderGracePick();
   renderLogPanel();
@@ -2337,7 +2362,7 @@ $("sfx-volume").addEventListener("input", (event) => {
   renderSettings();
 });
 $("sfx-preview").addEventListener("click", () => {
-  for (const [kind, delay] of [["slash", 0], ["jink", 260], ["peach", 520], ["trick", 780]]) {
+  for (const [kind, delay] of [["slash", 0], ["jink", 900], ["peach", 1800], ["duel", 2700]]) {
     setTimeout(() => playSfx(kind), delay);
   }
 });
