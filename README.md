@@ -10,19 +10,19 @@
 go run ./cmd/package-image
 ```
 
-生成的文件为 `dist/jiangguan-v1.6.tar`，镜像名为 `jiangguan:v1.6`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+生成的文件为 `dist/jiangguan-v1.9.tar`，镜像名为 `jiangguan:v1.9`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
 把该 `.tar` 上传到极空间的 `docker/jiangguan`。在 amd64 的极空间上进入存放归档的目录，执行以下命令。 [Docker 镜像导入](https://docs.docker.com/reference/cli/docker/image/load/) · [Docker 容器启动参数](https://docs.docker.com/reference/cli/docker/container/run/)
 
 ```sh
-docker load -i jiangguan-v1.6.tar
+docker load -i jiangguan-v1.9.tar
 docker run -d --name jiangguan-duel --pull never --restart unless-stopped \
   --security-opt no-new-privileges \
   -p 28647:28647/tcp \
   --mount type=volume,source=jiangguan-duel_jiangguan-data,target=/data \
-  jiangguan:v1.6
+  jiangguan:v1.9
 docker exec jiangguan-duel /jiangguan healthcheck
 ```
 
@@ -43,7 +43,7 @@ docker exec jiangguan-duel /jiangguan healthcheck
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v1.6 .
+docker build --platform linux/amd64 -t jiangguan:v1.9 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -73,7 +73,7 @@ docker compose -p jiangguan-duel up -d
 | [1v1 单人对弈](wiki/玩法/1v1-单人对弈.md) | 单独挑战电脑。 |
 | [1v1 好友对战](wiki/玩法/1v1-好友对战.md) | 创建房间并凭房间号邀友。 |
 | [2v2 组队](wiki/玩法/2v2-组队.md) | 与好友或电脑队友迎战两台电脑。 |
-| [3v3 组队](wiki/玩法/3v3-组队.md) | 六席入座后由房主开始。阵营内随机分配主帅和前锋，在牌桌从最多 23 名候选中选将并布阵。击败对方主帅获胜。 |
+| [3v3 组队](wiki/玩法/3v3-组队.md) | 六席入座后由房主开始，六席各自从五名候选中选将。阵营交替行动，击败对方全队获胜。 |
 | [虎牢关](wiki/玩法/虎牢关.md) | 邀友或带电脑队友组成三席联军，在两阶段挑战中击败吕布。 |
 
 武将名单：
@@ -85,7 +85,10 @@ docker compose -p jiangguan-duel up -d
 - 林：曹丕、徐晃、孟获、祝融、孙坚、鲁肃、贾诩、董卓。
 - 火：荀彧、典韦、卧龙诸葛亮、庞统、太史慈、袁绍、颜良文丑、庞德。
 - 山：张郃、邓艾、刘禅、姜维、孙策、张昭张纮、蔡文姬、左慈。
+- 一将成名：新增 70 个选将条目，各模式默认启用。徐庶和华雄沿用标准包版本。[完整名单与原创技能](wiki/武将技能.md#一将成名原创)
 
 ## 插画
 
-武将卡面与卡牌插画取自 QSanguosha-v2（太阳神三国杀）项目的素材，位于 `web/assets/generals/` 与 `web/assets/card-art/`，武将名称、技能名称与卡牌名称均与该开源项目保持一致。对战牌桌使用纯色铜棕底，扩展包武将使用 `web/assets/portraits/` 中已有的头像。大厅插画位于 `web/assets/fort.webp`。
+既有武将卡面与卡牌插画包含来自 QSanguosha-v2（太阳神三国杀）的素材，分别位于 `web/assets/generals/` 和 `web/assets/card-art/`。一将成名武将的默认头像位置显示姓名标识。扩展包头像位于 `web/assets/portraits/`，大厅插画位于 `web/assets/fort.webp`。
+
+皮肤立绘位于 `web/assets/skins/`，每名武将一款，取自[三国杀 OL Wiki](https://wiki.xiaochao.org/skins/) 的皮肤图鉴（最高品质的静态皮肤，裁成 600×760）。新增武将后运行 `python scripts/fetch-skins.py` 重新抓取并生成 `skins.go`。

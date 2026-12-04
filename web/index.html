@@ -41,7 +41,7 @@
           <li><b>单骑</b> 1v1 人机对战，即刻开局</li>
           <li><b>对坐</b> 1v1 好友房间，各选一将</li>
           <li><b>并肩</b> 2v2 与好友同席，共战两台电脑</li>
-          <li><b>布阵</b> 3v3 主帅选将，前锋联动</li>
+          <li><b>布阵</b> 3v3 六席组队，全灭对手</li>
         </ul>
       </div>
       <div class="entry-panel">
@@ -84,7 +84,7 @@
             <button id="create-three" type="button" class="mode-card">
               <span class="mode-seal" aria-hidden="true">阵</span>
               <strong>3v3 组队</strong>
-              <small>六席房间 · 主帅与前锋</small>
+              <small>六席房间 · 三人对三人</small>
             </button>
             <button id="create-hulao" type="button" class="mode-card">
               <span class="mode-seal" aria-hidden="true">关</span>
@@ -223,11 +223,6 @@
               </div>
             </div>
           </div>
-          <section id="three-choosing" class="three-draft-panel" aria-labelledby="three-choose-title" hidden>
-            <div class="section-top"><h2 id="three-choose-title" tabindex="-1">选将</h2><p id="three-choose-status" class="muted" aria-live="polite"></p></div>
-            <div id="three-picks" class="three-picks"></div>
-            <div id="three-choose-controls"></div>
-          </section>
           <p id="combat-callout" class="combat-callout" aria-live="polite"></p>
         </div>
         <div class="hand-dock">
@@ -264,7 +259,6 @@
                 <div class="dock-tools">
                   <span id="hand-count" class="hand-count"></span>
                   <button id="toggle-log" type="button" class="pill" aria-controls="log-panel" aria-expanded="true">战报</button>
-                  <button id="leave-draft" type="button" class="pill" hidden>离开房间</button>
                   <button id="surrender" type="button" class="pill">认输</button>
                   <button id="end-game" type="button" class="pill">结束牌局</button>
                 </div>

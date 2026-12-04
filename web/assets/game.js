@@ -28,8 +28,6 @@ let adminUsersKey = "";
 let adminReturnY = 0;
 let settingsReturnY = 0;
 let selectedRole = "";
-let teamLineup = [];
-let seatRevealTimer = 0;
 let areaMove = null;
 let selectedSkill = null;
 let discarding = false;
@@ -49,7 +47,6 @@ const rankNames = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "
 const targetedCards = new Set(["slash", "snatch", "dismantlement", "duel", "collateral", "indulgence", "supply_shortage"]);
 const directedCards = new Set(["savage_assault", "archery_attack", "god_salvation", "amazing_grace"]);
 const teamNames = ["暖方", "冷方"];
-const threeSeatNames = ["主帅", "前锋一", "前锋二"];
 const hulaoBossSeat = 3;
 const typeNames = { basic: "基本牌", trick: "锦囊牌", delayed: "延时锦囊", weapon: "武器", armor: "防具", "horse+1": "+1 坐骑", "horse-1": "-1 坐骑" };
 const typeShort = { basic: "基本", trick: "锦囊", delayed: "延时", weapon: "武器", armor: "防具", "horse+1": "+1马", "horse-1": "-1马" };
@@ -85,18 +82,26 @@ function skillDisplayName(id) {
   return id;
 }
 
-function skinURL(roleId, skin) {
-  return skin ? `/assets/skins/${roleId}-${skin}.jpg` : `/assets/generals/${roleId}.jpg`;
+function skinURL(role, skin) {
+  if (skin) return `/assets/skins/${role.id}-${skin}.jpg`;
+  return role.pack === "yijiang" ? "" : `/assets/generals/${role.id}.jpg`;
 }
 
 function heroPortrait(role, battle = false, skin = "") {
   const portrait = element("span", `portrait kingdom-${role.kingdom}`, role.name.slice(0, 2));
   portrait.setAttribute("aria-hidden", "true");
+  const defaultSource = skinURL(role, "");
+  const sources = [
+    skin && skinURL(role, skin),
+    defaultSource,
+    defaultSource && `/assets/portraits/${role.id}.webp`
+  ].filter(Boolean);
+  if (!sources.length) return portrait;
+
   const image = document.createElement("img");
   image.alt = "";
   image.loading = battle ? "eager" : "lazy";
   image.decoding = "async";
-  const sources = [skin && skinURL(role.id, skin), `/assets/generals/${role.id}.jpg`, `/assets/portraits/${role.id}.webp`].filter(Boolean);
   image.addEventListener("error", () => {
     sources.shift();
     if (sources.length) {
@@ -172,24 +177,8 @@ function setRoom(next, tag = "", handOrigin = null) {
   const hasBoard = next?.phase === "playing" || next?.phase === "finished";
   const hadBoard = previous?.phase === "playing" || previous?.phase === "finished";
   const enteringBoard = hasBoard && (!hadBoard || previous.code !== next.code);
-  const choosingOnTable = Boolean(next?.threeVThree && next.phase === "choosing");
-  const enteringDraft = choosingOnTable && (previous?.phase !== "choosing" || previous.code !== next.code);
-  if (enteringDraft || !choosingOnTable) {
-    clearTimeout(seatRevealTimer);
-    seatRevealTimer = 0;
-  }
-  if (enteringDraft) {
-    setLogOpen(false);
-    seatRevealTimer = setTimeout(() => {
-      seatRevealTimer = 0;
-      render();
-      if (!$("match").hidden && !$("three-choosing").hidden) $("three-choose-title").focus({ preventScroll: true });
-      if (!$("match").hidden) $("three-choose-title").focus({ preventScroll: true });
-    }, 850);
-  }
   if (enteringBoard) setLogOpen(true);
   if (room?.code !== next?.code || room?.phase !== next?.phase) selectedRole = "";
-  if (room?.code !== next?.code || room?.threeVThree?.stage !== next?.threeVThree?.stage) teamLineup = [];
   if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = null;
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
     if (areaMove) {
@@ -213,7 +202,6 @@ function setRoom(next, tag = "", handOrigin = null) {
   }
   room = next;
   render();
-  if (enteringDraft && !$("match").hidden) window.scrollTo(0, 0);
 
   const events = next?.combatEvents ?? [];
   const freshStart = previous?.phase === "choosing" && previous.code === next?.code;
@@ -535,7 +523,8 @@ function renderTopbar() {
 }
 
 function renderPreGame() {
-  if (room.threeVThree) {
+  const three = Boolean(room.threeVThree);
+  if (three && room.phase === "waiting") {
     renderThreePreparation();
     return;
   }
@@ -546,32 +535,33 @@ function renderPreGame() {
   const seats = room.seats ?? [];
   const bots = seats.filter((seat) => seat.bot && (!hulao || seat.seat !== hulaoBossSeat));
   const humans = seats.filter((seat) => !seat.bot);
-  const host = mySeat() === 0;
+  const host = room.isHost;
   const locked = humans.some((seat) => seat.ready);
   const waitingOnly = room.phase === "waiting";
-  $("pre-kicker").textContent = hulao ? "联军挑战" : team ? "2v2 组队" : room.solo ? "单人对弈" : "好友对战";
-  $("pre-heading").textContent = hulao ? "虎牢关" : team ? "2v2 房间" : room.solo ? "单人对弈" : "双人房间";
+  const seatOneEmpty = !seats.some((seat) => seat.seat === 1);
+  $("pre-kicker").textContent = hulao ? "联军挑战" : three ? `${teamNames[room.yourTeam ?? 0]} · 3v3` : team ? "2v2 组队" : room.solo ? "单人对弈" : "好友对战";
+  $("pre-heading").textContent = hulao ? "虎牢关" : three ? "3v3 房间" : team ? "2v2 房间" : room.solo ? "单人对弈" : "双人房间";
   $("pre-status").textContent = hulao
     ? `联军 ${seats.length - 1} / 3 席已就座${choosing ? ` · ${seats.filter((seat) => seat.seat !== hulaoBossSeat && seat.ready).length} 席已锁定` : ""}`
     : choosing
-    ? `${seats.length} 人就座 · ${humans.filter((seat) => seat.ready).length} 人已锁定武将`
+    ? `${seats.length} 人就座 · ${(three ? seats : humans).filter((seat) => seat.ready).length} 人已锁定武将`
     : team ? `${humans.length} / 2 位玩家已入席` : "当前 1 / 2 人";
   $("invite-strip").hidden = Boolean(room.solo);
   $("invite-code-text").textContent = room.code;
   $("leave-early").disabled = busy;
-  const seatOneEmpty = !seats.some((seat) => seat.seat === 1);
   $("add-teammate").hidden = !(host && team && seatOneEmpty && !locked && (waitingOnly || choosing));
-  $("add-ai").hidden = !(host && (hulao ? waitingOnly : team
+  $("add-ai").hidden = !(host && !three && (hulao ? waitingOnly : team
     ? bots.filter((seat) => seat.seat >= 2).length < 2 && !locked && (waitingOnly || choosing)
     : waitingOnly && seats.length === 1));
   $("add-ai").textContent = hulao ? "电脑补齐联军" : team ? "添加两个电脑" : "添加电脑对手";
-  $("remove-ai").hidden = !(host && ((hulao && bots.length > 0) || (team && bots.length > 0 && !locked) || (room.solo && choosing)));
+  $("remove-ai").hidden = !(host && ((hulao && bots.length > 0) || (three && bots.length > 0) || (team && bots.length > 0 && !locked) || (room.solo && choosing)));
   $("add-teammate").disabled = busy;
   $("add-ai").disabled = busy;
   $("remove-ai").disabled = busy;
 
   let hint = "";
   if (hulao) hint = choosing ? "联军三席锁定武将后开战，由联军一号位先行动。" : "邀请好友加入联军，或由房主安排电脑补位。";
+  else if (three) hint = "六席各自从候选武将中选择一名，全部锁定后开战。";
   else if (room.solo) hint = choosing ? "选择一名候选武将，电脑会从自己的候选中自动选择。" : "请选择武将。";
   else if (team) {
     if (waitingOnly) {
@@ -582,7 +572,7 @@ function renderPreGame() {
   } else hint = choosing ? "各自选择一名候选武将，双方锁定后开局。" : "等待好友凭房间号加入，或添加电脑对手立即对战。";
   $("pre-hint").textContent = hint;
 
-  renderPreSeats(team || hulao ? 4 : 2, seats);
+  renderPreSeats(three ? 6 : team || hulao ? 4 : 2, seats);
   $("choosing-room").hidden = !choosing;
   if (choosing) {
     $("choose-status").textContent = room.you.ready
@@ -632,10 +622,10 @@ function renderPreSeats(count, seats) {
       slot.append(heroPortrait(role, true));
       slot.append(element("span", "pre-seat-role", role.name));
       slot.append(element("span", "pre-seat-name", info.name));
-      const hp = info.maxHp || role.hp + (three && info.captain ? 1 : 0);
+      const hp = info.maxHp || role.hp;
       slot.append(element("span", "pre-seat-tag", kingdomNames[role.kingdom] + " · " + hp + " 体力"));
     } else {
-      if (!three) slot.append(element("span", "pre-seat-role", info.ready ? "已锁定" : info.bot ? "待选将" : "未选将"));
+      if (!three || room.phase === "choosing") slot.append(element("span", "pre-seat-role", info.ready ? "已锁定" : info.bot ? "待选将" : "未选将"));
       slot.append(element("span", "pre-seat-name", info.name));
     }
     if (computerSlot && info.bot && room.isHost) {
@@ -658,7 +648,7 @@ function renderThreePreparation() {
   $("pre-heading").textContent = "3v3 组队";
   $("pre-status").textContent = `${room.seats.length} / 6 席已就座`;
   $("pre-hint").textContent = full
-    ? (host ? "阵营已确定。开始后，双方各自在队内随机分配主帅和前锋。" : "阵营已确定，等待房主开始。")
+    ? (host ? "阵营已确定。开始后进入牌桌，六席各自选择武将。" : "阵营已确定，等待房主开始。")
     : "邀请好友入席，或由房主安排电脑补位。六席齐备后由房主开始。";
   $("invite-strip").hidden = false;
   $("invite-code-text").textContent = room.code;
@@ -673,102 +663,6 @@ function renderThreePreparation() {
   $("start-three").disabled = busy || !full;
   $("choosing-room").hidden = true;
   renderPreSeats(6, room.seats);
-}
-
-function renderThreeDraft() {
-  const three = room.threeVThree;
-  const captain = room.seats.find((seat) => seat.isYou)?.captain;
-  const team = room.yourTeam;
-  const picks = $("three-picks");
-  picks.replaceChildren();
-  for (const [side, ids] of three.picks.entries()) {
-    const group = element("div", side === 0 ? "warm" : "cool");
-    group.append(element("strong", "", `${teamNames[side]} ${ids?.length ?? 0}/6${three.ready[side] ? " · 已布阵" : ""}`));
-    group.append(element("p", "muted", (ids ?? []).map((id) => roles.get(id)?.name ?? id).join("、")));
-    picks.append(group);
-  }
-  const controls = $("three-choose-controls");
-  const poolScroll = controls.querySelector(".three-pool")?.scrollTop ?? 0;
-  controls.replaceChildren();
-  const myDecision = three.decisionSeat === mySeat();
-  const decisionMaker = seatName(three.decisionSeat);
-  const stages = {
-    "draft-order": ["决定选将顺序", myDecision ? "选择先挑武将的一方。" : "等待暖方主帅决定哪方先选将。"],
-    "draft-pick": ["公开选将", myDecision ? "请选择一名候选武将。" : `等待 ${decisionMaker} 选将。`],
-    deploy: ["布阵", three.ready[team] ? "本方阵容已锁定。" : captain ? "为本方三席分配三名不同武将。" : "等待本方主帅布阵。"],
-    opening: ["阵容已公布", myDecision ? "选择首回合行动的主帅。" : "等待冷方主帅决定首回合。"]
-  };
-  const [title, status] = stages[three.stage] ?? ["选将", "正在同步选将状态。"];
-  const emptyPool = ["draft-order", "draft-pick"].includes(three.stage) && !three.pool?.length;
-  $("three-choose-title").textContent = title;
-  $("three-choose-status").textContent = emptyPool ? "暂无可选武将，等待管理员启用更多武将。"
-    : three.pool?.length ? `${status} 候选 ${three.pool.length} 名` : status;
-
-  if (myDecision && (three.stage === "draft-order" || three.stage === "opening")) {
-    const buttons = element("div", "three-stage-buttons");
-    for (const [side, name] of teamNames.entries()) {
-      const option = element("button", "pill-gold", `${name}${three.stage === "draft-order" ? "先选" : "主帅先行动"}`);
-      option.type = "button";
-      option.disabled = busy || emptyPool;
-      option.addEventListener("click", () => action(three.stage, { target: side * 3 }));
-      buttons.append(option);
-    }
-    controls.append(buttons);
-  }
-
-  if (three.stage === "draft-order" || three.stage === "draft-pick") {
-    const pool = element("div", "three-pool");
-    pool.setAttribute("role", "group");
-    pool.setAttribute("aria-label", "候选武将");
-    for (const id of three.pool ?? []) {
-      const role = roles.get(id);
-      if (!role) continue;
-      const option = element("button", "three-draft-card");
-      option.type = "button";
-      option.disabled = busy || !myDecision || three.stage !== "draft-pick";
-      option.title = role.skills.map((skill) => `${skill.name}：${skill.text}`).join("\n");
-      option.append(heroPortrait(role), element("strong", "", role.name), element("span", "", `${kingdomNames[role.kingdom]} · ${role.hp} 体力`));
-      option.addEventListener("click", () => action("draft-pick", { role: id }));
-      pool.append(option);
-    }
-    controls.append(pool);
-    pool.scrollTop = poolScroll;
-  }
-
-  if (three.stage === "deploy" && captain && !three.ready[team]) {
-    const form = element("form", "three-deploy");
-    const lock = element("button", "pill-gold", "锁定阵容");
-    const selections = [];
-    const update = () => { lock.disabled = busy || selections.some((select) => !select.value) || new Set(teamLineup).size !== 3; };
-    for (const [offset, name] of threeSeatNames.entries()) {
-      const label = element("label", "", name);
-      const select = element("select");
-      select.disabled = busy;
-      select.append(element("option", "", "选择武将"));
-      select.firstChild.value = "";
-      for (const id of three.picks[team]) {
-        const option = element("option", "", roles.get(id)?.name ?? id);
-        option.value = id;
-        select.append(option);
-      }
-      select.value = teamLineup[offset] ?? "";
-      select.addEventListener("change", () => {
-        teamLineup[offset] = select.value;
-        update();
-      });
-      selections.push(select);
-      label.append(select);
-      form.append(label);
-    }
-    lock.type = "submit";
-    form.append(lock);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!lock.disabled) action("deploy", { roles: [...teamLineup] });
-    });
-    update();
-    controls.append(form);
-  }
 }
 
 /* ---------------- 牌桌渲染 ---------------- */
@@ -795,9 +689,23 @@ function buildSeatGear(info) {
       const red = item.suit === "heart" || item.suit === "diamond";
       row.append(element("span", `gear-rank${red ? " red" : ""}`, `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`));
     }
+    if (type === "weapon") row.append(element("span", "gear-range", `范围 ${cardInfo?.range ?? 1}`));
     gear.append(row);
   }
   return gear;
+}
+
+function buildChainFx() {
+  const fx = element("span", "chain-fx");
+  fx.setAttribute("aria-hidden", "true");
+  const sword = (rotate) => `<g transform="rotate(${rotate} 50 50)">
+      <path d="M50 4 L55 14 L55 60 L45 60 L45 14 Z"/>
+      <rect x="36" y="60" width="28" height="6" rx="3"/>
+      <rect x="46.5" y="66" width="7" height="20" rx="3"/>
+    </g>`;
+  fx.innerHTML = `<svg class="chain-swords" viewBox="0 0 100 100">${sword(42)}${sword(-42)}</svg>`;
+  fx.append(element("span", "chain-label", "连环"));
+  return fx;
 }
 
 function buildSeat(info) {
@@ -807,6 +715,7 @@ function buildSeat(info) {
   if (info.inTurn) seat.classList.add("in-turn");
   if (info.responding) seat.classList.add("responding");
   if (info.dead) seat.classList.add("dead");
+  if (info.chained) seat.classList.add("chained");
   const boss = room.hulao && info.seat === hulaoBossSeat;
   if (boss) seat.classList.add("hulao-boss");
 
@@ -820,11 +729,15 @@ function buildSeat(info) {
   } else {
     card.append(element("span", "seat-strip", info.ready ? "已锁定" : "未选将"));
   }
-  const tag = info.isYou ? ["you", "你"] : info.isAlly ? ["ally", "队友"] : ["foe", "对手"];
-  const identity = room.hulao ? (boss ? "守将" : "联军")
-    : room.threeVThree ? `${teamNames[info.team ?? 0]}${threeSeatNames[info.seat % 3]}` : tag[1];
-  const tagColor = room.hulao ? (boss ? "warm" : "cool") : room.threeVThree ? (info.team === 1 ? "cool" : "warm") : tag[0];
-  card.append(element("span", `seat-tag ${tagColor}`, identity));
+  const relation = info.isYou ? "you" : info.isAlly ? "ally" : "foe";
+  const relationText = info.isYou ? "你" : info.isAlly ? "友" : "敌";
+  if (room.threeVThree) {
+    card.append(element("span", `seat-badge ${relation}`, relationText));
+  } else {
+    const identity = room.hulao ? (boss ? "守将" : "联军") : info.isYou ? "你" : info.isAlly ? "队友" : "对手";
+    const tagColor = room.hulao ? (boss ? "warm" : "cool") : relation;
+    card.append(element("span", `seat-tag ${tagColor}`, identity));
+  }
   if (info.maxHp) {
     const hp = element("span", "seat-hp");
     hp.setAttribute("aria-hidden", "true");
@@ -855,6 +768,7 @@ function buildSeat(info) {
   }
   const avatar = element("div", "seat-avatar");
   avatar.append(card);
+  if (info.chained) avatar.append(buildChainFx());
   if (info.isYou && role?.skins?.length) {
     const skinButton = element("button", "skin-btn", "肤");
     skinButton.type = "button";
@@ -869,13 +783,14 @@ function buildSeat(info) {
   const gear = buildSeatGear(info);
   const meta = element("div", "seat-meta");
   const name = element("div", "seat-name");
-  name.title = `${tag[1]} · ${info.name}`;
+  name.title = `${relationText} · ${info.name}`;
   name.append(
-    element("span", `seat-relation ${tag[0]}`, tag[1]),
+    element("span", `seat-relation ${relation}`, room.threeVThree ? teamNames[info.team ?? 0] : relationText),
     element("span", "seat-player-name", info.name)
   );
   meta.append(name);
 
+  if (info.distance) meta.append(element("div", "seat-distance", `距离 ${info.distance}`));
   if (info.zaoxian) {
     const awakened = info.zaoxian === "awakened";
     const wake = element("span", `seat-wake ${info.zaoxian}`, awakened ? "凿险已觉醒" : "凿险待觉醒");
@@ -884,7 +799,6 @@ function buildSeat(info) {
   }
   const states = [];
   if (info.faceDown) states.push("翻面");
-  if (info.chained) states.push("连环");
   if (info.drunk) states.push("酒");
   if (info.broken) states.push("技能失效");
   if (states.length) meta.append(element("div", "seat-sub", states.join(" · ")));
@@ -918,10 +832,17 @@ function renderSeats() {
   const order = room.threeVThree?.seatOrder ?? (room.hulao ? [0, 1, 2, 3] : room.twoVTwo ? [0, 2, 1, 3] : [0, 1]);
   const mine = mySeat();
   const myPos = Math.max(0, order.indexOf(mine));
+  let allyCount = 0;
   for (const info of room.seats ?? []) {
     const node = buildSeat(info);
-    const rel = (order.indexOf(info.seat) - myPos + order.length) % order.length;
-    node.classList.add(`rel-${rel}`);
+    if (room.threeVThree) {
+      // 队友排在靠近自己的一侧，敌人在对面排成一行。
+      if (info.isAlly) node.classList.add("ally", `ally-${allyCount++}`);
+      else node.classList.add("foe");
+    } else {
+      const rel = (order.indexOf(info.seat) - myPos + order.length) % order.length;
+      node.classList.add(`rel-${rel}`);
+    }
     const selectedTarget = targeting?.selectedTargets?.includes(info.seat);
     if (targeting?.candidates.includes(info.seat) || selectedTarget) {
       node.classList.add("can-target");
@@ -961,6 +882,7 @@ function renderEquipment() {
       element("span", "equipment-name", info?.name ?? "空"),
       element("span", `equipment-rank${["heart", "diamond"].includes(card?.suit) ? " red" : ""}`, card ? `${suitNames[card.suit] ?? ""}${rankNames[card.rank] ?? ""}` : "")
     );
+    if (slot.type === "weapon" && info) button.append(element("span", "equipment-range", `范围 ${info.range ?? 1}`));
     if (card) {
       button.dataset.cardId = card.id;
       button.setAttribute("aria-label", `${slot.label}：${info.name}${canRespond ? "，可用于响应" : selectedSkill?.equipment ? "，可为技能选用" : ""}`);
@@ -1081,14 +1003,11 @@ function showSkinDialog(role, current) {
   $("skin-heading").textContent = `${role.name} · 选择皮肤`;
   const list = $("skin-list");
   list.replaceChildren();
-  for (const option of [{ key: "", name: "默认立绘" }, ...role.skins]) {
+  const defaultName = skinURL(role, "") ? "默认立绘" : "姓名标识";
+  for (const option of [{ key: "", name: defaultName }, ...role.skins]) {
     const button = element("button", `skin-option${option.key === current ? " selected" : ""}`);
     button.type = "button";
-    const image = document.createElement("img");
-    image.src = skinURL(role.id, option.key);
-    image.alt = "";
-    image.loading = "lazy";
-    button.append(image, element("span", "skin-name", option.name));
+    button.append(heroPortrait(role, false, option.key), element("span", "skin-name", option.name));
     button.addEventListener("click", () => {
       $("skin-dialog").close();
       void submit("/api/skin", { role: role.id, skin: option.key }, (data) => setRoom(data.room, data.tag));
@@ -1428,17 +1347,18 @@ function renderTable() {
     responseTitle = room.pendingKind === "guhuo" ? `蛊惑声明「${room.pendingName}」` : `应对「${room.pendingName}」`;
   }
   if (room.phase === "choosing") {
-    title = `你的席位 · ${teamNames[room.yourTeam]}${threeSeatNames[mySeat() % 3]}`;
-    note = seatRevealTimer ? "本局席位已分配。" : "双方主帅在牌桌上选将。";
+    title = "选择武将";
+    note = "锁定武将后等待其余席位。";
   } else if (done) {
     title = room.won ? "对局胜利" : "对局结束";
     if (room.hulao) note = room.won ? "联军攻破虎牢关。" : "吕布守住虎牢关。";
     else if (room.surrendered) note = "已有一方认输。";
     else if (room.threeVThree?.timedOut) note = "对局已按限时规则裁定。";
-    else note = room.threeVThree ? "一方主帅阵亡。" : "一方武将全部阵亡。";
+    else note = "一方武将全部阵亡。";
   } else if (room.pendingKind === "team-turn") {
-    title = responding ? "安排本方行动" : `等待 ${seatName(room.pendingTargetSeat)} 安排行动`;
-    note = responding ? "选择一名尚未行动的本方角色。若选前锋，另一名可行动的前锋随后行动。" : "";
+    const canClaim = (room.threeVThree?.turnChoices ?? []).includes(mySeat());
+    title = canClaim ? "本方行动权" : "等待对方行动";
+    note = canClaim ? "点击「由我行动」认领回合，或等待队友行动。" : "";
   } else if (responding) {
     title = responseTitle ?? "完成响应";
     const hasResponse = room.hand.some((card) => card.playable) || (room.skills ?? []).length;
@@ -1617,7 +1537,6 @@ function renderGracePick() {
 }
 
 function renderMatch() {
-  const drafting = room.phase === "choosing" && Boolean(room.threeVThree);
   const done = room.phase === "finished";
   const active = room.phase === "playing" && room.yourTurn && !room.pending && !room.you.dead;
   const responding = !done && room.responding;
@@ -1629,9 +1548,6 @@ function renderMatch() {
   renderSeats();
   renderEquipment();
   renderTable();
-  $("arena").classList.toggle("three-drafting", drafting);
-  $("three-choosing").hidden = !drafting || Boolean(seatRevealTimer);
-  if (!$("three-choosing").hidden) renderThreeDraft();
 
   const skillArea = $("skills");
   skillArea.replaceChildren();
@@ -1703,14 +1619,14 @@ function renderMatch() {
   };
   $("accept-hit").textContent = acceptLabels[room.pendingKind] ?? "承受伤害";
   const teamOptions = $("team-turn-options");
-  const teamChoices = room.threeVThree?.turnChoices ?? [];
-  teamOptions.hidden = teamChoices.length === 0;
+  const canClaim = (room.threeVThree?.turnChoices ?? []).includes(mySeat());
+  teamOptions.hidden = !canClaim;
   teamOptions.replaceChildren();
-  for (const seat of teamChoices) {
-    const option = element("button", "pill-gold", `${threeSeatNames[seat % 3]} · ${seatName(seat)}`);
+  if (canClaim) {
+    const option = element("button", "pill-gold", "由我行动");
     option.type = "button";
     option.disabled = busy;
-    option.addEventListener("click", () => action("team-turn", { target: seat }));
+    option.addEventListener("click", () => action("team-turn"));
     teamOptions.append(option);
   }
   $("question").hidden = !room.canQuestion;
@@ -1721,13 +1637,11 @@ function renderMatch() {
   $("confirm-discard").disabled = busy || selectedCards.size !== room.hand.length - room.handLimit;
   $("cancel-target").hidden = !targeting && !selectedSkill;
   $("cancel-target").disabled = busy;
-  $("surrender").hidden = drafting || done || (Boolean(room.threeVThree) && mySeat() % 3 !== 0) || (Boolean(room.hulao) && mySeat() !== 0);
+  $("surrender").hidden = done || (Boolean(room.hulao) && mySeat() !== 0);
   $("surrender").disabled = busy || (room.you.dead && !room.hulao);
-  $("end-game").hidden = drafting || done || (Boolean(room.threeVThree || room.hulao) && !room.isHost);
+  $("end-game").hidden = done || (Boolean(room.threeVThree || room.hulao) && !room.isHost);
   $("end-game").disabled = busy;
-  $("leave-draft").hidden = !drafting;
-  $("leave-draft").disabled = busy;
-  $("toggle-log").hidden = drafting;
+  $("toggle-log").hidden = false;
   $("toggle-log").disabled = false;
   updateTargetHint();
   $("target-hint").hidden = !targeting;
@@ -1765,7 +1679,7 @@ function renderResult(done) {
     else note = room.won ? "联军在决战阶段击败了吕布。" : "三名联军全部阵亡。";
   } else if (room.surrendered) note = room.won ? "对方认输。" : "已认输。";
   else if (room.threeVThree?.timedOut) note = draw ? "双方存活人数和损失体力相同。" : `限时裁定，${room.winner}获胜。`;
-  else if (room.threeVThree) note = room.won ? "敌方主帅阵亡。" : "我方主帅阵亡。";
+  else if (room.threeVThree) note = room.won ? "敌方武将全部阵亡。" : "我方武将全部阵亡。";
   else if (room.twoVTwo) note = room.won ? "敌方武将全部阵亡。" : "我方武将全部阵亡。";
   else note = room.won ? "对手体力归零。" : "你的体力归零。";
   $("result-note").textContent = note;
@@ -2025,7 +1939,7 @@ function render() {
     adminOpen = false;
   }
   const overlay = settingsOpen || adminOpen;
-  const preGame = Boolean(room && (room.phase === "waiting" || room.phase === "choosing" && !room.threeVThree));
+  const preGame = Boolean(room && (room.phase === "waiting" || room.phase === "choosing"));
   $("entry").hidden = Boolean(room) || overlay;
   $("auth").hidden = Boolean(profile);
   $("lobby").hidden = !profile;
@@ -2171,6 +2085,7 @@ $("open-admin").addEventListener("click", () => {
   adminOpen = true;
   adminTab = "heroes";
   adminPending = null;
+  $("admin-hero-list").replaceChildren();
   render();
   $("admin-heading").focus();
   void loadAdminHeroes();
@@ -2211,7 +2126,6 @@ $("copy-link").addEventListener("click", () => {
 });
 $("lock-role").addEventListener("click", () => action("choose", { role: selectedRole }));
 $("start-three").addEventListener("click", () => action("start-3v3"));
-$("leave-draft").addEventListener("click", () => action("leave"));
 $("confirm-skill").addEventListener("click", () => {
   if (targeting?.type === "card" && targeting.targetCount > 1 && targeting.selectedTargets.length >= (targeting.minTargets ?? targeting.targetCount)) {
     fireTarget({ ...targeting, targets: [...targeting.selectedTargets] });

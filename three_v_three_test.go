@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
+func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	dir := t.TempDir()
 	db, err := openDatabase(t.Context(), dir)
 	if err != nil {
@@ -68,8 +68,7 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 			t.Fatalf("玩家未入座 %d，席位为 %+v", seat, state.Seats)
 		}
 	}
-	if state.Phase != waiting || state.ThreeVThree.Stage != "" || len(state.ThreeVThree.Pool) != 0 ||
-		slices.ContainsFunc(state.Seats, func(v seatView) bool { return v.Captain }) {
+	if state.Phase != waiting || len(state.Choices) != 0 {
 		t.Fatalf("六席齐备后应留在大厅等待房主开始，状态为 %+v", state)
 	}
 	act(3, move{Action: startThree}, http.StatusConflict)
@@ -79,16 +78,11 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 	}
 	call(app.joinRoom, 4, join, http.StatusOK)
 	state = act(0, move{Action: startThree}, http.StatusOK)
-	if !state.IsHost || state.Phase != choosing || state.ThreeVThree.Stage != draftOrder ||
-		len(state.ThreeVThree.Pool) != 23 || state.TurnNumber != 0 || len(state.Hand) != 0 {
-		t.Fatalf("房主开始后应先分配身份和候选，状态为 %+v", state)
-	}
-	pool := slices.Clone(state.ThreeVThree.Pool)
-	slices.Sort(pool)
-	if len(slices.Compact(pool)) != 23 {
-		t.Fatal("候选武将应有 23 名且互不重复")
+	if !state.IsHost || state.Phase != choosing || len(state.Choices) != 5 || state.TurnNumber != 0 || len(state.Hand) != 0 {
+		t.Fatalf("房主开始后应进入各自选将，状态为 %+v", state)
 	}
 	var accountAt [seatLimit]int
+	var offered []string
 	for i, account := range players {
 		view := get(i)
 		index := slices.IndexFunc(view.Seats, func(v seatView) bool { return v.IsYou })
@@ -96,44 +90,34 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 			t.Fatalf("换座后应按账号保留房主与阵营，账号 %d 看到 %+v", i, view)
 		}
 		seat := view.Seats[index]
-		if seat.Captain != (seat.Seat%3 == 0) {
-			t.Fatalf("牌桌身份与实际座次不一致: %+v", seat)
+		if seat.Team != seat.Seat/3 || len(view.Choices) != 5 {
+			t.Fatalf("牌桌阵营与候选应与实际座次一致: %+v", seat)
 		}
 		accountAt[seat.Seat] = i
+		offered = append(offered, view.Choices...)
+	}
+	if len(slices.Compact(slices.Sorted(slices.Values(offered)))) != len(offered) {
+		t.Fatal("六席候选武将应互不重复")
 	}
 	act(0, move{Action: startThree}, http.StatusConflict)
-	warmCaptain, coolCaptain := accountAt[0], accountAt[3]
-	act(accountAt[1], move{Action: draftOrder, Target: 0}, http.StatusConflict)
-	state = act(warmCaptain, move{Action: draftOrder, Target: 3}, http.StatusOK)
-	for i, seat := range []int{3, 0, 0, 3, 3, 0, 0, 3, 3, 0, 0, 3} {
-		if state.ThreeVThree.DecisionSeat != seat || len(state.ThreeVThree.Pool) != 23-i {
-			t.Fatalf("第 %d 次挑将顺序错误，状态为 %+v", i+1, state.ThreeVThree)
+	act(1, move{Action: "choose", Role: get(1).Choices[0]}, http.StatusOK)
+	if after := get(1); after.Phase != choosing || !after.You.Ready || len(after.Hand) != 0 {
+		t.Fatal("锁定武将后应等待其余席位")
+	}
+	act(1, move{Action: "choose", Role: get(1).Choices[1]}, http.StatusConflict)
+	for account := 2; account < len(players); account++ {
+		state = act(account, move{Action: "choose", Role: get(account).Choices[0]}, http.StatusOK)
+	}
+	state = act(0, move{Action: "choose", Role: get(0).Choices[0]}, http.StatusOK)
+	if state.Phase != playing || state.ThreeVThree.Round != 1 || state.ThreeVThree.DeadlineAt <= state.ThreeVThree.OvertimeAt {
+		t.Fatalf("六席锁定后应开战并启动计时，状态为 %+v", state.ThreeVThree)
+	}
+	for _, seat := range state.Seats {
+		if seat.MaxHP != roleByID(seat.Role).HP {
+			t.Fatalf("3v3 所有席位平等，不应有额外体力: %+v", seat)
 		}
-		state = act(accountAt[seat], move{Action: draftPick, Role: state.ThreeVThree.Pool[0]}, http.StatusOK)
-		if i == 0 {
-			act(warmCaptain, move{Action: draftPick, Role: state.ThreeVThree.Picks[1][0]}, http.StatusBadRequest)
-		}
 	}
-	warm, cool := state.ThreeVThree.Picks[0], state.ThreeVThree.Picks[1]
-	act(warmCaptain, move{Action: deployTeam, Roles: []string{warm[0], warm[0], cool[0]}}, http.StatusBadRequest)
-	act(warmCaptain, move{Action: deployTeam, Roles: warm[:3]}, http.StatusOK)
-	if enemy := get(coolCaptain); !enemy.ThreeVThree.Ready[0] || enemy.Seats[0].Role != "" {
-		t.Fatal("双方锁定前对方的布阵应保密")
-	}
-	state = act(coolCaptain, move{Action: deployTeam, Roles: cool[:3]}, http.StatusOK)
-	if state.ThreeVThree.Stage != openBattle || state.Seats[0].Role != warm[0] {
-		t.Fatal("双方锁定后应同时公布阵容")
-	}
-	state = act(coolCaptain, move{Action: openBattle, Target: 3}, http.StatusOK)
-	if state.Phase != playing || !state.YourTurn || state.ThreeVThree.Round != 1 || state.ThreeVThree.DeadlineAt <= state.ThreeVThree.OvertimeAt ||
-		state.You.MaxHP != roleByID(cool[0]).HP+1 || state.Seats[0].MaxHP != roleByID(warm[0]).HP+1 {
-		t.Fatalf("首回合、计时或主帅体力错误，状态为 %+v", state.ThreeVThree)
-	}
-	act(accountAt[4], move{Action: "surrender"}, http.StatusConflict)
-	act(coolCaptain, move{Action: "end-game"}, http.StatusConflict)
-	if warmCaptain != 0 {
-		act(warmCaptain, move{Action: "end-game"}, http.StatusConflict)
-	}
+	act(accountAt[3], move{Action: teamTurn}, http.StatusConflict)
 	if err := app.db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -141,20 +125,20 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after := get(coolCaptain); after.Revision != state.Revision || after.ThreeVThree.DeadlineAt != state.ThreeVThree.DeadlineAt || !after.YourTurn {
-		t.Fatal("重新打开数据库后应恢复当前行动和截止时间")
+	if after := get(0); after.Revision != state.Revision || after.ThreeVThree.DeadlineAt != state.ThreeVThree.DeadlineAt {
+		t.Fatal("重新打开数据库后应恢复牌局和截止时间")
 	}
-	state = act(coolCaptain, move{Action: "surrender"}, http.StatusOK)
+	state = act(accountAt[4], move{Action: "surrender"}, http.StatusOK)
 	if state.Phase != finished || !get(2).Won || get(4).Won {
-		t.Fatal("冷方主帅认输后应按阵营判胜负")
+		t.Fatal("任一成员认输都应按阵营判胜负")
 	}
 	for seat := range players {
 		state = act(seat, move{Action: "rematch"}, http.StatusOK)
 	}
-	if state.Phase != waiting || state.ThreeVThree.Stage != "" || len(state.Seats) != 6 {
+	if state.Phase != waiting || len(state.Seats) != 6 || len(state.Choices) != 0 {
 		t.Fatal("六人同意后应保留原阵营，等待房主开始")
 	}
-	refill := warmCaptain
+	refill := accountAt[0]
 	if refill == 0 {
 		refill = accountAt[1]
 	}
@@ -168,27 +152,13 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 	}
 	act(0, move{Action: "add-ai"}, http.StatusOK)
 	state = act(0, move{Action: startThree}, http.StatusOK)
-	if state.Phase != choosing || state.ThreeVThree.Stage != draftOrder || len(state.ThreeVThree.Pool) != 23 {
-		t.Fatal("电脑主帅也应先进入牌桌选将")
+	if state.Phase != choosing || len(state.Choices) != 5 {
+		t.Fatal("电脑补位后也应进入各自选将")
 	}
-	warmIsHuman := state.Seats[0].IsYou
-	if warmIsHuman {
-		state = act(0, move{Action: draftOrder, Target: 3}, http.StatusOK)
-	}
-	if state.AIWaitMS == nil {
-		t.Fatal("电脑选将应安排独立行动")
-	}
-	if _, err := app.db.ExecContext(t.Context(), `UPDATE rooms SET state = CAST(
-		json_set(CAST(state AS TEXT), '$.AINextAt', 0) AS BLOB) WHERE code = ?`, state.Code); err != nil {
-		t.Fatal(err)
-	}
-	state = act(0, move{Action: "advance-ai"}, http.StatusOK)
-	poolSize := 23
-	if warmIsHuman {
-		poolSize--
-	}
-	if state.Phase != choosing || state.ThreeVThree.Stage != draftPick || len(state.ThreeVThree.Pool) != poolSize {
-		t.Fatal("每次只应推进一个电脑选将操作")
+	for _, seat := range state.Seats {
+		if seat.Bot != seat.Ready {
+			t.Fatalf("电脑应立即锁定武将: %+v", seat)
+		}
 	}
 	if out := act(0, move{Action: "leave"}, http.StatusOK); out != nil || get(0) != nil {
 		t.Fatal("房主应能从随机位置解散房间")
@@ -196,18 +166,18 @@ func TestThreeVThreeRoomDraftAndReconnect(t *testing.T) {
 }
 
 func TestThreeVThreeLegacyDraftMigration(t *testing.T) {
-	g := room{Version: roomVersion, Phase: choosing, Revision: 5, ThreeVThree: &threeVThree{Stage: draftOrder}}
+	g := room{Version: roomVersion, Phase: choosing, Revision: 5, ThreeVThree: &threeVThree{}}
 	g.Players[0].ID = 12
-	started := g
-	started.ThreeVThree = &threeVThree{Stage: draftPick, Picks: [2][]string{{"zhangfei"}, nil}}
 	normalizeRoom(&g)
-	if g.Phase != waiting || g.ThreeVThree.Stage != "" || g.OwnerID != 12 || g.Revision != 6 {
-		t.Fatal("尚未选将的旧房间应等房主开始，并更新房间版本")
+	if g.Phase != waiting || g.OwnerID != 12 || g.Revision != 6 {
+		t.Fatal("旧版团队选将的房间应回到大厅，由房主重新开始")
 	}
+	started := room{Version: roomVersion, Phase: choosing, Revision: 5, ThreeVThree: &threeVThree{}}
+	started.Players[0].ID = 12
+	started.Choices[0] = []string{"zhangfei"}
 	normalizeRoom(&started)
-	if started.Phase != choosing || started.ThreeVThree.Stage != draftPick ||
-		!slices.Equal(started.ThreeVThree.Picks[0], []string{"zhangfei"}) || started.OwnerID != 12 {
-		t.Fatal("旧房间已开始的选将应保留进度和房主")
+	if started.Phase != choosing || started.OwnerID != 12 || started.Revision != 5 {
+		t.Fatal("已分发候选的房间应保留选将进度和房主")
 	}
 }
 
@@ -230,35 +200,54 @@ func TestThreeVThreeTurnUnitsAndExtraTurn(t *testing.T) {
 			t.Fatalf("应轮到 %d，当前 %d，待响应 %s", want, g.Turn, g.PendingKind)
 		}
 	}
+	claim := func(seat, want int) {
+		t.Helper()
+		if err := g.apply(seat, move{Action: teamTurn}); err != nil {
+			t.Fatal(err)
+		}
+		if g.Turn != want || g.Pending {
+			t.Fatalf("%d 认领后应轮到 %d，当前 %d", seat, want, g.Turn)
+		}
+	}
 	g.ExtraTurnTarget = 5
 	end(4)
 	if g.ThreeVThree.Acted[4] {
 		t.Fatal("额外回合不应消耗轮内行动机会")
 	}
 	end(-1)
-	if g.PendingKind != teamTurn || g.PendingTarget != 3 {
-		t.Fatal("暖方主帅行动后应由冷方主帅选择")
+	if g.PendingKind != teamTurn || g.PendingTarget != 1 || !slices.Equal(g.view(1).ThreeVThree.TurnChoices, []int{1, 2}) {
+		t.Fatal("暖方行动权应等待本队成员认领")
 	}
-	if err := g.apply(3, move{Action: teamTurn, Target: 1}); err == nil {
-		t.Fatal("主帅不能安排对方前锋的行动")
+	if err := g.apply(3, move{Action: teamTurn}); err == nil {
+		t.Fatal("对方成员不能认领行动权")
 	}
-	if err := g.apply(3, move{Action: teamTurn, Target: 5}); err != nil {
-		t.Fatal(err)
+	if err := g.apply(0, move{Action: teamTurn}); err == nil {
+		t.Fatal("本轮已行动的成员不能再次认领")
 	}
+	claim(1, 1)
+	end(2)
+	end(-1)
+	if g.PendingKind != teamTurn || g.PendingTarget != 3 || !slices.Equal(g.view(3).ThreeVThree.TurnChoices, []int{3, 4, 5}) {
+		t.Fatal("本方连续行动两次后应把行动权交给冷方")
+	}
+	claim(5, 5)
 	g.Players[2].Dead = true
+	end(-1)
+	if g.PendingTarget != 3 || !slices.Equal(g.view(3).ThreeVThree.TurnChoices, []int{3, 4}) {
+		t.Fatal("行动权内的第二次行动仍由本队认领")
+	}
+	claim(3, 3)
 	end(4)
-	end(1)
-	end(3)
 	end(-1)
 	if g.ThreeVThree.Round != 2 || g.PendingTarget != 3 || !slices.Equal(g.view(3).ThreeVThree.TurnChoices, []int{3, 4, 5}) {
-		t.Fatal("新一轮应重置行动状态并由另一方开轮")
+		t.Fatal("全员行动后应重置行动状态并由另一方开轮")
 	}
 	if g.ringDistance(0, 5) != 1 || g.ringDistance(0, 3) != 2 {
-		t.Fatal("距离应跳过阵亡的前锋，并沿存活座位取较短一侧")
+		t.Fatal("距离应跳过阵亡成员，并沿存活座位取较短一侧")
 	}
 }
 
-func TestThreeVThreeDirectedTrickRescueAndCaptainDeath(t *testing.T) {
+func TestThreeVThreeDirectedTrickAndRescue(t *testing.T) {
 	g := threeVThreeBattle()
 	g.Players[0].Hand = []card{{ID: 1, Kind: "archery_attack"}}
 	g.Players[2].HP, g.Players[3].HP = 1, 1
@@ -281,7 +270,7 @@ func TestThreeVThreeDirectedTrickRescueAndCaptainDeath(t *testing.T) {
 		accept(seat, "dying")
 	}
 	if !g.Players[2].Dead || len(g.Players[0].Hand) != 3 || g.Phase != playing {
-		t.Fatal("救援失败后应判前锋阵亡，击杀己方前锋也奖励三张牌")
+		t.Fatal("击杀队友同样奖励三张牌，敌方未全灭时对局继续")
 	}
 	accept(5, "archery")
 	accept(3, "archery")
@@ -292,14 +281,41 @@ func TestThreeVThreeDirectedTrickRescueAndCaptainDeath(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g.Players[3].HP != 1 || g.Players[3].Dead {
-		t.Fatal("逆时针轮到最后一名角色时仍可救回主帅")
+		t.Fatal("逆时针轮到最后一名角色时仍可救回队友")
 	}
 	accept(4, "archery")
 	accept(1, "archery")
-	g.PendingQueue = []pendingState{{Kind: "savage", Target: 2, Damage: 1}}
 	g.damage(0, 3, 1, "skill")
-	if g.Phase != finished || g.Pending || len(g.PendingQueue) != 0 || !g.view(2).Won || g.view(4).Won {
-		t.Fatal("主帅阵亡后应立即结束并按阵营判胜")
+	if !g.Players[3].Dead || g.Phase != playing {
+		t.Fatal("敌方仍有存活成员时对局应继续")
+	}
+}
+
+func TestThreeVThreeEliminationAndKillReward(t *testing.T) {
+	g := threeVThreeBattle()
+	g.Deck = []card{
+		{ID: 1, Kind: "slash"}, {ID: 2, Kind: "slash"}, {ID: 3, Kind: "slash"},
+		{ID: 4, Kind: "slash"}, {ID: 5, Kind: "slash"}, {ID: 6, Kind: "slash"},
+	}
+	for _, target := range []int{3, 4, 5} {
+		g.Players[target].HP = 1
+	}
+	for _, target := range []int{3, 4} {
+		g.damage(0, target, 1, "skill")
+		if !g.Players[target].Dead || g.Phase != playing {
+			t.Fatalf("击杀 %d 后对局应继续", target)
+		}
+	}
+	if len(g.Players[0].Hand) != 6 {
+		t.Fatalf("每次击杀都应摸三张牌，实际 %d 张", len(g.Players[0].Hand))
+	}
+	g.PendingQueue = []pendingState{{Kind: "savage", Target: 2, Damage: 1}}
+	g.damage(0, 5, 1, "skill")
+	if g.Phase != finished || g.Winner != 0 || g.Pending || len(g.PendingQueue) != 0 {
+		t.Fatal("敌方全部阵亡后应立即判暖方获胜")
+	}
+	if !g.view(2).Won || g.view(4).Won {
+		t.Fatal("胜负应按阵营判定")
 	}
 }
 
@@ -445,7 +461,7 @@ func TestUpgradeRoomSeatsPreservesExistingMembership(t *testing.T) {
 		t.Fatalf("迁移后应能保存第六个座位: %v", err)
 	}
 	if _, err := db.ExecContext(t.Context(), `DELETE FROM rooms WHERE code = 'ABC234';`); err != nil {
-		t.Fatal(err)
+		t.Fatalf("删除房间应级联删除席位: %v", err)
 	}
 	var rest int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM room_seats`).Scan(&rest); err != nil || rest != 0 {

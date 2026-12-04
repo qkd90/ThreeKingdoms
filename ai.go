@@ -158,9 +158,6 @@ func (t aiTactics) damageValue(target, damage int) float64 {
 	switch {
 	case p.HP <= damage:
 		score += 5 - 3*t.responseChance(target, "peach", damage-p.HP+1)
-		if g.ThreeVThree != nil && target%threeVThreeTeamSize == 0 {
-			score += 7
-		}
 	case p.HP == damage+1:
 		score += 1.5
 	}
@@ -698,28 +695,7 @@ func (t aiTactics) response() (move, bool) {
 	pass := move{Action: "accept"}
 	switch g.PendingKind {
 	case teamTurn:
-		choices := g.threeVThreeAvailable(g.teamIndex(seat))
-		if len(choices) == 0 {
-			break
-		}
-		score := func(target int) int {
-			p := &g.Players[target]
-			value := len(p.Hand)*2 + p.HP
-			if !p.FaceDown {
-				value += 6
-			}
-			if slices.ContainsFunc(p.Delayed, func(c card) bool { return c.Kind == "indulgence" }) {
-				value -= 4
-			}
-			return value
-		}
-		best := choices[0]
-		for _, target := range choices[1:] {
-			if score(target) > score(best) {
-				best = target
-			}
-		}
-		return move{Action: teamTurn, Target: best}, true
+		return move{Action: teamTurn}, true
 	case "grace":
 		var best card
 		bestValue := 0

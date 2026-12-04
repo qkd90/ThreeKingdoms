@@ -604,7 +604,7 @@ body:has(#match:not([hidden])) .notice {
 .hand-area { min-width: 0; }
 .equipment-bar { display: grid; grid-template-rows: repeat(4, 34px); gap: 4px; align-self: end; padding-bottom: 6px; }
 .equipment-slot {
-  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px;
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px;
   min-width: 0; padding: 4px 7px; border: 1px solid #9b8768; border-radius: 3px;
   background: linear-gradient(180deg, #eee2c8, #c8b28b); color: #2c2115; text-align: left;
   box-shadow: inset 0 0 0 1px #fff6dc88, 0 2px 5px #1b100a88;
@@ -722,7 +722,7 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   display: grid; gap: 6px; padding: 6px; border-radius: 8px; border: 1px solid #6b5233; background: #1c150e; color: var(--ink);
   font-size: 13px; cursor: pointer;
 }
-.skin-option img { width: 100%; aspect-ratio: 600 / 760; object-fit: cover; object-position: center 22%; border-radius: 4px; }
+.skin-option > .portrait { width: 100%; aspect-ratio: 600 / 760; border-radius: 4px; }
 .skin-option:hover { border-color: var(--gold-bright); }
 .skin-option.selected { border-color: var(--gold-bright); box-shadow: 0 0 0 1px var(--gold-bright); }
 .skin-option.selected .skin-name { color: var(--gold-bright); }
@@ -774,7 +774,7 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   .hand-toolbar { padding-inline: 1px; }
   .player-row { column-gap: 6px; }
   .equipment-bar { grid-template-rows: repeat(4, 30px); gap: 3px; }
-  .equipment-slot { grid-template-columns: minmax(0, 1fr) auto; gap: 2px; padding: 3px 4px; }
+  .equipment-slot { grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px; padding: 3px 4px; }
   .equipment-type { display: none; }
   .equipment-name { font-size: 10px; }
   .equipment-rank { font-size: 8px; }
@@ -826,44 +826,43 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
 
 .pre-seats.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pre-seats.six .pre-seat { padding-inline: 6px; text-align: center; }
-.pre-seats.six .warm, .three-picks .warm { border-color: #a65d46; }
-.pre-seats.six .cool, .three-picks .cool { border-color: #5a8592; }
-.three-draft-panel {
-  grid-area: 3 / 1; justify-self: center; align-self: start; z-index: 8;
-  width: min(1080px, calc(100% - 2 * var(--table-gutter)));
-  margin: clamp(10px, 2svh, 22px) 0; padding: clamp(10px, 2vw, 20px);
-  border: 1px solid #9c754d; border-radius: 9px;
-  background: #211710; box-shadow: 0 8px 24px #1b100a99;
-}
-.three-draft-panel .section-top { margin: 0; }
-.arena.three-drafting :is(.table-piles, .center-stage, .seat-hand, .equipment-bar, .hand-count, .log-panel) { display: none; }
-.arena.three-drafting .seats { padding-top: clamp(10px, 2svh, 20px); }
-.arena.three-drafting .seats .seat { width: min(100%, clamp(72px, 14svh, 128px)); }
-.arena.three-drafting .seats :is(.rel-1, .rel-5) { margin-top: clamp(8px, 2svh, 18px); }
-.arena.three-drafting .turn-actions { min-height: 0; }
-.three-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-.three-picks > div { min-width: 0; padding: 8px 10px; border: 1px solid; border-radius: 5px; }
-.three-picks strong { color: var(--gold-bright); }
-.three-stage-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px; }
-.three-pool {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(94px, 1fr)); gap: 8px;
-  max-height: clamp(180px, 42svh, 430px); overflow-y: auto; padding: 2px; scrollbar-gutter: stable;
-}
-.three-draft-card {
-  display: grid; gap: 2px; padding: 6px; text-align: center; color: var(--ink); font-size: 12px;
-  border: 1px solid #775844; border-radius: 6px; background: #241a13;
-}
-.three-draft-card:not(:disabled):hover, .three-draft-card:not(:disabled):focus-visible { border-color: var(--gold-bright); }
-.three-draft-card:disabled { cursor: default; }
-.three-draft-card .portrait { width: 100%; aspect-ratio: 5 / 4; border-radius: 4px; }
-.three-draft-card strong { color: var(--gold-bright); }
-.three-draft-card > span:last-child { color: var(--ink-dim); }
-.three-deploy { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.three-deploy label { display: grid; gap: 4px; min-width: 110px; }
-.three-deploy select { min-height: 36px; padding: 4px 8px; color: var(--ink); background: #241a13; border: 1px solid #775844; border-radius: 5px; }
+.pre-seats.six .warm { border-color: #a65d46; }
+.pre-seats.six .cool { border-color: #5a8592; }
 .three-clock { font-size: 11px; color: #f2d795; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .seat-tag.warm { background: #693b2e; color: #fff0dd; }
 .seat-tag.cool { background: #2d4b58; color: #e3f1f5; }
+/* 左上角的敌我标记，3v3 用它代替身份标签 */
+.seat-badge {
+  position: absolute; z-index: 3; left: 4px; top: 4px;
+  width: var(--seal-size); aspect-ratio: 1; display: grid; place-items: center;
+  border-radius: 50%; border: 1px solid #d8b46a; background: #493320; color: #fff0c7;
+  font-family: var(--font-display); font-size: clamp(11px, 1vw, 14px); font-weight: 700;
+}
+.seat-badge.ally { background: #304e3c; border-color: #86c9a4; color: #dcf5df; }
+.seat-badge.foe { background: #66382e; border-color: #e08a76; color: #ffe0d1; }
+.seat-distance { font-size: 10px; color: #f2d795; text-align: center; }
+.gear-range, .equipment-range {
+  flex: 0 0 auto; padding: 0 4px; border-radius: 2px; border: 1px solid #8a6a35;
+  background: #2c1f12; color: #f2d795; font-size: .82em; font-weight: 700; white-space: nowrap;
+}
+/* 铁索连环：交叉双剑加流光边框 */
+.chain-fx {
+  position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; pointer-events: none;
+  color: #ffd98a; filter: drop-shadow(0 0 5px #ff9d2e) drop-shadow(0 1px 2px #000);
+}
+.chain-swords { width: 84%; height: 84%; fill: currentColor; stroke: #5a3410; stroke-width: 1.5; }
+.chain-label {
+  position: absolute; left: 50%; bottom: 6%; transform: translateX(-50%);
+  padding: 0 6px; border-radius: 3px; border: 1px solid #d8a657; background: #3a240fcc;
+  color: #ffe7b0; font-size: clamp(9px, .8vw, 12px); font-weight: 700; white-space: nowrap;
+}
+.seat.chained .seat-card { border-color: #ffcf70; box-shadow: 0 0 0 2px #ffcf7066, 0 0 22px #ff9d2e88, 0 8px 18px #21150e99; }
+.seat.chained .seat-avatar::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 8px; pointer-events: none;
+  background: linear-gradient(120deg, transparent 35%, #ffe9b055 50%, transparent 65%);
+  background-size: 220% 100%; animation: chain-sweep 2.6s linear infinite;
+}
+@keyframes chain-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
 .arena:is(.three-v-three, .hulao) .arena-field { grid-template-rows: auto auto 1fr; }
 .arena:is(.three-v-three, .hulao) .turn-order {
@@ -874,13 +873,23 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
 .arena.three-v-three .turn-order ol { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .arena:is(.three-v-three, .hulao) .turn-order-item { grid-template-columns: minmax(0, 1fr); }
 .arena:is(.three-v-three, .hulao) .turn-order-item::before { display: none; }
-.arena.three-v-three .seats { grid-row: 2; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.arena.three-v-three .seats .seat { width: min(100%, var(--rival-width)); }
-.arena.three-v-three .seats .rel-1 { grid-area: 1 / 1; margin-top: clamp(20px, 4vh, 46px); }
-.arena.three-v-three .seats .rel-2 { grid-area: 1 / 2; position: relative; inset: auto; }
-.arena.three-v-three .seats .rel-3 { grid-area: 1 / 3; }
-.arena.three-v-three .seats .rel-4 { grid-area: 1 / 4; }
-.arena.three-v-three .seats .rel-5 { grid-area: 1 / 5; margin-top: clamp(20px, 4vh, 46px); }
+/* 3v3：敌人在对面排成一行，队友排在左侧靠近自己，装备栏贴在武将牌右侧 */
+.arena.three-v-three .seats { grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.arena.three-v-three .seats .seat {
+  width: max-content; max-width: 100%;
+  grid-template-columns: var(--rival-width) auto; grid-template-areas: "avatar gear" "meta gear";
+  column-gap: 6px; justify-items: center;
+}
+.arena.three-v-three .seats .seat-avatar { grid-area: avatar; width: var(--rival-width); }
+.arena.three-v-three .seats .seat-meta { grid-area: meta; width: var(--rival-width); }
+.arena.three-v-three .seats .seat-gear { grid-area: gear; align-self: start; width: max-content; min-width: 0; max-width: none; }
+.arena.three-v-three .seats .seat.foe { grid-row: 1; }
+.arena.three-v-three .seats .seat.ally {
+  position: absolute; top: calc(100% + clamp(8px, 2svh, 18px)); left: var(--table-gutter);
+}
+.arena.three-v-three .seats .seat.ally-1 { left: calc(var(--table-gutter) + var(--rival-width) + clamp(72px, 7vw, 108px)); }
+.arena.three-v-three .seat-kingdom { left: auto; right: 4px; }
+.arena.three-v-three .table-piles { justify-self: end; margin-inline: 0 var(--table-gutter); }
 .arena:is(.three-v-three, .hulao) :is(.center-stage, .combat-callout) { grid-row: 3; }
 .arena:is(.three-v-three, .hulao) .center-stage { padding-block: 14px 18px; }
 .arena:is(.three-v-three, .hulao) .table-piles { grid-area: 3 / 1; position: relative; inset: auto; justify-self: start; align-self: center; margin-left: var(--table-gutter); }
@@ -905,11 +914,18 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   .arena.three-v-three .turn-order h2 { text-align: start; }
   .arena.three-v-three .turn-order ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .arena.three-v-three .seats { gap: 4px; }
-  .arena.three-v-three .seat-tag { right: 2px; padding-inline: 2px; font-size: 8px; }
+  .arena.three-v-three .seats .seat {
+    width: min(100%, var(--rival-width));
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "avatar" "gear" "meta";
+  }
+  .arena.three-v-three .seats .seat.ally { position: static; grid-row: 2; }
+  .arena.three-v-three .seats .seat.ally-0 { grid-column: 1; }
+  .arena.three-v-three .seats .seat.ally-1 { grid-column: 2; }
   .arena.three-v-three .seat-name .seat-relation { display: none; }
   .arena.three-v-three .table-piles { align-self: start; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .seat.responding .seat-card, .arena.targeting .seat.can-target .seat-card { animation: none; }
+  .seat.chained .seat-avatar::after { animation: none; }
 }

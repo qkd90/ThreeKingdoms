@@ -63,7 +63,7 @@ var yijiangRoster = []struct {
 	{"guohuanghou", "郭皇后", "wei", "female", 3, yijiangRule{"护简", yjDodge, yjHandAtMostTwo, yjFindRed}},
 	{"liyan", "李严", "shu", "male", 3, yijiangRule{"勾粮", yjEnd, yjDiscarded, yjSalvage}},
 	{"sundeng", "孙登", "wu", "male", 4, yijiangRule{"扶苗", yjPrepare, yjInjured, yjMend}},
-	{"liuyu", "刘虞", "qun", "male", 3, yijiangRule{"息关", yjEnd, yjNoDamage, yjMend}},
+	{"liuyu", "刘虞", "qun", "male", 2, yijiangRule{"息关", yjEnd, yjNoDamage, yjMend}},
 	{"cenhun", "岑昏", "wu", "male", 3, yijiangRule{"藏契", yjTrick, yjHandAtMostTwo, yjDisrupt}},
 	{"sunziliufang", "孙资刘放", "wei", "male", 3, yijiangRule{"合案", yjDrawPhase, yjHandAtLeastFour, yjFindLow}},
 	{"huanghao", "黄皓", "shu", "male", 3, yijiangRule{"半牖", yjDodge, yjLowHP, yjFindBlack}},

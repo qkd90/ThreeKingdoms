@@ -161,15 +161,11 @@ func (s *server) adminSetHero(w http.ResponseWriter, r *http.Request, _ user) er
 			game.DisabledHeroes = disabled
 			normalizeRoom(game)
 			if game.Phase == choosing {
-				if game.ThreeVThree == nil {
-					game.fillChoices()
-					if !slices.ContainsFunc(game.Players[:game.seatCount()], func(p player) bool { return p.ID > 0 && p.Role == "" }) {
-						if err := game.chooseAI(); err != nil {
-							return err
-						}
+				game.fillChoices()
+				if !slices.ContainsFunc(game.Players[:game.seatCount()], func(p player) bool { return p.ID > 0 && p.Role == "" }) {
+					if err := game.chooseAI(); err != nil {
+						return err
 					}
-				} else {
-					game.refreshThreeVThreePool()
 				}
 			}
 			if err := game.save(ctx, tx); err != nil {

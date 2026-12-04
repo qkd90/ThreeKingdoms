@@ -1,10 +1,11 @@
 package main
 
 type cardInfo struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Type string `json:"type"`
-	Text string `json:"text"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Text  string `json:"text"`
+	Range int    `json:"range,omitempty"`
 }
 
 const (
@@ -55,6 +56,14 @@ var cards = []cardInfo{
 }
 
 var suitOrder = map[string]int{"spade": 0, "heart": 1, "club": 2, "diamond": 3}
+
+func init() {
+	for i := range cards {
+		if cards[i].Type == typeWeapon {
+			cards[i].Range = weaponRange(cards[i].ID)
+		}
+	}
+}
 
 type deckEntry struct {
 	kind string

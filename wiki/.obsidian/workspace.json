@@ -36,7 +36,7 @@
             }
           },
           {
-            "id": "836b0a3cb837d602",
+            "id": "daffe1cb355b934e",
             "type": "leaf",
             "state": {
               "type": "markdown",
@@ -218,9 +218,13 @@
       "bases:新建数据库": false
     }
   },
-  "active": "836b0a3cb837d602",
+  "active": "daffe1cb355b934e",
   "lastOpenFiles": [
     "规则说明.md",
+    "file:D:/github/ThreeKingdoms/AGENTS.md",
+    "规则说明.md.tmp.17948.1796387977247",
+    "规则说明.md.tmp.17948.1796387973953",
+    "玩法/3v3-组队.md.tmp.17948.1796387959338",
     "卡牌说明.md",
     "武将技能.md",
     "玩法/虎牢关.md",
@@ -229,7 +233,6 @@
     "玩法/1v1-好友对战.md",
     "玩法/1v1-单人对弈.md",
     "玩法",
-    "file:D:/github/ThreeKingdoms/AGENTS.md",
     "file:D:/github/ThreeKingdoms/wiki/卡牌说明.md",
     "file:D:/github/ThreeKingdoms/wiki/规则说明.md",
     "模型训练/CGM-ShiftBoost/模型说明.md",
@@ -247,14 +250,10 @@
     "模型训练/CGM-ShiftBoost/训练过程/重训对照.md",
     "模型训练/CGM-ShiftBoost/训练过程",
     "模型训练/CGM-ShiftBoost/全天偏移识别.md",
-    "模型训练/CGM-ShiftBoost/全天偏移测试结果.md",
     "使用与部署/部署.md.tmp.35764.1796284063678",
     "算法论文/Multidimensional continuous glucose.pdf",
     "算法论文/预测前沿探索.pdf",
     "算法论文/评估时序基础模型与多模态饮食上下文用于CGM预测.pdf",
-    "算法论文/Performance of continuous glucose monitoring-based meal detection algorithms in young healthy adults.pdf",
-    "算法论文/MetaboNet-Bench - A Multi-modal Benchmark for Glucose Forecasting in Type 1 Diabetes.pdf",
-    "算法论文/GlucoFM论文.pdf",
-    "算法论文/GlucoFM_双语对照翻译.pdf"
+    "算法论文/Performance of continuous glucose monitoring-based meal detection algorithms in young healthy adults.pdf"
   ]
 }

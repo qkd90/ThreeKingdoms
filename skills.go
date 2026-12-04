@@ -1278,16 +1278,11 @@ func (g *room) eliminate(source, target int) {
 		victor.IncarnationSkill = ""
 		g.record(victor.Name + " 因「断肠」失去全部武将技能")
 	}
-	if g.ThreeVThree != nil {
-		if target%threeVThreeTeamSize == 0 {
-			g.finish(g.victorySeat(target), target)
-			return
-		}
-		if killer >= 0 {
-			g.draw(killer, 3)
-			g.record(g.Players[killer].Name + " 击杀前锋，摸三张牌")
-		}
-	} else if !g.teamAlive(target) {
+	if g.ThreeVThree != nil && killer >= 0 {
+		g.draw(killer, 3)
+		g.record(fmt.Sprintf("%s 击杀 %s，摸三张牌", g.Players[killer].Name, p.Name))
+	}
+	if !g.teamAlive(target) {
 		g.finish(g.victorySeat(target), target)
 		return
 	}

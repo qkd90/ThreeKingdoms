@@ -645,10 +645,16 @@ func normalizeRoom(g *room) {
 	if g.Version == roomVersion {
 		if g.ThreeVThree != nil && g.OwnerID == 0 {
 			g.OwnerID = g.ownerID()
-			// 旧房间尚未决定选将顺序时，回到大厅等待房主开始。
-			if g.Phase == choosing && g.ThreeVThree.Stage == draftOrder {
-				g.Phase, g.ThreeVThree = waiting, &threeVThree{}
-				g.Revision++
+		}
+		// 旧版 3v3 的团队选将已改为各自选将，未选定武将的房间回到大厅重新开始。
+		if g.ThreeVThree != nil && g.Phase == choosing {
+			for i := range g.seatCount() {
+				if p := &g.Players[i]; p.ID != 0 && p.Role == "" && len(g.Choices[i]) == 0 {
+					g.Phase, g.ThreeVThree, g.Choices = waiting, &threeVThree{}, [seatLimit][]string{}
+					g.record("选将规则已更新，请房主重新开始")
+					g.Revision++
+					break
+				}
 			}
 		}
 		if g.Phase == choosing && g.ThreeVThree == nil && len(g.DisabledHeroes) == 0 {
@@ -706,6 +712,9 @@ func normalizeRoom(g *room) {
 
 func (g *room) maybeStartGame() {
 	if g.Phase != choosing {
+		return
+	}
+	if g.maybeStartThreeVThree() {
 		return
 	}
 	if g.TwoVTwo || g.Hulao != nil {
@@ -991,10 +1000,8 @@ func (g *room) applyAction(seat int, action move) error {
 		return g.removeComputer(seat, action)
 	case startThree:
 		return g.startThreeVThree(seat)
-	case draftOrder, draftPick, deployTeam, openBattle:
-		return g.applyThreeVThreeChoice(seat, action)
 	case "choose":
-		if g.Phase != choosing || self.Role != "" || g.ThreeVThree != nil {
+		if g.Phase != choosing || self.Role != "" {
 			return conflict("当前无法更换武将")
 		}
 		role := roleByID(action.Role)
@@ -1076,12 +1083,9 @@ func (g *room) applyAction(seat int, action move) error {
 		if !g.alive(seat) {
 			return conflict("你已阵亡，只能观战")
 		}
-		if g.ThreeVThree != nil && seat%threeVThreeTeamSize != 0 {
-			return conflict("只有主帅可以代表全队认输")
-		}
 		if g.ThreeVThree != nil {
 			g.Surrendered = true
-			g.record(threeVThreeTeamNames[g.teamIndex(seat)] + "主帅认输")
+			g.record(threeVThreeTeamNames[g.teamIndex(seat)] + "认输")
 			g.finish(g.victorySeat(seat), seat)
 			return nil
 		}
@@ -1536,22 +1540,6 @@ func (g *room) isComputer(seat int) bool {
 func (g *room) aiSeat() int {
 	switch g.Phase {
 	case choosing:
-		if m := g.ThreeVThree; m != nil {
-			if (m.Stage == draftOrder || m.Stage == draftPick) && len(m.Pool) == 0 {
-				return -1
-			}
-			if m.Stage == deployTeam {
-				for team, lineup := range m.Lineups {
-					seat := team * threeVThreeTeamSize
-					if len(lineup) == 0 && g.isComputer(seat) {
-						return seat
-					}
-				}
-			} else if seat := m.decisionSeat(); g.isComputer(seat) {
-				return seat
-			}
-			return -1
-		}
 		if g.Solo {
 			if g.Players[1].Role == "" {
 				return 1
@@ -1565,6 +1553,19 @@ func (g *room) aiSeat() int {
 		}
 	case playing:
 		if g.Pending {
+			if g.PendingKind == teamTurn {
+				// 行动权内有真人队友时等待其认领，避免电脑抢先行动。
+				available := g.threeVThreeAvailable(g.teamIndex(g.PendingTarget))
+				for _, seat := range available {
+					if !g.isComputer(seat) {
+						return -1
+					}
+				}
+				if len(available) > 0 {
+					return available[0]
+				}
+				return -1
+			}
 			t := g.PendingTarget
 			if !g.alive(t) {
 				return -1
@@ -1585,7 +1586,7 @@ func (g *room) aiSeat() int {
 }
 
 func (g *room) timedAISeat() int {
-	if g.Phase == playing || g.Phase == choosing && g.ThreeVThree != nil {
+	if g.Phase == playing {
 		return g.aiSeat()
 	}
 	return -1
@@ -1657,8 +1658,8 @@ type seatView struct {
 	Bot               bool           `json:"bot,omitempty"`
 	Rematch           bool           `json:"rematch,omitempty"`
 	Team              int            `json:"team,omitempty"`
-	Captain           bool           `json:"captain,omitempty"`
 	Acted             bool           `json:"acted,omitempty"`
+	Distance          int            `json:"distance,omitempty"`
 	CollateralTargets []int          `json:"collateralTargets,omitempty"`
 }
 
@@ -1751,7 +1752,9 @@ func pileCards(list []card) []pileCardView {
 func (g *room) skinTag() string {
 	var tag string
 	for i := range g.seatCount() {
-		tag += fmt.Sprintf("%d%s", i, g.Players[i].Skin)
+		if skin := g.Players[i].Skin; skin != "" {
+			tag += fmt.Sprintf("%d%s", i, skin)
+		}
 	}
 	return tag
 }
@@ -1835,15 +1838,13 @@ func (g *room) view(seat int) *roomView {
 			}
 		}
 		if m := g.ThreeVThree; m != nil {
-			sv.Team, sv.Captain, sv.Acted = g.teamIndex(i), g.Phase != waiting && i%threeVThreeTeamSize == 0, m.Acted[i]
-			if g.Phase == choosing && (m.Stage == openBattle || g.sameTeam(i, seat)) {
-				if lineup := m.Lineups[sv.Team]; len(lineup) == threeVThreeTeamSize {
-					sv.Role, sv.Ready = lineup[i%threeVThreeTeamSize], true
-				}
-			}
+			sv.Team, sv.Acted = g.teamIndex(i), m.Acted[i]
 		}
 		if (g.ThreeVThree != nil || g.Hulao != nil) && g.Phase == playing && p.Weapon != nil && g.alive(i) {
 			sv.CollateralTargets = g.collateralVictims(i)
+		}
+		if i != seat && g.Phase == playing && g.alive(i) && g.alive(seat) {
+			sv.Distance = g.distance(seat, i)
 		}
 		v.Seats = append(v.Seats, sv)
 	}
