@@ -4,3 +4,4 @@
 /*.exe
 /.hallmark/
 /.idea/
+/.deploy.env

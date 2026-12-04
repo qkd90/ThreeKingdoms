@@ -17,15 +17,21 @@ import (
 )
 
 const (
-	sessionCookie   = "jiangguan_session"
-	sessionDuration = 7 * 24 * time.Hour
+	sessionCookie    = "jiangguan_session"
+	sessionDuration  = 7 * 24 * time.Hour
+	defaultAIDelayMS = 2000
+	minAIDelayMS     = 1200
+	maxAIDelayMS     = 4000
+	aiDelayStepMS    = 200
 )
 
 var validName = regexp.MustCompile(`^[\p{L}\p{N}_-]{2,20}$`)
 
 type user struct {
-	ID   int64  `json:"-"`
-	Name string `json:"name"`
+	ID        int64  `json:"-"`
+	Name      string `json:"name"`
+	AIDelayMS int    `json:"aiDelayMs"`
+	IsAdmin   bool   `json:"isAdmin,omitempty"`
 }
 
 func (s *server) signIn(register bool) func(http.ResponseWriter, *http.Request) error {
@@ -50,14 +56,15 @@ func (s *server) signIn(register bool) func(http.ResponseWriter, *http.Request) 
 		}
 		ctx := r.Context()
 		loginName := strings.ToLower(name)
-		account := user{Name: name}
+		account := user{Name: name, AIDelayMS: defaultAIDelayMS}
 		salt := make([]byte, 16)
 		var expected []byte
 		if register {
 			rand.Read(salt)
 		} else {
-			err := s.db.QueryRowContext(ctx, `SELECT id, name, salt, password_hash FROM users WHERE login_name = ?`, loginName).
-				Scan(&account.ID, &account.Name, &salt, &expected)
+			err := s.db.QueryRowContext(ctx, `SELECT u.id, u.name, u.salt, u.password_hash, COALESCE(p.ai_delay_ms, ?)
+				FROM users u LEFT JOIN user_settings p ON p.user_id = u.id WHERE u.login_name = ?`, defaultAIDelayMS, loginName).
+				Scan(&account.ID, &account.Name, &salt, &expected, &account.AIDelayMS)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
@@ -111,6 +118,7 @@ func (s *server) signIn(register bool) func(http.ResponseWriter, *http.Request) 
 		if register {
 			status = http.StatusCreated
 		}
+		account.IsAdmin = s.isAdmin(ctx, account)
 		writeJSON(w, status, map[string]user{"user": account})
 		return nil
 	}
@@ -138,16 +146,38 @@ func (s *server) signedInUser(r *http.Request) (*user, error) {
 	}
 	hash := sha256.Sum256([]byte(cookie.Value))
 	var result user
-	err = s.db.QueryRowContext(r.Context(), `SELECT u.id, u.name FROM sessions s
-		JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, hash[:], time.Now().Unix()).
-		Scan(&result.ID, &result.Name)
+	err = s.db.QueryRowContext(r.Context(), `SELECT u.id, u.name, COALESCE(p.ai_delay_ms, ?) FROM sessions s
+		JOIN users u ON u.id = s.user_id LEFT JOIN user_settings p ON p.user_id = u.id
+		WHERE s.token_hash = ? AND s.expires_at > ?`, defaultAIDelayMS, hash[:], time.Now().Unix()).
+		Scan(&result.ID, &result.Name, &result.AIDelayMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	result.IsAdmin = s.isAdmin(r.Context(), result)
 	return &result, nil
+}
+
+func (s *server) saveSettings(w http.ResponseWriter, r *http.Request, account user) error {
+	var input struct {
+		AIDelayMS int `json:"aiDelayMs"`
+	}
+	if err := readJSON(w, r, &input); err != nil {
+		return err
+	}
+	delay := input.AIDelayMS
+	if delay < minAIDelayMS || delay > maxAIDelayMS || (delay-minAIDelayMS)%aiDelayStepMS != 0 {
+		return requestError{http.StatusBadRequest, "电脑行动间隔须为 1.2 至 4.0 秒，每档 0.2 秒"}
+	}
+	if _, err := s.db.ExecContext(r.Context(), `INSERT INTO user_settings(user_id, ai_delay_ms) VALUES (?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET ai_delay_ms = excluded.ai_delay_ms`, account.ID, delay); err != nil {
+		return err
+	}
+	account.AIDelayMS = delay
+	writeJSON(w, http.StatusOK, map[string]user{"user": account})
+	return nil
 }
 
 func (s *server) session(w http.ResponseWriter, r *http.Request) error {

@@ -18,39 +18,40 @@ const (
 )
 
 var cards = []cardInfo{
-	{ID: "slash", Name: "杀", Type: typeBasic, Text: "出牌阶段，对攻击范围内的一名其他角色使用，对其造成 1 点伤害；每回合限用一次。"},
-	{ID: "jink", Name: "闪", Type: typeBasic, Text: "抵消杀或万箭齐发；部分技能可将其他牌当闪使用。"},
-	{ID: "peach", Name: "桃", Type: typeBasic, Text: "出牌阶段回复 1 点体力；濒死时可使用桃自救。"},
-	{ID: "duel", Name: "决斗", Type: typeTrick, Text: "目标与你轮流打出杀，首先不出杀的一方受到另一方造成的 1 点伤害。"},
-	{ID: "ex_nihilo", Name: "无中生有", Type: typeTrick, Text: "摸两张牌。"},
-	{ID: "snatch", Name: "顺手牵羊", Type: typeTrick, Text: "获得距离 1 以内一名角色的一张牌。"},
-	{ID: "dismantlement", Name: "过河拆桥", Type: typeTrick, Text: "弃置距离 1 以内一名角色的一张牌。"},
-	{ID: "collateral", Name: "借刀杀人", Type: typeTrick, Text: "令一名装备武器的角色对其攻击范围内你指定的角色使用一张杀，否则获得其武器。"},
-	{ID: "nullification", Name: "无懈可击", Type: typeTrick, Text: "在锦囊牌生效前抵消之。"},
-	{ID: "amazing_grace", Name: "五谷丰登", Type: typeTrick, Text: "每名存活角色各摸一张牌。"},
-	{ID: "god_salvation", Name: "桃园结义", Type: typeTrick, Text: "所有已受伤的角色各回复 1 点体力。"},
-	{ID: "savage_assault", Name: "南蛮入侵", Type: typeTrick, Text: "其他角色须打出一张杀，否则受到 1 点伤害。"},
-	{ID: "archery_attack", Name: "万箭齐发", Type: typeTrick, Text: "其他角色须打出一张闪，否则受到 1 点伤害。"},
-	{ID: "indulgence", Name: "乐不思蜀", Type: typeDelayed, Text: "判定区。判定阶段判定，若不为红桃则跳过出牌阶段。"},
-	{ID: "lightning", Name: "闪电", Type: typeDelayed, Text: "判定区。判定阶段判定，若为黑桃 2–9 则受到 3 点雷电伤害，否则移动到下家的判定区。"},
-	{ID: "supply_shortage", Name: "兵粮寸断", Type: typeDelayed, Text: "判定区。判定阶段判定，若不为梅花则跳过摸牌阶段。"},
-	{ID: "crossbow", Name: "诸葛连弩", Type: typeWeapon, Text: "攻击范围 1。锁定技，出牌阶段你使用杀无次数限制。"},
-	{ID: "double_sword", Name: "雌雄双股剑", Type: typeWeapon, Text: "攻击范围 2。使用杀指定异性目标后，目标弃一张手牌，否则你摸一张牌。"},
-	{ID: "qinggang_sword", Name: "青釭剑", Type: typeWeapon, Text: "攻击范围 2。锁定技，你使用杀时无视目标防具。"},
-	{ID: "ice_sword", Name: "寒冰剑", Type: typeWeapon, Text: "攻击范围 2。杀造成伤害时，可防止此伤害，改为弃置目标两张牌。"},
-	{ID: "blade", Name: "青龙偃月刀", Type: typeWeapon, Text: "攻击范围 3。杀被闪抵消后，可对同一目标再使用一张杀。"},
-	{ID: "spear", Name: "丈八蛇矛", Type: typeWeapon, Text: "攻击范围 3。你可以将两张手牌当杀使用或打出。"},
-	{ID: "axe", Name: "贯石斧", Type: typeWeapon, Text: "攻击范围 3。杀被闪抵消后，可弃置两张牌使此杀依然造成伤害。"},
-	{ID: "halberd", Name: "方天画戟", Type: typeWeapon, Text: "攻击范围 4。使用的杀为你最后的手牌时，可额外指定至多两名目标。"},
-	{ID: "kylin_bow", Name: "麒麟弓", Type: typeWeapon, Text: "攻击范围 5。杀造成伤害时，可弃置目标的坐骑牌。"},
-	{ID: "eight_diagram", Name: "八卦阵", Type: typeArmor, Text: "防具。需要闪时自动判定，若为红色视为使用了闪。"},
-	{ID: "renwang_shield", Name: "仁王盾", Type: typeArmor, Text: "防具。锁定技，黑色的杀对你无效。"},
-	{ID: "jueying", Name: "绝影", Type: typeHorseUp, Text: "+1 坐骑。其他角色计算与你的距离 +1。"},
-	{ID: "dilu", Name: "的卢", Type: typeHorseUp, Text: "+1 坐骑。其他角色计算与你的距离 +1。"},
-	{ID: "zhuahuangfeidian", Name: "爪黄飞电", Type: typeHorseUp, Text: "+1 坐骑。其他角色计算与你的距离 +1。"},
-	{ID: "chitu", Name: "赤兔", Type: typeHorseDown, Text: "-1 坐骑。你计算与其他角色的距离 -1。"},
-	{ID: "dayuan", Name: "大宛", Type: typeHorseDown, Text: "-1 坐骑。你计算与其他角色的距离 -1。"},
-	{ID: "zixing", Name: "紫骍", Type: typeHorseDown, Text: "-1 坐骑。你计算与其他角色的距离 -1。"},
+	{ID: "slash", Name: "杀", Type: typeBasic, Text: "出牌阶段，对你攻击范围内的一名其他角色使用，你对该角色造成 1 点伤害。"},
+	{ID: "jink", Name: "闪", Type: typeBasic, Text: "以你为目标的【杀】生效前，对此【杀】使用，抵消此【杀】。"},
+	{ID: "peach", Name: "桃", Type: typeBasic, Text: "出牌阶段，对已受伤的你使用，令你回复 1 点体力；当一名角色处于濒死状态时，对该角色使用，令其回复 1 点体力。"},
+	{ID: "duel", Name: "决斗", Type: typeTrick, Text: "出牌阶段，对一名其他角色使用，由该角色开始，你与其轮流打出一张【杀】，然后首先未打出【杀】的角色受到另一名角色造成的 1 点伤害。"},
+	{ID: "ex_nihilo", Name: "无中生有", Type: typeTrick, Text: "出牌阶段，对你使用。你摸两张牌。"},
+	{ID: "snatch", Name: "顺手牵羊", Type: typeTrick, Text: "出牌阶段，对距离为 1 的一名区域里有牌的其他角色使用，你获得其区域里的一张牌。"},
+	{ID: "dismantlement", Name: "过河拆桥", Type: typeTrick, Text: "出牌阶段，对一名区域里有牌的其他角色使用，你弃置其区域里的一张牌。"},
+	{ID: "collateral", Name: "借刀杀人", Type: typeTrick, Text: "出牌阶段，对一名装备区里有武器牌的其他角色使用，除非该角色对其攻击范围内、由你选择的另一名角色使用一张【杀】，否则其将装备区里的武器牌交给你。"},
+	{ID: "nullification", Name: "无懈可击", Type: typeTrick, Text: "当一张锦囊牌对一名角色生效前或一张【无懈可击】生效前，对此牌使用，抵消此牌对该角色或该【无懈可击】的效果。"},
+	{ID: "amazing_grace", Name: "五谷丰登", Type: typeTrick, Text: "出牌阶段，对所有角色使用，你亮出牌堆顶等同于目标角色数的牌。每名目标角色获得其中的一张。"},
+	{ID: "god_salvation", Name: "桃园结义", Type: typeTrick, Text: "出牌阶段，对所有角色使用，每名目标角色回复 1 点体力。"},
+	{ID: "savage_assault", Name: "南蛮入侵", Type: typeTrick, Text: "出牌阶段，对所有其他角色使用，每名目标角色需打出一张【杀】，否则受到你造成的 1 点伤害。"},
+	{ID: "archery_attack", Name: "万箭齐发", Type: typeTrick, Text: "出牌阶段，对所有其他角色使用，每名目标角色需打出一张【闪】，否则受到你造成的 1 点伤害。"},
+	{ID: "iron_chain", Name: "铁索连环", Type: typeTrick, Text: "令一至两名角色各自切换连环状态。连环中的角色受到火焰或雷电伤害后，会解除连环并将这次伤害传给其他连环角色。"},
+	{ID: "indulgence", Name: "乐不思蜀", Type: typeDelayed, Text: "出牌阶段，对一名其他角色使用，将【乐不思蜀】置入该角色的判定区，若判定结果不为红桃，则其跳过出牌阶段。"},
+	{ID: "lightning", Name: "闪电", Type: typeDelayed, Text: "出牌阶段，对你使用；将【闪电】置入你的判定区，若判定结果为黑桃 2~9，则目标角色受到 3 点雷电伤害；若判定不为此结果，将之置入其下家的判定区。"},
+	{ID: "supply_shortage", Name: "兵粮寸断", Type: typeDelayed, Text: "出牌阶段，对距离为 1 的一名其他角色使用，将【兵粮寸断】置入该角色的判定区，若判定结果不为梅花，则其跳过摸牌阶段。"},
+	{ID: "crossbow", Name: "诸葛连弩", Type: typeWeapon, Text: "攻击范围：1；锁定技，你使用【杀】无次数限制。"},
+	{ID: "double_sword", Name: "雌雄双股剑", Type: typeWeapon, Text: "攻击范围：2；当你使用【杀】指定与你性别不同的一个目标后，你可以令其选择一项：1. 弃置一张手牌；2. 令你摸一张牌。"},
+	{ID: "qinggang_sword", Name: "青釭剑", Type: typeWeapon, Text: "攻击范围：2；锁定技，当你使用【杀】指定目标后，你令其防具对此【杀】无效。"},
+	{ID: "ice_sword", Name: "寒冰剑", Type: typeWeapon, Text: "攻击范围：2；当你使用【杀】对目标角色造成伤害时，若该角色有牌，则你可以防止此伤害，然后你依次弃置其两张牌。"},
+	{ID: "blade", Name: "青龙偃月刀", Type: typeWeapon, Text: "攻击范围：3；当你使用的【杀】被目标角色使用的【闪】抵消后，你可以对其使用一张【杀】。"},
+	{ID: "spear", Name: "丈八蛇矛", Type: typeWeapon, Text: "攻击范围：3；你可以将两张手牌当【杀】使用或打出。"},
+	{ID: "axe", Name: "贯石斧", Type: typeWeapon, Text: "攻击范围：3；当你使用的【杀】被目标角色使用的【闪】抵消后，你可以弃置两张牌，若如此做，此【杀】依然会造成伤害。"},
+	{ID: "halberd", Name: "方天画戟", Type: typeWeapon, Text: "攻击范围：4；锁定技，若你使用的【杀】是你最后的手牌，则此【杀】可以多选择两个目标。"},
+	{ID: "kylin_bow", Name: "麒麟弓", Type: typeWeapon, Text: "攻击范围：5；当你使用【杀】对目标角色造成伤害时，你可以弃置其装备区里的一张坐骑牌。"},
+	{ID: "eight_diagram", Name: "八卦阵", Type: typeArmor, Text: "锁定技，当你需要使用或打出【闪】时，你可以进行判定，若判定结果为红色，则你视为使用或打出一张【闪】。"},
+	{ID: "renwang_shield", Name: "仁王盾", Type: typeArmor, Text: "锁定技，黑色的【杀】对你无效。"},
+	{ID: "jueying", Name: "绝影", Type: typeHorseUp, Text: "装备后，其他角色计算与你的距离 +1。"},
+	{ID: "dilu", Name: "的卢", Type: typeHorseUp, Text: "装备后，其他角色计算与你的距离 +1。"},
+	{ID: "zhuahuangfeidian", Name: "爪黄飞电", Type: typeHorseUp, Text: "装备后，其他角色计算与你的距离 +1。"},
+	{ID: "chitu", Name: "赤兔", Type: typeHorseDown, Text: "装备后，你计算与其他角色的距离 -1。"},
+	{ID: "dayuan", Name: "大宛", Type: typeHorseDown, Text: "装备后，你计算与其他角色的距离 -1。"},
+	{ID: "zixing", Name: "紫骍", Type: typeHorseDown, Text: "装备后，你计算与其他角色的距离 -1。"},
 }
 
 var suitOrder = map[string]int{"spade": 0, "heart": 1, "club": 2, "diamond": 3}
@@ -133,6 +134,14 @@ func isDelayedKind(kind string) bool {
 func isEquipKind(kind string) bool {
 	switch cardByID(kind).Type {
 	case typeWeapon, typeArmor, typeHorseUp, typeHorseDown:
+		return true
+	}
+	return false
+}
+
+func isHorseKind(kind string) bool {
+	switch cardByID(kind).Type {
+	case typeHorseUp, typeHorseDown:
 		return true
 	}
 	return false

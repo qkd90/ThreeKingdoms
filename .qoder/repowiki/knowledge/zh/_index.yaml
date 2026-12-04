@@ -1,0 +1,50 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+commit: bdbb948b7c3650c3c761a3ecfb09b2de775cb4ef
+branch: main
+exported_at: "2026-12-04T05:23:44Z"
+modules:
+    root:
+        dir_name: 江关对弈游戏项目（Go 单服务 + Web 前端）
+        title: 江关对弈游戏项目（Go 单服务 + Web 前端）
+        scope:
+            - README.md
+            - AGENTS.md
+            - Dockerfile
+            - compose.yaml
+            - .dockerignore
+            - .gitignore
+        source_files: []
+        children:
+            - server
+            - web_client
+        depends_on: []
+        related_to: []
+    server:
+        dir_name: 三国杀在线对弈服务端（HTTP + SQLite）
+        title: 三国杀在线对弈服务端（HTTP + SQLite）
+        scope:
+            - main.go
+            - admin.go
+            - auth.go
+            - rooms.go
+            - game.go
+            - flow.go
+            - cards.go
+            - generals.go
+            - skill_actions.go
+            - skills.go
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_client:
+        dir_name: Web 前端客户端（江关对弈）
+        title: Web 前端客户端（江关对弈）
+        scope:
+            - web/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []

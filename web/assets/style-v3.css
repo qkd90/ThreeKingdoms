@@ -11,10 +11,11 @@
 .hand-dock { background: linear-gradient(180deg, transparent 0%, #2414095c 42%, #1f100a9e 100%); }
 
 /* 己方武将 + 技能牌匾（图 2 右下角） */
-.self-zone { display: grid; gap: 4px; align-content: end; min-width: 0; }
+.self-zone { display: grid; grid-template-columns: minmax(62px, .72fr) minmax(0, 1.28fr); gap: 6px; align-items: end; align-content: end; min-width: 0; }
+.self-portrait { grid-column: 2; position: relative; min-width: 0; }
 .self-skills {
   display: flex; flex-direction: column; flex-wrap: nowrap; gap: 4px;
-  align-items: stretch; justify-content: flex-end;
+  align-items: stretch; justify-content: flex-end; max-height: calc(var(--your-width) * 1.25); overflow-y: auto; scrollbar-width: thin;
 }
 .self-skills .skill-btn {
   min-height: 28px; padding: 4px 8px; border-radius: 4px; border: 1px solid #8a6a35;
@@ -105,6 +106,7 @@
 }
 
 @media (max-width: 900px) {
+  .self-zone { grid-template-columns: minmax(52px, .72fr) minmax(0, 1.28fr); gap: 4px; }
   .self-skills .skill-btn { font-size: 11px; padding: 3px 5px; min-height: 24px; }
   .arena { background-position: center; }
 }

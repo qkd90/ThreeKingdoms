@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -40,7 +41,7 @@ func TestTrustedProxyOrigin(t *testing.T) {
 
 func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
-	start := func() (*httptest.Server, func()) {
+	start := func() (*httptest.Server, *sql.DB, func()) {
 		t.Helper()
 		db, err := openDatabase(context.Background(), dir)
 		if err != nil {
@@ -53,9 +54,9 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 			db.Close()
 		}
 		t.Cleanup(close)
-		return host, close
+		return host, db, close
 	}
-	host, close := start()
+	host, db, close := start()
 	newClient := func() *http.Client {
 		t.Helper()
 		jar, err := cookiejar.New(nil)
@@ -110,6 +111,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	}
 	owner, guest, stranger := newClient(), newClient(), newClient()
 	call(owner, "GET", "/api/room", nil, 401, "")
+	call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": maxAIDelayMS}, 401, "")
 	for _, signup := range []struct {
 		client *http.Client
 		name   string
@@ -119,6 +121,10 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 			t.Fatal("会话 Cookie 缺少 HttpOnly")
 		}
 	}
+	call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": minAIDelayMS - 1}, 400, "")
+	call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": defaultAIDelayMS + 1}, 400, "")
+	call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": maxAIDelayMS}, 200, "")
+	call(guest, "POST", "/api/settings", map[string]int{"aiDelayMs": minAIDelayMS}, 200, "")
 	open, _ := call(owner, "POST", "/api/room", nil, 201, "")
 	entry := map[string]string{"code": strings.ToLower(open.Code)}
 	withComputer := act(owner, open, move{Action: "add-ai"}, 200)
@@ -142,11 +148,22 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	}
 	act(stranger, together, move{Action: "surrender"}, 404)
 	act(owner, open, move{Action: "choose", Role: "dianwei"}, 409)
+	// 开局手牌断言固定为普通摸牌，跳过可能从技能额外获得牌的武将。
+	ordinaryOpening := func(choices []string) string {
+		t.Helper()
+		for _, role := range choices {
+			if role != "zhouyu" && role != "zhenji" && role != "zuoci" {
+				return role
+			}
+		}
+		t.Fatal("没有普通开局摸牌的候选武将")
+		return ""
+	}
 	ownerPick := get(owner)
 	if len(ownerPick.Choices) != 5 {
 		t.Fatalf("选将阶段应分发 5 名候选武将: %+v", ownerPick.Choices)
 	}
-	act(owner, ownerPick, move{Action: "choose", Role: ownerPick.Choices[0]}, 200)
+	act(owner, ownerPick, move{Action: "choose", Role: ordinaryOpening(ownerPick.Choices)}, 200)
 	guestView := get(guest)
 	if !guestView.Rival.Ready || guestView.Rival.Role != "" || guestView.Rival.HP != 0 {
 		t.Fatalf("开局前泄露了对手所选角色: %+v", guestView.Rival)
@@ -154,7 +171,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	if len(guestView.Choices) != 5 {
 		t.Fatalf("每位玩家应有自己的 5 名候选: %+v", guestView.Choices)
 	}
-	act(guest, guestView, move{Action: "choose", Role: guestView.Choices[0]}, 200)
+	act(guest, guestView, move{Action: "choose", Role: ordinaryOpening(guestView.Choices)}, 200)
 	ownerView, headers := call(owner, "GET", "/api/room", nil, 200, "")
 	guestView = get(guest)
 	if etag := headers.Get("ETag"); etag != "" {
@@ -217,7 +234,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	endWithDiscards(second, secondView)
 	prior := get(owner)
 	close()
-	host, _ = start()
+	host, db, _ = start()
 	if resumed := get(owner); !reflect.DeepEqual(prior, resumed) {
 		t.Fatalf("重启后牌局变化: %+v", resumed)
 	}
@@ -273,7 +290,35 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		}
 		solo = act(owner, solo, move{Action: "end", DiscardID: ids}, 200)
 	}
-	for responses := 0; responses < 16 && solo.Responding; responses++ {
+	checkedPace := false
+	for steps := 0; steps < 80 && (solo.AIWaitMS != nil || solo.Responding); steps++ {
+		if solo.AIWaitMS != nil {
+			if !checkedPace {
+				if *solo.AIWaitMS <= int64(defaultAIDelayMS) || *solo.AIWaitMS > int64(maxAIDelayMS) {
+					t.Fatalf("重启后未应用房主保存的电脑间隔: %d 毫秒", *solo.AIWaitMS)
+				}
+				if early := act(owner, solo, move{Action: "advance-ai"}, 200); early.Revision != solo.Revision {
+					t.Fatal("等待结束前不应推进电脑行动")
+				}
+			}
+			// 让当前等待到期，避免房间流程测试依赖实际睡眠。
+			if _, err := db.Exec(`UPDATE rooms SET state = CAST(json_set(CAST(state AS TEXT), '$.AINextAt', 0) AS BLOB)
+				WHERE code = ?`, solo.Code); err != nil {
+				t.Fatal(err)
+			}
+			next := act(owner, solo, move{Action: "advance-ai"}, 200)
+			if next.Revision != solo.Revision+1 {
+				t.Fatalf("到期的电脑行动应恰好推进一个版本: %d → %d", solo.Revision, next.Revision)
+			}
+			if !checkedPace {
+				if duplicate := act(owner, solo, move{Action: "advance-ai"}, 200); duplicate.Revision != next.Revision {
+					t.Fatal("重复推进请求不应再次执行电脑行动")
+				}
+				checkedPace = true
+			}
+			solo = next
+			continue
+		}
 		response := move{Action: "accept"}
 		for _, c := range solo.Hand {
 			if c.Playable {
@@ -283,7 +328,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		}
 		solo = act(owner, solo, response, 200)
 	}
-	if solo.Phase != playing || solo.Pending || !solo.YourTurn || solo.TurnNumber < 2 {
+	if !checkedPace || solo.Phase != playing || solo.Pending || !solo.YourTurn || solo.TurnNumber < 2 {
 		t.Fatalf("电脑回合或响应后没有交还行动权: %+v", solo)
 	}
 	solo = act(owner, solo, move{Action: "surrender"}, 200)

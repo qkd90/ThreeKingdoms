@@ -11,8 +11,20 @@ func (g *room) applyPending(seat int, action move) error {
 	if seat != g.PendingTarget {
 		return requestError{http.StatusConflict, "请等待其他角色响应"}
 	}
+	if g.PendingKind == teamTurn {
+		if action.Action != teamTurn || !slices.Contains(g.threeVThreeAvailable(g.teamIndex(seat)), action.Target) {
+			return requestError{http.StatusBadRequest, "请选择本轮尚未行动的己方角色"}
+		}
+		m := g.ThreeVThree
+		m.RegularSeat, m.Acted[action.Target] = action.Target, true
+		g.startTurn(action.Target)
+		return nil
+	}
 	if action.Action == "skill" {
 		return g.useSkill(seat, action)
+	}
+	if action.Action == "grace" {
+		return g.pickGrace(seat, action.CardID)
 	}
 	if action.Action == "question" {
 		if g.PendingKind != "guhuo" {
@@ -22,6 +34,21 @@ func (g *room) applyPending(seat int, action move) error {
 		return nil
 	}
 	if action.Action == "accept" {
+		if g.PendingKind == "yijue" {
+			return requestError{http.StatusConflict, "请展示一张手牌"}
+		}
+		if g.PendingKind == "liyu-duel" {
+			return requestError{http.StatusConflict, "请选择利驭的决斗目标"}
+		}
+		if g.PendingKind == "quhu-damage" {
+			return requestError{http.StatusConflict, "请选择驱虎的伤害目标"}
+		}
+		if g.PendingKind == "benghuai" {
+			return requestError{http.StatusConflict, "请选择崩坏的结算方式"}
+		}
+		if g.PendingKind == "jushou-pick" {
+			return requestError{http.StatusConflict, "请选择据守需处理的一张手牌"}
+		}
 		g.acceptPending(seat)
 		return nil
 	}
@@ -30,21 +57,73 @@ func (g *room) applyPending(seat int, action move) error {
 	}
 	self := &g.Players[seat]
 	index := slices.IndexFunc(self.Hand, func(c card) bool { return c.ID == action.CardID })
-	if index < 0 {
-		return requestError{http.StatusBadRequest, "这张牌不在你的手牌中"}
+	var played card
+	if index >= 0 {
+		played = self.Hand[index]
+	} else {
+		for _, c := range self.equipment() {
+			if c.ID == action.CardID && g.canRespondWithEquipment(seat, c) {
+				played = c
+				break
+			}
+		}
+		if played.ID == 0 {
+			return requestError{http.StatusBadRequest, "这张牌不能用于当前响应"}
+		}
 	}
-	played := self.Hand[index]
 	eff := g.playableAs(seat, played)
 	if eff == "" {
 		return requestError{http.StatusConflict, "这张牌不能用于当前响应"}
 	}
-	self.Hand = slices.Delete(self.Hand, index, index+1)
+	chaosTarget := -1
+	if g.PendingKind == "luanwu" {
+		targets := g.chaosTargets(seat)
+		switch {
+		case len(targets) == 1:
+			chaosTarget = targets[0]
+		case slices.Contains(targets, action.Target):
+			chaosTarget = action.Target
+		default:
+			return requestError{http.StatusBadRequest, "请选择一名距离最近且可被杀指定的角色"}
+		}
+	}
+	if g.PendingKind == "yijue" {
+		owner := g.PendingSource
+		g.record(fmt.Sprintf("%s 为「义绝」展示了 %s%s", self.Name, suitName(g.effectiveSuit(seat, played)), rankName(played.rank())))
+		if g.isBlack(seat, played) {
+			self.YijueTurn = g.TurnNumber + 1
+			g.record(self.Name + " 本回合不能使用或打出手牌，非锁定技失效")
+			g.advancePending()
+		} else {
+			g.removeCard(seat, played)
+			g.receiveCards(owner, played)
+			g.onCardLost(seat, played)
+			if self.HP < self.MaxHP {
+				g.setPending(pendingState{Kind: "yijue-heal", Source: seat, Target: owner, Aim: seat, Declared: "yijue"})
+			} else {
+				g.advancePending()
+			}
+		}
+		return nil
+	}
+	if index >= 0 {
+		self.Hand = slices.Delete(self.Hand, index, index+1)
+	} else {
+		g.takeSlot(seat, played)
+	}
 	g.record(fmt.Sprintf("%s 打出「%s」", self.Name, cardByID(played.Kind).Name))
 	target := seat
-	if eff == "strike" && g.PendingKind != "collateral" {
+	switch g.PendingKind {
+	case "strike", "archery", "savage", "duel", "luanwu", "tiaoxin", "collateral", "nullify":
 		target = g.PendingSource
 	}
-	g.recordCombat(combatEvent{Source: seat, Target: target, Card: played.Kind, Response: true})
+	if chaosTarget >= 0 {
+		target = chaosTarget
+	}
+	if g.hasSkill(seat, "longdan") && ((eff == "jink" && played.Kind == "slash") || (eff == "slash" && played.Kind == "jink")) {
+		g.chongzhen(seat, target)
+	}
+	g.recordCombat(combatEvent{Source: seat, Target: target, Card: played.Kind, Suit: played.suit(), Rank: played.rank(), Response: true})
 	if g.PendingKind == "nullify" {
 		owner, asked := g.PendingSource, g.PendingTarget
 		aim, decl := g.PendingAim, g.PendingDeclared
@@ -59,19 +138,28 @@ func (g *room) applyPending(seat int, action move) error {
 		return nil
 	}
 	g.Discard = append(g.Discard, played)
-	g.afterHandLost(seat)
-	g.yajiaoCheck(seat, played)
+	if index >= 0 {
+		g.afterHandLost(seat)
+		g.yajiaoCheck(seat, played)
+	}
 	g.onCardLost(seat, played)
 	kind := g.PendingKind
 	switch kind {
+	case "double_sword":
+		g.record(fmt.Sprintf("%s 为「雌雄双股剑」弃置一张手牌", self.Name))
+		g.advancePending()
+		return nil
 	case "strike", "archery":
 		if g.PendingGuard > 1 {
 			g.PendingGuard--
 			return nil
 		}
 		source := g.PendingSource
-		g.advancePending()
+		g.Pending = false
 		g.afterGuard(source, seat, played, kind)
+		if !g.Pending {
+			g.advancePending()
+		}
 	case "savage":
 		g.advancePending()
 	case "duel":
@@ -90,18 +178,42 @@ func (g *room) applyPending(seat int, action move) error {
 			guard = 2
 		}
 		g.PendingGuard = guard
-	case "luanwu", "tiaoxin":
-		g.advancePending()
+	case "luanwu":
+		g.Pending = false
+		g.startAttack(seat, chaosTarget, &played)
+		if !g.Pending {
+			g.advancePending()
+		}
 	case "collateral":
 		if eff != "slash" {
-			return requestError{http.StatusConflict, "借刀杀人需要打出杀"}
+			return requestError{http.StatusConflict, "当前响应需要打出杀"}
+		}
+		victim := g.PendingAim
+		g.Pending = false
+		if victim >= 0 && g.alive(victim) {
+			g.startAttack(seat, victim, &played)
+		}
+		if !g.Pending {
+			g.advancePending()
+		}
+	case "tiaoxin":
+		if eff != "slash" {
+			return requestError{http.StatusConflict, "当前响应需要打出杀"}
 		}
 		source := g.PendingSource
-		g.advancePending()
+		g.Pending = false
 		g.startAttack(seat, source, &played)
+		if !g.Pending {
+			g.advancePending()
+		}
 	case "dying":
-		g.heal(seat, 1)
-		if g.Players[seat].HP > 0 {
+		dying := g.PendingAim
+		g.heal(dying, 1)
+		g.record(fmt.Sprintf("%s 用「%s」救了 %s", self.Name, cardByID(played.Kind).Name, g.Players[dying].Name))
+		if g.Players[dying].HP > 0 {
+			g.PendingQueue = slices.DeleteFunc(g.PendingQueue, func(spec pendingState) bool {
+				return spec.Kind == "dying" && spec.Aim == dying
+			})
 			g.advancePending()
 		}
 	}
@@ -118,7 +230,7 @@ func (g *room) yajiaoCheck(seat int, played card) {
 	}
 	g.record(g.Players[seat].Name + " 发动「涯角」，展示牌堆顶一张牌")
 	if cardByID(revealed.Kind).Type == cardByID(played.Kind).Type {
-		g.Players[seat].Hand = append(g.Players[seat].Hand, revealed)
+		g.receiveCards(seat, revealed)
 		g.record("「涯角」获得同类别的一张牌")
 		return
 	}
@@ -134,7 +246,33 @@ func (g *room) acceptPending(seat int) {
 		g.resolveNullify()
 		return
 	case "dying":
-		g.eliminate(source, seat)
+		dying := g.PendingAim
+		if slices.ContainsFunc(g.PendingQueue, func(spec pendingState) bool {
+			return spec.Kind == "dying" && spec.Aim == dying
+		}) {
+			g.advancePending()
+			return
+		}
+		g.Pending = false
+		g.eliminate(source, dying)
+		if g.Phase == playing && !g.Pending {
+			g.advancePending()
+		}
+		return
+	case "double_sword":
+		g.draw(source, 1)
+		g.record(fmt.Sprintf("「雌雄双股剑」：%s 摸一张牌", g.Players[source].Name))
+		g.advancePending()
+		return
+	case "grace":
+		if c, ok := g.aiGracePick(); ok {
+			g.takeGraceCard(seat, slices.IndexFunc(g.GracePool, func(x card) bool { return x.ID == c.ID }))
+		}
+		g.advancePending()
+		return
+	case "shensu-judge", "qiaobian-judge":
+		g.resetPending()
+		g.finishPreparation(seat)
 		return
 	case "guhuo":
 		g.PendingCard = nil
@@ -144,11 +282,19 @@ func (g *room) acceptPending(seat int) {
 		}
 		return
 	}
-	g.advancePending()
+	g.Pending = false
 	switch kind {
 	case "strike", "archery", "savage", "duel":
+		if kind == "duel" && source >= 0 && g.alive(source) && g.Players[source].Luoyi {
+			damage++
+		}
 		g.damage(source, seat, damage, kind)
+	case "tianxiang":
+		g.dealDamage(source, seat, damage, declared, false, g.PendingPropagated)
 	case "luanwu":
+		g.loseHP(seat, 1)
+	case "fanjian":
+		g.record(g.Players[seat].Name + " 因「反间」选择失去 1 点体力")
 		g.loseHP(seat, 1)
 	case "tiaoxin":
 		g.record(g.Players[seat].Name + " 未打出杀")
@@ -157,14 +303,28 @@ func (g *room) acceptPending(seat int) {
 		if w := g.Players[seat].Weapon; w != nil {
 			c := *w
 			g.takeSlot(seat, c)
-			g.Players[source].Hand = append(g.Players[source].Hand, c)
+			g.receiveCards(source, c)
 			g.record(fmt.Sprintf("%s 未使用杀，「%s」交给了 %s", g.Players[seat].Name, cardByID(c.Kind).Name, g.Players[source].Name))
 		}
+	}
+	if !g.Pending {
+		g.advancePending()
 	}
 }
 
 func (g *room) endTurn(seat int, discardIDs []int) error {
+	if g.zhuhaiTrigger(seat) {
+		g.ResumeEnd = true
+		g.ResumeDiscard = discardIDs
+		return nil
+	}
 	p := &g.Players[seat]
+	if !p.SkipDiscard && !slices.Contains(p.UsedSkills, "discard-phase-entry") && g.offerPhaseSkill(seat, "discard") {
+		p.UsedSkills = append(p.UsedSkills, "discard-phase-entry")
+		g.ResumeEnd = true
+		g.ResumeDiscard = discardIDs
+		return nil
+	}
 	limit := g.handLimitFor(seat)
 	excess := max(0, len(p.Hand)-limit)
 	if len(discardIDs) != excess {
@@ -193,35 +353,45 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 	if g.Phase != playing {
 		return nil
 	}
-	g.changeIncarnation(seat)
-	next := g.nextSeat(seat)
-	if p.ExtraTurn {
-		p.ExtraTurn = false
-		next = seat
+	g.offerQingjian()
+	if g.Pending {
+		g.ResumeNextTurn = true
+		return nil
 	}
-	g.startTurn(next)
+	g.changeIncarnation(seat)
+	g.startTurn(g.nextTurnSeat(seat))
 	return nil
 }
 
 func (g *room) afterTurn(seat int) {
 	p := &g.Players[seat]
-	if p.Jushou {
-		p.FaceDown = true
-		g.record(p.Name + " 发动「据守」，将武将牌翻面")
+	if p.Jushou || g.hasSkill(seat, "jushou") {
+		kind := "jushou-offer"
+		if p.Jushou {
+			kind = "jushou-pick"
+			p.FaceDown = !p.FaceDown
+			g.draw(seat, 4)
+		}
+		p.Jushou = false
+		if kind == "jushou-offer" || len(p.Hand) > 0 {
+			g.setPending(pendingState{Kind: kind, Source: seat, Target: seat, Aim: seat, Declared: "jushou"})
+		}
 	}
-	if g.hasSkill(seat, "benghuai") && p.HP > g.maxEnemyHP(seat) {
-		g.record(p.Name + " 触发「崩坏」")
-		if p.HP > 1 {
-			g.loseHP(seat, 1)
-		} else {
-			p.MaxHP--
-			p.HP = min(p.HP, p.MaxHP)
-			g.checkDeath(seat, seat)
+	if g.hasSkill(seat, "benghuai") {
+		for other := range g.seatCount() {
+			if other != seat && g.alive(other) && g.Players[other].HP < p.HP {
+				g.record(p.Name + " 触发「崩坏」")
+				g.setPending(pendingState{Kind: "benghuai", Source: seat, Target: seat, Aim: seat, Declared: "benghuai"})
+				break
+			}
 		}
 	}
 	if g.hasSkill(seat, "biyue") && g.Phase == playing {
 		g.draw(seat, 1)
 		g.record(p.Name + " 发动「闭月」，摸一张牌")
+	}
+	if g.Phase == playing && g.alive(seat) {
+		g.awakenQinxue(seat)
 	}
 	if g.hasSkill(seat, "tishen") {
 		p.TishenHP = p.HP
@@ -242,11 +412,11 @@ func (g *room) afterTurn(seat int) {
 	owner := &g.Players[holder]
 	returned := g.TurnDiscards[0]
 	g.removeDiscard(returned)
-	p.Hand = append(p.Hand, returned)
+	g.receiveCards(seat, returned)
 	g.record(owner.Name + " 发动「固政」，返还一张弃牌")
 	for _, c := range g.TurnDiscards[1:] {
 		g.removeDiscard(c)
-		owner.Hand = append(owner.Hand, c)
+		g.receiveCards(holder, c)
 	}
 	if len(g.TurnDiscards) > 1 {
 		g.record(fmt.Sprintf("%s 获得其余 %d 张弃牌", owner.Name, len(g.TurnDiscards)-1))
@@ -254,21 +424,37 @@ func (g *room) afterTurn(seat int) {
 }
 
 func (g *room) startTurn(seat int) {
-	for steps := 0; steps < g.seatCount()*2+2; steps++ {
+	for steps := 0; steps < g.seatCount()*2+2 && g.Phase == playing; steps++ {
+		if seat == -1 && g.ThreeVThree != nil {
+			seat = g.nextThreeVThreeTurn()
+			if seat == -1 {
+				return
+			}
+		}
 		if !g.alive(seat) {
-			seat = g.nextSeat(seat)
+			if g.ThreeVThree != nil {
+				seat = g.nextTurnSeat(seat)
+			} else {
+				seat = g.nextSeat(seat)
+			}
 			continue
 		}
 		g.clearPending()
 		g.Turn, g.TurnNumber = seat, g.TurnNumber+1
 		g.AwaitingDraw = false
 		g.TurnDiscards = nil
+		g.ZhuhaiDone = false
+		g.ResumeEnd = false
+		g.ResumeNextTurn = false
+		g.QingjianBonus = 0
 		p := &g.Players[seat]
 		p.UsedSkills = nil
 		p.SlashUsed = 0
 		p.ExtraSlash = 0
 		p.SlashPlayed = false
 		p.NoStrike = false
+		p.TianyiWon = false
+		p.QiangxiTargets = nil
 		p.Drunk = false
 		p.SkipDiscard = false
 		p.SkipPlay = false
@@ -278,11 +464,12 @@ func (g *room) startTurn(seat int) {
 		p.Zhaxiang = false
 		p.Luoyi = false
 		p.HandGiven = 0
+		p.DealtDamage = false
 		g.record(fmt.Sprintf("第 %d 回合，轮到 %s", g.TurnNumber, p.Name))
 		if p.FaceDown {
 			p.FaceDown = false
 			g.record(p.Name + " 翻至正面并跳过本回合")
-			seat = g.nextSeat(seat)
+			seat = g.nextTurnSeat(seat)
 			continue
 		}
 		g.changeIncarnation(seat)
@@ -307,32 +494,63 @@ func (g *room) startTurn(seat int) {
 		if g.Phase != playing {
 			return
 		}
-		g.judgePhase(seat)
-		if g.Phase != playing || !g.alive(seat) {
-			return
+		if !g.offerPhaseSkill(seat, "judge") {
+			g.finishPreparation(seat)
 		}
-		count := 2
-		if g.TurnNumber == 1 {
-			count = 1
-		}
-		if g.hasSkill(seat, "yingzi") {
-			count++
-		}
-		if p.SkipDraw {
-			p.SkipDraw = false
-			count = 0
-		}
-		g.DrawCount = count
-		if count == 0 {
-			return
-		}
-		if len(g.drawSkillActions(seat)) > 0 {
-			g.AwaitingDraw = true
-			return
-		}
-		g.normalDraw(seat)
 		return
 	}
+}
+
+func (g *room) offerPhaseSkill(seat int, phase string) bool {
+	if g.Pending || (phase == "play" && g.Players[seat].SkipPlay) {
+		return false
+	}
+	for _, skill := range []string{"shensu", "qiaobian"} {
+		if !g.hasSkill(seat, skill) {
+			continue
+		}
+		g.setPending(pendingState{Kind: skill + "-" + phase, Source: seat, Target: seat, Aim: seat, Declared: skill})
+		if len(g.skillActions(seat)) > 0 {
+			return true
+		}
+		g.resetPending()
+	}
+	return false
+}
+
+func (g *room) finishPreparation(seat int, skipJudge ...bool) {
+	if len(skipJudge) == 0 || !skipJudge[0] {
+		g.judgePhase(seat)
+	}
+	if g.Phase != playing || !g.alive(seat) {
+		return
+	}
+	if g.Pending {
+		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-judgment", Target: seat})
+		return
+	}
+	p := &g.Players[seat]
+	count := 2
+	if g.TurnNumber == 1 && g.ThreeVThree == nil {
+		count = 1
+	}
+	if g.hasSkill(seat, "yingzi") {
+		count++
+	}
+	if p.SkipDraw {
+		p.SkipDraw = false
+		count = 0
+	}
+	g.DrawCount = count
+	if count == 0 {
+		g.offerPhaseSkill(seat, "play")
+		return
+	}
+	if len(g.drawSkillActions(seat)) > 0 {
+		g.AwaitingDraw = true
+		return
+	}
+	g.normalDraw(seat)
 }
 
 func (g *room) judgePhase(seat int) {
@@ -344,8 +562,9 @@ func (g *room) judgePhase(seat int) {
 			if danger {
 				g.Discard = append(g.Discard, c)
 				g.record(p.Name + " 的「闪电」生效")
+				g.LastDamageCard = &c
 				g.damage(-1, seat, 3, "thunder")
-				if g.Phase != playing || !g.alive(seat) {
+				if g.Phase != playing || !g.alive(seat) || g.Pending {
 					return
 				}
 			} else {
@@ -387,16 +606,54 @@ func (g *room) judgePhase(seat int) {
 
 func (g *room) normalDraw(seat int) {
 	g.AwaitingDraw = false
+	drawing := g.DrawingSeat
+	g.DrawingSeat = seat + 1
 	g.draw(seat, g.DrawCount)
+	g.DrawingSeat = drawing
+	g.offerPhaseSkill(seat, "play")
 }
 
 func (g *room) draw(seat, count int) {
+	var drawn []card
 	for range count {
 		c, ok := g.takeTop()
 		if !ok {
-			return
+			break
 		}
-		g.Players[seat].Hand = append(g.Players[seat].Hand, c)
+		drawn = append(drawn, c)
+	}
+	g.receiveCards(seat, drawn...)
+}
+
+func (g *room) receiveCards(seat int, cards ...card) {
+	if len(cards) == 0 {
+		return
+	}
+	p := &g.Players[seat]
+	p.Hand = append(p.Hand, cards...)
+	if g.Phase == playing && g.TurnNumber > 0 && g.DrawingSeat != seat+1 &&
+		p.QingjianTurn != g.TurnNumber+1 && g.hasSkill(seat, "qingjian") && !slices.Contains(g.QingjianQueue, seat) {
+		g.QingjianQueue = append(g.QingjianQueue, seat)
+	}
+}
+
+func (g *room) offerQingjian() {
+	if g.Phase != playing || (g.Pending && g.PendingKind == "qingjian") {
+		return
+	}
+	for len(g.QingjianQueue) > 0 {
+		seat := g.QingjianQueue[0]
+		g.QingjianQueue = g.QingjianQueue[1:]
+		p := &g.Players[seat]
+		if !g.alive(seat) || p.QingjianTurn == g.TurnNumber+1 || !g.hasSkill(seat, "qingjian") ||
+			len(p.Hand)+len(p.equipment()) == 0 || !g.hasOtherSeat(seat, func(int) bool { return true }) {
+			continue
+		}
+		if g.Pending {
+			g.PendingQueue = append([]pendingState{g.currentSpec()}, g.PendingQueue...)
+		}
+		g.setPending(pendingState{Kind: "qingjian", Source: seat, Target: seat, Aim: seat, Declared: "qingjian"})
+		return
 	}
 }
 
@@ -441,8 +698,30 @@ func (g *room) recordCombat(event combatEvent) {
 /* ---------------- AI ---------------- */
 
 func (g *room) aiSkillTarget(seat int, action skillAction) int {
+	if len(action.EligibleTargets) > 0 {
+		if foe := g.defaultEnemy(seat); slices.Contains(action.EligibleTargets, foe) {
+			return foe
+		}
+		return action.EligibleTargets[0]
+	}
+	if action.Choice == "slash" {
+		if target := g.aiAttackTarget(seat); target >= 0 {
+			return target
+		}
+		if action.ID == "wusheng" {
+			for _, target := range g.enemies(seat) {
+				if !g.slashProhibited(seat, target) && !(g.hasSkill(target, "kongcheng") && len(g.Players[target].Hand) == 0) {
+					return target
+				}
+			}
+		}
+	}
 	switch action.Aim {
 	case "enemy":
+		if t := g.defaultEnemy(seat); t >= 0 {
+			return t
+		}
+	case "any":
 		if t := g.defaultEnemy(seat); t >= 0 {
 			return t
 		}
@@ -457,10 +736,13 @@ func (g *room) aiSkillTarget(seat int, action skillAction) int {
 func (g *room) aiAttackTarget(seat int) int {
 	best, bestHP := -1, 0
 	for _, foe := range g.enemies(seat) {
-		if g.distance(seat, foe) > g.attackRange(seat) {
+		if !(g.Turn == seat && g.Players[seat].TianyiWon) && g.distance(seat, foe) > g.attackRange(seat) {
 			continue
 		}
 		if g.hasSkill(foe, "kongcheng") && len(g.Players[foe].Hand) == 0 {
+			continue
+		}
+		if g.slashProhibited(seat, foe) {
 			continue
 		}
 		hp := g.Players[foe].HP
@@ -471,247 +753,338 @@ func (g *room) aiAttackTarget(seat int) int {
 	return best
 }
 
-func (g *room) runAI() error {
-	if !g.Solo && !g.TwoVTwo {
-		return nil
-	}
-	for steps := 0; steps < 1200; steps++ {
+func (g *room) chooseAI() error {
+	for g.Phase == choosing {
+		if m := g.ThreeVThree; m != nil {
+			seat := m.decisionSeat()
+			action := move{Action: m.Stage}
+			if m.Stage == deployTeam {
+				for team, lineup := range m.Lineups {
+					if len(lineup) == 0 && g.isComputer(team*threeVThreeTeamSize) {
+						seat = team * threeVThreeTeamSize
+						action.Roles = m.Picks[team][:threeVThreeTeamSize]
+						break
+					}
+				}
+			}
+			if !g.isComputer(seat) {
+				return nil
+			}
+			switch m.Stage {
+			case draftPick:
+				action.Role = m.Pool[rand.IntN(len(m.Pool))]
+			case openBattle:
+				action.Target = seat
+			}
+			if err := g.applyThreeVThreeChoice(seat, action); err != nil {
+				return err
+			}
+			continue
+		}
 		seat := g.aiSeat()
 		if seat < 0 {
-			return nil
+			break
 		}
-		if g.Phase == choosing {
-			pool := g.Choices[seat]
-			if len(pool) == 0 {
-				for i := range roles {
-					pool = append(pool, roles[i].ID)
-				}
-			}
-			role := pool[rand.IntN(len(pool))]
-			if err := g.apply(seat, move{Action: "choose", Role: role}); err != nil {
-				return err
-			}
-			continue
-		}
-		if g.Phase != playing {
-			return nil
-		}
-		self := &g.Players[seat]
-		if g.Pending {
-			if g.PendingKind == "guhuo" && self.HP > 1 {
-				if err := g.apply(seat, move{Action: "question"}); err != nil {
-					return err
-				}
-				continue
-			}
-			actions := g.skillActions(seat)
-			if len(actions) > 0 {
-				ids := g.aiSkillCards(seat, actions[0])
-				action := move{Action: "skill", Skill: actions[0].ID, Choice: actions[0].Choice, CardIDs: ids, Target: g.aiSkillTarget(seat, actions[0])}
-				if err := g.apply(seat, action); err != nil {
-					return err
-				}
-				continue
-			}
-			response := -1
-			for i, c := range self.Hand {
-				if g.canPlay(seat, c) && (response < 0 || aiCardValue(c) < aiCardValue(self.Hand[response])) {
-					response = i
-				}
-			}
-			action := move{Action: "accept"}
-			if response >= 0 {
-				action = move{Action: "play", CardID: self.Hand[response].ID}
-			}
-			if err := g.apply(seat, action); err != nil {
-				return err
-			}
-			continue
-		}
-		if g.Turn != seat {
-			return nil
-		}
-		if g.AwaitingDraw {
-			actions := g.drawSkillActions(seat)
-			var chosen *skillAction
-			for _, id := range []string{"tuxi", "luoyi", "zaiqi", "shensu", "shuangxiong", "qiaobian", "haoshi"} {
-				for i := range actions {
-					if actions[i].ID == id && (id != "haoshi" || len(self.Hand) <= 3) {
-						chosen = &actions[i]
-						break
-					}
-				}
-				if chosen != nil {
-					break
-				}
-			}
-			if chosen == nil {
-				if err := g.apply(seat, move{Action: "draw"}); err != nil {
-					return err
-				}
-				continue
-			}
-			action := move{Action: "skill", Skill: chosen.ID, Choice: chosen.Choice, CardIDs: g.aiSkillCards(seat, *chosen), Target: g.aiSkillTarget(seat, *chosen)}
-			if err := g.apply(seat, action); err != nil {
-				return err
-			}
-			continue
-		}
-		if self.SkipPlay {
-			if err := g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)}); err != nil {
-				return err
-			}
-			continue
-		}
-
-		enemySeat := g.defaultEnemy(seat)
-		attackSeat := g.aiAttackTarget(seat)
-		actions := g.skillActions(seat)
-		var skill move
-		for _, id := range []string{"kurou", "zhiheng", "guanxing", "rende", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "zhijian", "qixi", "guose", "wusheng", "longdan", "jushou", "qiaobian"} {
-			if slices.Contains(self.UsedSkills, id) {
-				continue
-			}
-			switch id {
-			case "tianyi":
-				if len(self.Hand) < 2 || !slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" }) {
-					continue
-				}
-			case "jiuchi":
-				if !slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" && g.canPlay(seat, c) }) {
-					continue
-				}
-			case "lianhuan":
-				if len(g.Deck)+len(g.Discard) == 0 {
-					continue
-				}
-			case "jushou":
-				if len(self.Hand) > 3 {
-					continue
-				}
-			case "qiaobian":
-				if len(self.Hand) <= 5 {
-					continue
-				}
-			case "kurou":
-				if self.HP <= 1 || len(self.Hand) == 0 {
-					continue
-				}
-			case "zhiheng":
-				if len(self.Hand) < 2 {
-					continue
-				}
-			case "rende":
-				if len(self.Hand) == 0 || len(g.allies(seat)) == 0 {
-					continue
-				}
-			case "zhijian":
-				if len(g.allies(seat)) == 0 {
-					continue
-				}
-			case "jieyin":
-				if self.HP >= self.MaxHP {
-					continue
-				}
-				male := -1
-				for i := range g.seatCount() {
-					if i == seat || !g.alive(i) || g.Players[i].HP >= g.Players[i].MaxHP {
-						continue
-					}
-					if role := roleByID(g.Players[i].Role); role != nil && role.Gender == "male" && g.sameTeam(i, seat) {
-						male = i
-						break
-					}
-				}
-				if male < 0 {
-					continue
-				}
-			}
-			for _, action := range actions {
-				if action.ID != id {
-					continue
-				}
-				if id == "qiangxi" && action.Choice == "hp" && (self.HP <= 1 || (self.HP == 2 && enemySeat >= 0 && g.Players[enemySeat].HP > 1)) {
-					continue
-				}
-				ids := g.aiSkillCards(seat, action)
-				if action.Max > 0 {
-					if len(ids) < action.Min {
-						continue
-					}
-				} else if len(ids) != action.Cards {
-					continue
-				}
-				if id == "tianyi" && !slices.ContainsFunc(self.Hand, func(c card) bool {
-					return c.Kind == "slash" && !slices.Contains(ids, c.ID)
-				}) {
-					continue
-				}
-				skill = move{Action: "skill", Skill: action.ID, Choice: action.Choice, CardIDs: ids, Target: g.aiSkillTarget(seat, action)}
-				break
-			}
-			if skill.Action != "" {
-				break
+		pool := g.Choices[seat]
+		if len(pool) == 0 {
+			for i := range roles {
+				pool = append(pool, roles[i].ID)
 			}
 		}
-		if skill.Action != "" {
-			if err := g.apply(seat, skill); err != nil {
-				return err
-			}
-			if !slices.Contains(self.UsedSkills, skill.Skill) {
-				self.UsedSkills = append(self.UsedSkills, skill.Skill)
-			}
-			continue
-		}
-		priority := []string{"peach", "crossbow", "double_sword", "qinggang_sword", "ice_sword", "blade", "spear", "axe", "halberd", "kylin_bow", "eight_diagram", "renwang_shield", "jueying", "dilu", "zhuahuangfeidian", "chitu", "dayuan", "zixing", "ex_nihilo", "amazing_grace", "god_salvation", "snatch", "dismantlement", "duel", "savage_assault", "archery_attack", "slash", "indulgence"}
-		if enemySeat >= 0 && self.HP <= 1 {
-			priority[0], priority[26] = priority[26], priority[0]
-		}
-		played := false
-		for _, kind := range priority {
-			if kind == "slash" && attackSeat < 0 {
-				continue
-			}
-			if isEquipKind(kind) {
-				slot := self.slot(kind)
-				if slot != nil && *slot != nil {
-					continue
-				}
-			}
-			for _, c := range self.Hand {
-				if c.Kind != kind || !g.canPlay(seat, c) {
-					continue
-				}
-				mv := move{Action: "play", CardID: c.ID}
-				switch kind {
-				case "slash":
-					mv.Target = attackSeat
-				case "snatch", "dismantlement", "duel", "indulgence", "collateral":
-					mv.Target = enemySeat
-				}
-				if kind == "snatch" && enemySeat >= 0 && !g.canSnatch(seat, enemySeat) {
-					continue
-				}
-				if kind == "indulgence" && enemySeat >= 0 && !g.canIndulge(seat, enemySeat) {
-					continue
-				}
-				if err := g.apply(seat, mv); err != nil {
-					return err
-				}
-				played = true
-				break
-			}
-			if played {
-				break
-			}
-		}
-		if played {
-			continue
-		}
-
-		if err := g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)}); err != nil {
+		role := pool[rand.IntN(len(pool))]
+		if err := g.apply(seat, move{Action: "choose", Role: role}); err != nil {
 			return err
 		}
 	}
-	return fmt.Errorf("电脑行动超过结算上限")
+	return nil
+}
+
+func (g *room) stepAI(seat int) error {
+	self := &g.Players[seat]
+	if g.Pending {
+		if g.PendingKind == teamTurn {
+			choices := g.threeVThreeAvailable(g.teamIndex(seat))
+			return g.apply(seat, move{Action: teamTurn, Target: choices[0]})
+		}
+		if g.PendingKind == "grace" {
+			if c, ok := g.aiGracePick(); ok {
+				return g.apply(seat, move{Action: "grace", CardID: c.ID})
+			}
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "dying" && g.PendingAim != seat && !g.sameTeam(seat, g.PendingAim) {
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "yijue-heal" && !g.sameTeam(seat, g.PendingAim) {
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "liyu-take" && g.sameTeam(seat, g.PendingAim) {
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "qingjian" && len(g.allies(seat)) == 0 {
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if (g.PendingKind == "shensu-judge" && len(self.Hand) < 3 && len(self.Delayed) == 0) ||
+			(g.PendingKind == "shensu-play" && slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" })) ||
+			(g.PendingKind == "shensu-discard" && len(self.Hand) <= g.handLimitFor(seat)) {
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if (g.PendingKind == "qiaobian-judge" && len(self.Delayed) == 0) ||
+			g.PendingKind == "qiaobian-play" ||
+			(g.PendingKind == "qiaobian-discard" && len(self.Hand)-g.handLimitFor(seat) < 2) {
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "jushou-offer" && len(self.Hand) > 3 {
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "fanjian" && self.HP > 1 {
+			count := 0
+			for _, c := range append(slices.Clone(self.Hand), self.equipment()...) {
+				if g.effectiveSuit(seat, c) == g.PendingDeclared {
+					count++
+				}
+			}
+			if count > 2 {
+				return g.apply(seat, move{Action: "accept"})
+			}
+		}
+		if g.PendingKind == "fenwei" {
+			var targets []int
+			hostile := g.PendingDeclared == "savage_assault" || g.PendingDeclared == "archery_attack"
+			if actions := g.skillActions(seat); len(actions) > 0 {
+				for _, candidate := range actions[0].EligibleTargets {
+					if g.sameTeam(seat, candidate) == hostile {
+						targets = append(targets, candidate)
+					}
+				}
+			}
+			if len(targets) > 0 {
+				return g.apply(seat, move{Action: "skill", Skill: "fenwei", Targets: targets})
+			}
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "guhuo" && self.HP > 1 {
+			return g.apply(seat, move{Action: "question"})
+		}
+		actions := g.skillActions(seat)
+		for _, skill := range actions {
+			ids := g.aiSkillCards(seat, skill)
+			if len(ids) < max(skill.Min, skill.Cards) {
+				continue
+			}
+			action := move{Action: "skill", Skill: skill.ID, Choice: skill.Choice, CardIDs: ids, Target: g.aiSkillTarget(seat, skill)}
+			return g.apply(seat, action)
+		}
+		response := -1
+		for i, c := range self.Hand {
+			if g.canPlay(seat, c) && (response < 0 || aiCardValue(c) < aiCardValue(self.Hand[response])) {
+				response = i
+			}
+		}
+		action := move{Action: "accept"}
+		if response >= 0 {
+			action = move{Action: "play", CardID: self.Hand[response].ID}
+		} else {
+			for _, c := range self.equipment() {
+				if g.canRespondWithEquipment(seat, c) {
+					action = move{Action: "play", CardID: c.ID}
+					break
+				}
+			}
+		}
+		if action.Action == "play" && g.PendingKind == "luanwu" {
+			action.Target = g.chaosTargets(seat)[0]
+		}
+		return g.apply(seat, action)
+	}
+	if g.AwaitingDraw {
+		actions := g.drawSkillActions(seat)
+		var chosen *skillAction
+		for _, id := range []string{"tuxi", "luoyi", "zaiqi", "shensu", "shuangxiong", "qiaobian", "haoshi", "xunxun"} {
+			for i := range actions {
+				if actions[i].ID == id && (id != "haoshi" || len(self.Hand) <= 3) {
+					chosen = &actions[i]
+					break
+				}
+			}
+			if chosen != nil {
+				break
+			}
+		}
+		if chosen == nil {
+			return g.apply(seat, move{Action: "draw"})
+		}
+		action := move{Action: "skill", Skill: chosen.ID, Choice: chosen.Choice, CardIDs: g.aiSkillCards(seat, *chosen), Target: g.aiSkillTarget(seat, *chosen)}
+		if chosen.ID == "tuxi" && g.sameTeam(seat, action.Target) {
+			return g.apply(seat, move{Action: "draw"})
+		}
+		if chosen.ID == "qiaobian" {
+			for _, other := range chosen.EligibleTargets {
+				if !g.sameTeam(seat, other) && len(action.Targets) < chosen.Targets {
+					action.Targets = append(action.Targets, other)
+				}
+			}
+			if len(action.Targets) < 2 {
+				return g.apply(seat, move{Action: "draw"})
+			}
+		}
+		return g.apply(seat, action)
+	}
+	if self.SkipPlay {
+		return g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
+	}
+
+	enemySeat := g.defaultEnemy(seat)
+	attackSeat := g.aiAttackTarget(seat)
+	actions := g.skillActions(seat)
+	var skill move
+	for _, id := range []string{"kurou", "zhiheng", "guanxing", "rende", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "zhijian", "qixi", "guose", "wusheng", "longdan", "jianyan"} {
+		if slices.Contains(self.UsedSkills, id) {
+			continue
+		}
+		switch id {
+		case "tianyi":
+			if len(self.Hand) < 2 || !slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" }) {
+				continue
+			}
+		case "jiuchi":
+			if !slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" && g.canPlay(seat, c) }) {
+				continue
+			}
+		case "lianhuan":
+			if len(g.Deck)+len(g.Discard) == 0 {
+				continue
+			}
+		case "kurou":
+			if self.HP <= 1 || len(self.Hand) == 0 {
+				continue
+			}
+		case "zhiheng":
+			if len(self.Hand) < 2 {
+				continue
+			}
+		case "rende":
+			if len(self.Hand) == 0 || len(g.allies(seat)) == 0 {
+				continue
+			}
+		case "zhijian":
+			if len(g.allies(seat)) == 0 {
+				continue
+			}
+		case "jieyin":
+			if self.HP >= self.MaxHP {
+				continue
+			}
+			male := -1
+			for i := range g.seatCount() {
+				if i == seat || !g.alive(i) || g.Players[i].HP >= g.Players[i].MaxHP {
+					continue
+				}
+				if role := roleByID(g.Players[i].Role); role != nil && role.Gender == "male" && g.sameTeam(i, seat) {
+					male = i
+					break
+				}
+			}
+			if male < 0 {
+				continue
+			}
+		}
+		for _, action := range actions {
+			if action.ID != id {
+				continue
+			}
+			if id == "qiangxi" && action.Choice == "hp" && (self.HP <= 1 || (self.HP == 2 && enemySeat >= 0 && g.Players[enemySeat].HP > 1)) {
+				continue
+			}
+			ids := g.aiSkillCards(seat, action)
+			if action.Max > 0 {
+				if len(ids) < action.Min {
+					continue
+				}
+			} else if len(ids) != action.Cards {
+				continue
+			}
+			if id == "tianyi" && !slices.ContainsFunc(self.Hand, func(c card) bool {
+				return c.Kind == "slash" && !slices.Contains(ids, c.ID)
+			}) {
+				continue
+			}
+			skill = move{Action: "skill", Skill: action.ID, Choice: action.Choice, CardIDs: ids, Target: g.aiSkillTarget(seat, action)}
+			switch action.ID {
+			case "chuli":
+				skill.Targets = []int{skill.Target}
+			case "lijian":
+				for _, second := range action.EligibleTargets {
+					if second != skill.Target && !(g.hasSkill(second, "kongcheng") && len(g.Players[second].Hand) == 0) {
+						skill.Targets = []int{skill.Target, second}
+						break
+					}
+				}
+				if len(skill.Targets) < 2 {
+					skill = move{}
+					continue
+				}
+			}
+			break
+		}
+		if skill.Action != "" {
+			break
+		}
+	}
+	if skill.Action != "" {
+		if err := g.apply(seat, skill); err != nil {
+			return err
+		}
+		if !slices.Contains(self.UsedSkills, skill.Skill) {
+			self.UsedSkills = append(self.UsedSkills, skill.Skill)
+		}
+		return nil
+	}
+	priority := []string{"peach", "crossbow", "double_sword", "qinggang_sword", "ice_sword", "blade", "spear", "axe", "halberd", "kylin_bow", "eight_diagram", "renwang_shield", "jueying", "dilu", "zhuahuangfeidian", "chitu", "dayuan", "zixing", "ex_nihilo", "amazing_grace", "god_salvation", "snatch", "dismantlement", "duel", "savage_assault", "archery_attack", "slash", "indulgence"}
+	if enemySeat >= 0 && self.HP <= 1 {
+		priority[0], priority[26] = priority[26], priority[0]
+	}
+	for _, kind := range priority {
+		if kind == "slash" && attackSeat < 0 {
+			continue
+		}
+		if isEquipKind(kind) {
+			slot := self.slot(kind)
+			if slot != nil && *slot != nil {
+				continue
+			}
+		}
+		for _, c := range self.Hand {
+			if c.Kind != kind || !g.canPlay(seat, c) {
+				continue
+			}
+			mv := move{Action: "play", CardID: c.ID}
+			switch kind {
+			case "slash":
+				mv.Target = attackSeat
+				if limit := g.maxSlashTargets(seat); g.ThreeVThree != nil && limit > 1 {
+					mv.Targets = []int{attackSeat}
+					for _, enemy := range g.enemies(seat) {
+						if enemy == attackSeat || len(mv.Targets) >= limit {
+							continue
+						}
+						if target, err := g.cardTarget(seat, c, enemy); err == nil && target == enemy {
+							mv.Targets = append(mv.Targets, enemy)
+						}
+					}
+				}
+			case "snatch", "dismantlement", "duel", "indulgence", "collateral":
+				mv.Target = enemySeat
+			}
+			if kind == "snatch" && enemySeat >= 0 && !g.canSnatch(seat, enemySeat) {
+				continue
+			}
+			if kind == "indulgence" && enemySeat >= 0 && !g.canIndulge(seat, enemySeat) {
+				continue
+			}
+			return g.apply(seat, mv)
+		}
+	}
+
+	return g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
 }

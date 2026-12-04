@@ -1,0 +1,1023 @@
+/* =============================================================
+   Myself Dark — Everforest theme for Obsidian
+   -------------------------------------------------------------
+   移植自 Typora 主题 myself-dark.css (everforest-dark)
+   原作者: Ethan Bao — https://github.com/EthanBao27/everforest-typora
+   License: Apache-2.0
+   Obsidian 移植: 视觉效果与 Typora 版保持一致
+   ============================================================= */
+
+/* =============================================================
+   1. 调色板 + Obsidian 变量映射
+   ============================================================= */
+body.theme-dark,
+body.theme-light {
+  /* ---- Everforest 调色板（原样保留） ---- */
+  --ef-fg: #d3c6aa;
+  --ef-fg-muted: #9da9a0;
+  --ef-gray-0: #7a8478;
+  --ef-gray-1: #859289;
+  --ef-gray-2: #9da9a0;
+
+  --ef-bg-dim: #22282b;
+  --ef-bg-0: #2e353a;
+  --ef-bg-1: #363f44;
+  --ef-bg-2: #3f484d;
+  --ef-bg-3: #495156;
+  --ef-bg-4: #52595f;
+  --ef-bg-5: #5a6268;
+
+  --ef-red: #e67e80;
+  --ef-orange: #e69875;
+  --ef-yellow: #dbbc7f;
+  --ef-green: #a7c080;
+  --ef-aqua: #83c092;
+  --ef-blue: #7fbbb3;
+  --ef-purple: #d699b6;
+
+  --ef-border: #444c50;
+  --ef-selection: #557a6d;
+  --ef-selection-text: #fffaf0;
+
+  color-scheme: dark;
+
+  /* ---- 背景（对应 Typora: bg / bg-panel / bg-soft / bg-muted） ---- */
+  --background-primary: #2e353a;             /* 正文区 = --bg */
+  --background-primary-alt: #363f44;         /* = --bg-panel */
+  --background-secondary: #22282b;           /* 侧栏/功能区 = --bg-dim */
+  --background-secondary-alt: #2b3236;
+  --background-modifier-border: #444c50;     /* = --border */
+  --background-modifier-border-hover: #52595f;
+  --background-modifier-border-focus: rgba(167, 192, 128, 0.45);
+  --background-modifier-form-field: #3f484d; /* = --bg-soft */
+  --background-modifier-form-field-highlighted: #495156;
+  --background-modifier-hover: rgba(167, 192, 128, 0.10);
+  --background-modifier-active-hover: rgba(167, 192, 128, 0.12);
+  --background-modifier-success: rgba(167, 192, 128, 0.15);
+  --background-modifier-success-hover: rgba(167, 192, 128, 0.20);
+  --background-modifier-error: rgba(230, 126, 128, 0.15);
+  --background-modifier-error-hover: rgba(230, 126, 128, 0.20);
+  --background-modifier-cover: rgba(34, 40, 43, 0.85);
+  --background-modifier-message: rgba(54, 63, 68, 0.95);
+  --background-modifier-accent: rgba(167, 192, 128, 0.15);
+
+  /* ---- 文本 ---- */
+  --text-normal: #d3c6aa;                   /* = --ef-fg */
+  --text-muted: #9da9a0;                    /* = --ef-gray-2 */
+  --text-faint: #7a8478;                    /* = --ef-gray-0 */
+  --text-accent: #a7c080;                   /* = --accent */
+  --text-accent-hover: #b9d096;
+  --text-on-accent: #1a1a1a;                /* 绿色按钮上的文字 */
+  --text-on-accent-inverted: #d3c6aa;
+  --text-selection: #557a6d;                /* 选中背景 */
+  --text-error: #e67e80;
+  --text-success: #a7c080;
+  --text-highlight-bg: rgba(219, 188, 127, 0.35);
+
+  /* ---- 标题 ---- */
+  --h1-color: #d3c6aa;
+  --h2-color: #1a1a1a;                       /* h2 为蓝色胶囊，深色文字 */
+  --h3-color: #e4dcc4;
+  --h4-color: #d3c6aa;
+  --h5-color: #d3c6aa;
+  --h6-color: #9da9a0;
+  --h1-size: 2.1rem;
+  --h2-size: 1.5rem;
+  --h3-size: 1.34rem;
+  --h4-size: 1.13rem;
+  --h5-size: 1.1rem;
+  --h6-size: 1.1rem;
+  --h1-weight: 700;
+  --h2-weight: 700;
+  --h3-weight: 700;
+  --h4-weight: 700;
+  --h5-weight: 700;
+  --h6-weight: 400;
+
+  --inline-title-color: #d3c6aa;
+  --inline-title-size: 2.1rem;
+  --inline-title-weight: 700;
+
+  /* ---- 链接（原主题所有链接均为绿色） ---- */
+  --link-color: #a7c080;
+  --link-color-hover: #b9d096;
+  --link-external-color: #a7c080;
+  --link-external-color-hover: #b9d096;
+  --link-unresolved-color: #e67e80;
+  --link-unresolved-color-hover: #ea9a9c;
+
+  /* ---- 交互 ---- */
+  --interactive-normal: #363f44;
+  --interactive-hover: #3f484d;
+  --interactive-accent: #a7c080;
+  --interactive-accent-hover: #b9d096;
+  --interactive-success: #a7c080;
+
+  /* ---- 引用块 ---- */
+  --blockquote-border-color: #83c092;        /* = --ef-aqua */
+  --blockquote-border-thickness: 4px;
+  --blockquote-border-radius: 8px;
+
+  /* ---- 代码 ---- */
+  --code-background: #363f44;                /* = --bg-panel */
+  --code-normal: #d3c6aa;
+  --code-size: 1.05rem;
+
+  /* ---- 表格 ---- */
+  --table-header-background: #3f484d;        /* = --ef-bg-2 */
+  --table-header-background-hover: #495156;
+  --table-header-color: #d3c6aa;
+  --table-header-weight: 700;
+  --table-row-background-hover: rgba(167, 192, 128, 0.10);
+  --table-row-even-background: rgba(255, 255, 255, 0.018);
+  --table-row-odd-background: transparent;
+  --table-border-width: 1px;
+  --table-border-color: #4d575b;
+  --table-column-alt-background: transparent;
+  --table-header-border-width: 2px;
+  --table-header-border-color: rgba(167, 192, 128, 0.45);
+  --table-selection: rgba(167, 192, 128, 0.20);
+  --table-drop-position-color: rgba(167, 192, 128, 0.45);
+
+  /* ---- 标签 ---- */
+  --tag-color: #a7c080;
+  --tag-color-hover: #b9d096;
+  --tag-background: rgba(167, 192, 128, 0.12);
+  --tag-background-hover: rgba(167, 192, 128, 0.20);
+  --tag-radius: 6px;
+
+  /* ---- 复选框（绿框 + 绿底白勾） ---- */
+  --checkbox-color: #a7c080;
+  --checkbox-color-hover: #b9d096;
+  --checkbox-border-color: #a7c080;
+  --checkbox-border-color-hover: #b9d096;
+  --checkbox-marker-color: #ffffff;
+  --checkbox-radius: 4px;
+  --checkbox-size: 1.05em;
+
+  /* ---- 水平线 / 分隔 ---- */
+  --hr-color: #3a4246;
+  --indentation-guide-color: #444c50;
+  --indentation-guide-color-active: #52595f;
+  --divider-color: #444c50;
+
+  /* ---- 滚动条 ---- */
+  --scrollbar-thumb-bg: #52595f;             /* = --ef-bg-4 */
+  --scrollbar-bg: transparent;
+
+  /* ---- 字体（与 Typora 版一致） ---- */
+  --font-text-theme: "PingFang SC", "Microsoft YaHei", "LXGW WenKai", ui-serif,
+    "Iowan Old Style", "Times New Roman", serif;
+  --font-interface-theme: -apple-system, "Segoe UI", "Microsoft YaHei",
+    "PingFang SC", sans-serif;
+  --font-monospace-theme: ui-monospace, "JetBrains Mono", "Zed Plex Mono",
+    "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-text-size: 16px;
+  --line-height-normal: 1.65;                /* = --line-height */
+  --line-height-tight: 1.4;
+  --p-spacing: 1.05rem;
+
+  /* ---- 版面（Typora #write max-width；原 1080px → 1400px → 现在 1200px） ---- */
+  --file-line-width: 1200px;
+
+  /* ---- 圆角 / 阴影（与 Typora 版一致） ---- */
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 10px;
+  --radius-xl: 14px;
+  --input-radius: 8px;
+  --tab-radius-active: 8px;
+  --shadow-s: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-l: 0 10px 24px rgba(0, 0, 0, 0.35);
+
+  /* ---- 标题栏 / 侧边栏（= --bg-dim / --bg-panel） ---- */
+  --titlebar-background: #22282b;
+  --titlebar-background-focused: #22282b;
+  --ribbon-background: #22282b;
+
+  /* ---- 图谱 ---- */
+  --graph-lines-color: #444c50;
+  --graph-node: #a7c080;
+  --graph-node-focused: #dbbc7f;
+  --graph-node-tag: #7fbbb3;
+  --graph-node-attachment: #e69875;
+  --graph-node-unresolved: #9da9a0;
+
+  /* ---- 搜索 ---- */
+  --search-icon-color: #7a8478;
+  --search-icon-color-hover: #a7c080;
+  --search-result-background: rgba(219, 188, 127, 0.14);
+  --search-result-border-color: rgba(219, 188, 127, 0.35);
+
+  /* ---- 属性面板（frontmatter） ---- */
+  --metadata-label-background: transparent;
+  --metadata-label-text-color: #9da9a0;
+  --metadata-input-background: #3f484d;
+  --metadata-input-text-color: #d3c6aa;
+  --metadata-accent: #a7c080;
+}
+
+/* =============================================================
+   2. 全局：选中文字 / 滚动条（与 Typora 版一致）
+   ============================================================= */
+::selection {
+  background-color: var(--ef-selection);
+  color: var(--ef-selection-text);
+  text-shadow: none;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ef-bg-4);
+  border-radius: 20px;
+  border: 2px solid var(--ef-bg-0);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* =============================================================
+   3. 正文排版
+   ============================================================= */
+.markdown-rendered,
+.markdown-preview-view,
+.markdown-source-view.mod-cm6 .cm-scroller {
+  line-height: 1.65;
+}
+
+.markdown-rendered p,
+.markdown-preview-view p {
+  margin: 0 0 1.05rem;
+}
+
+.markdown-rendered ul,
+.markdown-rendered ol,
+.markdown-preview-view ul,
+.markdown-preview-view ol {
+  margin: 0 0 1rem 1.5rem;
+}
+
+.markdown-rendered li,
+.markdown-preview-view li {
+  margin: 0.3rem 0;
+}
+
+/* ---- 强调 / 斜体 / 删除线（绿色粗体、紫色斜体、米色粗斜体） ---- */
+.markdown-rendered strong,
+.markdown-preview-view strong,
+.cm-strong {
+  color: var(--ef-green);
+  font-weight: 600;
+}
+
+.markdown-rendered em,
+.markdown-preview-view em,
+.cm-em {
+  color: var(--ef-purple);
+  font-style: italic;
+}
+
+.markdown-rendered strong em,
+.markdown-rendered em strong,
+.markdown-preview-view strong em,
+.markdown-preview-view em strong,
+.cm-strong.cm-em,
+.cm-em.cm-strong {
+  color: #d3c6aa;
+  font-weight: 600;
+  font-style: italic;
+}
+
+.markdown-rendered del,
+.markdown-preview-view del,
+.cm-strikethrough {
+  color: var(--ef-gray-2);
+}
+
+/* ---- 链接 ---- */
+.markdown-rendered a,
+.markdown-preview-view a {
+  color: var(--ef-green);
+  text-decoration: none;
+}
+
+.markdown-rendered a:hover,
+.markdown-preview-view a:hover {
+  text-decoration: underline;
+}
+
+/* =============================================================
+   4. 标题（阅读视图 + 实时编辑，与 Typora 版逐项对应）
+   ============================================================= */
+
+/* h1 — 居中 */
+.markdown-rendered h1,
+.markdown-preview-view h1,
+.HyperMD-header-1,
+.cm-header-1 {
+  text-align: center;
+  margin: 2.2rem 0 1rem;
+}
+
+/* h2 — 蓝色胶囊块 + 圆角 + fit-content */
+.markdown-rendered h2,
+.markdown-preview-view h2,
+.HyperMD-header-2 {
+  font-size: 1.5rem;
+  line-height: 1.35;
+  width: fit-content;
+  font-weight: 700;
+  margin: 20px 0;
+  padding: 0.06em 0.35em;
+  border-radius: 0.28em;
+  background: var(--ef-blue);
+  color: #1a1a1a;
+  border-bottom: none;
+}
+
+.markdown-rendered h2 a,
+.markdown-preview-view h2 a,
+.cm-header-2 a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1.2px;
+  text-underline-offset: 2px;
+  border-bottom: 0;
+}
+
+/* h3 — 左侧绿色粗条 + 渐变淡背景 + 底部强调线 */
+.markdown-rendered h3,
+.markdown-preview-view h3,
+.HyperMD-header-3 {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 1.75rem 0 0.9rem;
+  padding: 0.27em 0.45em 0.32em 0.45em;
+  font-size: 1.34rem;
+  line-height: 1.45;
+  font-weight: 700;
+  color: #e4dcc4;
+  background: linear-gradient(90deg,
+      rgba(167, 192, 128, 0.16) 0%,
+      rgba(167, 192, 128, 0.07) 42%,
+      transparent 100%);
+  border-left: 0.25em solid var(--ef-green);
+  border-bottom: 1px solid rgba(167, 192, 128, 0.42);
+  border-radius: 0.37em 0 0 0.37em;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.18);
+}
+
+.markdown-rendered h3 a,
+.markdown-preview-view h3 a,
+.cm-header-3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.markdown-rendered h3 a:hover,
+.markdown-preview-view h3 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* h4 — 左侧细线 + 细下划线，避免伪元素在编辑行中挤占位置。 */
+.markdown-rendered h4,
+.markdown-preview-view h4,
+.HyperMD-header-4 {
+  position: relative;
+  width: fit-content;
+  margin: 1.35rem 0 0.65rem;
+  padding: 0 0 0.18rem 0.65rem;
+  font-size: 1.13rem;
+  line-height: 1.45;
+  font-weight: 700;
+  color: #d3c6aa;
+  background: transparent;
+  border-left: 3px solid var(--ef-blue);
+  border-bottom: 1px solid rgba(127, 187, 179, 0.46);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.markdown-rendered h4::before,
+.markdown-preview-view h4::before,
+.HyperMD-header-4::before {
+  content: none;
+  display: none;
+}
+
+.markdown-rendered h4 a,
+.markdown-preview-view h4 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.markdown-rendered h4 a:hover,
+.markdown-preview-view h4 a:hover {
+  color: var(--ef-blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 带框标题随文字收缩；编辑器使用更具体的选择器覆盖行宽默认值。 */
+.markdown-rendered :is(h2, h3, h4),
+.markdown-source-view.mod-cm6 .cm-content > .cm-line:is(.HyperMD-header-2, .HyperMD-header-3, .HyperMD-header-4) {
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+/* h5 — 白色圆点 + 绿色描边 */
+.markdown-rendered h5,
+.markdown-preview-view h5,
+.HyperMD-header-5 {
+  margin: 23px 0;
+  font-size: 1.1rem;
+  font-weight: 400;
+}
+
+.markdown-rendered h5::before,
+.markdown-preview-view h5::before,
+.HyperMD-header-5::before {
+  content: "";
+  margin-right: 7px;
+  display: inline-block;
+  background-color: #ffffff;
+  width: 10px;
+  height: 10px;
+  border-radius: 100%;
+  border: 2px solid var(--ef-green);
+  vertical-align: middle;
+}
+
+/* h6 — 绿色短横线前缀 */
+.markdown-rendered h6,
+.markdown-preview-view h6,
+.HyperMD-header-6 {
+  margin: 23px 0;
+  font-size: 1.1rem;
+  font-weight: 400;
+  color: var(--ef-gray-2);
+}
+
+.markdown-rendered h6::before,
+.markdown-preview-view h6::before,
+.HyperMD-header-6::before {
+  content: "-";
+  color: var(--ef-green);
+  margin-right: 7px;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* 页内大标题（inline title）— 与 h1 同款居中 */
+.inline-title {
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* 编辑器标题文字颜色（胶囊上为深色，其余米色系） */
+.cm-header-1 { color: #d3c6aa; }
+.cm-header-2 { color: #1a1a1a; }
+.cm-header-3 { color: #e4dcc4; }
+.cm-header-4 { color: #d3c6aa; }
+.cm-header-5 { color: #d3c6aa; }
+.cm-header-6 { color: #9da9a0; }
+
+/* =============================================================
+   5. 引用块（aqua 左条 + 深背景 + 圆角）
+   ============================================================= */
+.markdown-rendered blockquote,
+.markdown-preview-view blockquote {
+  margin: 1.25rem 0;
+  padding: 0.8rem 1rem;
+  border-left: 4px solid var(--ef-aqua);
+  background: var(--ef-bg-2);
+  color: var(--ef-fg);
+  border-radius: 8px;
+}
+
+.markdown-rendered blockquote blockquote,
+.markdown-preview-view blockquote blockquote {
+  background: rgba(127, 187, 179, 0.12);
+}
+
+/* 编辑器中的引用块 */
+.markdown-source-view.mod-cm6 .HyperMD-quoteblock {
+  background: var(--ef-bg-2);
+  border-left: 4px solid var(--ef-aqua);
+  border-radius: 8px;
+}
+
+/* =============================================================
+   6. 表格（圆角边框 + 表头底色 + 绿色底线 + 斑马纹 + 悬停高亮）
+   ============================================================= */
+/* 四级标题与表格紧邻；兼容编辑器在两者之间自动插入一个分隔空行。 */
+.markdown-rendered h4:has(+ table),
+.markdown-rendered .el-h4:has(+ .el-table) h4,
+.markdown-source-view.mod-cm6.is-live-preview .HyperMD-header-4:has(+ .cm-table-widget),
+.markdown-source-view.mod-cm6.is-live-preview .HyperMD-header-4:has(+ .cm-line:has(> br:only-child) + .cm-table-widget) {
+  margin-bottom: 0.2rem;
+}
+
+.markdown-rendered h4 + table,
+.markdown-rendered .el-h4 + .el-table table,
+.markdown-source-view.mod-cm6.is-live-preview .HyperMD-header-4 + .cm-table-widget table,
+.markdown-source-view.mod-cm6.is-live-preview .HyperMD-header-4 + .cm-line:has(> br:only-child) + .cm-table-widget table {
+  margin-top: 0.2rem;
+}
+
+/* 隐藏标题与表格之间自动补回的换行；不隐藏整行，输入文字后仍按正常行排版。 */
+.markdown-source-view.mod-cm6.is-live-preview .cm-line[class*="HyperMD-header-"] + .cm-line:has(+ .cm-embed-block.cm-table-widget) br {
+  display: none;
+}
+
+/* 分隔行收起后，编辑器可能保留零高度行号；同步隐藏，避免行号重叠。 */
+.markdown-source-view.mod-cm6.is-live-preview .cm-lineNumbers .cm-gutterElement[style*="height: 0px"] {
+  visibility: hidden;
+}
+
+.markdown-source-view.mod-cm6.is-live-preview .cm-line[class*="HyperMD-header-"] + .cm-line + .cm-embed-block.cm-table-widget {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.markdown-rendered table,
+.markdown-preview-view table,
+.markdown-source-view.mod-cm6 table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: auto;
+  max-width: 100%;
+  margin: 0.85rem 0;
+  background: var(--ef-bg-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  border: 1px solid #5f6a64;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.markdown-rendered th,
+.markdown-rendered td,
+.markdown-preview-view th,
+.markdown-preview-view td,
+.markdown-source-view.mod-cm6 th,
+.markdown-source-view.mod-cm6 td {
+  padding: 0.65rem 0.8rem;
+  border-right: 1px solid #4d575b;
+  border-bottom: 1px solid #4d575b;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+}
+
+.markdown-rendered th:last-child,
+.markdown-rendered td:last-child,
+.markdown-preview-view th:last-child,
+.markdown-preview-view td:last-child,
+.markdown-source-view.mod-cm6 th:last-child,
+.markdown-source-view.mod-cm6 td:last-child {
+  border-right: none;
+}
+
+.markdown-rendered tbody tr:last-child td,
+.markdown-preview-view tbody tr:last-child td,
+.markdown-source-view.mod-cm6 tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.markdown-rendered thead th,
+.markdown-preview-view thead th,
+.markdown-source-view.mod-cm6 thead th {
+  background: var(--ef-bg-2);
+  color: var(--ef-fg);
+  text-align: left;
+  font-weight: 700;
+  border-bottom: 2px solid rgba(167, 192, 128, 0.45);
+}
+
+.markdown-rendered tbody tr:nth-child(even) td,
+.markdown-preview-view tbody tr:nth-child(even) td,
+.markdown-source-view.mod-cm6 tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.markdown-rendered tbody tr:hover td,
+.markdown-preview-view tbody tr:hover td,
+.markdown-source-view.mod-cm6 tbody tr:hover td {
+  background: rgba(167, 192, 128, 0.10);
+}
+
+/* =============================================================
+   7. 代码（内联 + 代码块）
+   ============================================================= */
+
+/* 内联 code — 深底 + 边框 + 浅蓝文字 */
+.markdown-rendered :not(pre) > code,
+.markdown-preview-view :not(pre) > code,
+.markdown-source-view.mod-cm6 .cm-inline-code {
+  font-family: var(--font-monospace-theme);
+  font-size: 1rem;
+  background: var(--ef-bg-1);
+  color: #d8edea;
+  border: 1px solid var(--ef-bg-3);
+  padding: 0.15rem 0.35rem;
+  border-radius: 6px;
+}
+
+/* 代码块 — 面板底色 + 圆角 + 边框 + 阴影 */
+.markdown-rendered pre,
+.markdown-preview-view pre {
+  background: var(--ef-bg-1);
+  border: 1px solid #5f6a64;
+  border-radius: 10px;
+  padding: 1rem;
+  overflow: auto;
+  font-size: 1.05rem;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+}
+
+/* =============================================================
+   8. 语法高亮 — Everforest token 颜色
+      （Typora CodeMirror → Obsidian 阅读视图 Prism + 编辑器 CodeMirror）
+   ============================================================= */
+
+/* ---- 8a. 编辑器（CodeMirror，类名与 Typora 相同） ---- */
+.cm-s-obsidian span.cm-comment {
+  color: #d699b6;
+  font-style: italic;
+}
+
+.cm-s-obsidian span.cm-keyword {
+  color: #e67e80;
+  font-weight: 600;
+}
+
+.cm-s-obsidian span.cm-atom,
+.cm-s-obsidian span.cm-number,
+.cm-s-obsidian span.cm-boolean {
+  color: #e69875;
+}
+
+.cm-s-obsidian span.cm-def,
+.cm-s-obsidian span.cm-variable {
+  color: var(--ef-fg);
+}
+
+.cm-s-obsidian span.cm-variable-2 {
+  color: #7fbbb3;
+}
+
+.cm-s-obsidian span.cm-variable-3 {
+  color: #83c092;
+}
+
+.cm-s-obsidian span.cm-string,
+.cm-s-obsidian span.cm-string-2 {
+  color: #a7c080;
+}
+
+.cm-s-obsidian span.cm-property {
+  color: #7fbbb3;
+}
+
+.cm-s-obsidian span.cm-operator {
+  color: var(--ef-fg);
+}
+
+.cm-s-obsidian span.cm-tag {
+  color: #e67e80;
+}
+
+.cm-s-obsidian span.cm-attribute {
+  color: #dbbc7f;
+}
+
+.cm-s-obsidian span.cm-meta {
+  color: #7a8478;
+}
+
+.cm-s-obsidian span.cm-builtin {
+  color: #83c092;
+}
+
+.cm-s-obsidian span.cm-quote {
+  color: #a7c080;
+}
+
+.cm-s-obsidian span.cm-hr {
+  color: #859289;
+}
+
+.cm-s-obsidian span.cm-link {
+  color: #7fbbb3;
+  text-decoration: underline;
+}
+
+.cm-s-obsidian span.cm-error {
+  color: #1a0d0d;
+  background: #e67e80;
+}
+
+/* 编辑器活动行高亮（对应 Typora activeline bg-soft） */
+.markdown-source-view.mod-cm6 .cm-editor .cm-active.cm-line,
+.markdown-source-view.mod-cm6 .cm-editor .cm-line.cm-active {
+  background: rgba(63, 72, 77, 0.55);
+}
+
+/* ---- 8b. 阅读视图（Prism） ---- */
+.markdown-rendered .token.comment,
+.markdown-preview-view .token.comment {
+  color: #d699b6;
+  font-style: italic;
+}
+
+.markdown-rendered .token.keyword,
+.markdown-preview-view .token.keyword {
+  color: #e67e80;
+  font-weight: 600;
+}
+
+.markdown-rendered .token.atom,
+.markdown-rendered .token.number,
+.markdown-rendered .token.boolean,
+.markdown-preview-view .token.atom,
+.markdown-preview-view .token.number,
+.markdown-preview-view .token.boolean {
+  color: #e69875;
+}
+
+.markdown-rendered .token.def,
+.markdown-rendered .token.variable,
+.markdown-preview-view .token.def,
+.markdown-preview-view .token.variable {
+  color: #d3c6aa;
+}
+
+.markdown-rendered .token.variable-2,
+.markdown-preview-view .token.variable-2 {
+  color: #7fbbb3;
+}
+
+.markdown-rendered .token.variable-3,
+.markdown-preview-view .token.variable-3 {
+  color: #83c092;
+}
+
+.markdown-rendered .token.string,
+.markdown-rendered .token.char,
+.markdown-preview-view .token.string,
+.markdown-preview-view .token.char {
+  color: #a7c080;
+}
+
+.markdown-rendered .token.property,
+.markdown-preview-view .token.property {
+  color: #7fbbb3;
+}
+
+.markdown-rendered .token.operator,
+.markdown-preview-view .token.operator {
+  color: #d3c6aa;
+}
+
+.markdown-rendered .token.tag,
+.markdown-preview-view .token.tag {
+  color: #e67e80;
+}
+
+.markdown-rendered .token.attribute-name,
+.markdown-preview-view .token.attribute-name {
+  color: #dbbc7f;
+}
+
+.markdown-rendered .token.meta,
+.markdown-preview-view .token.meta {
+  color: #7a8478;
+}
+
+.markdown-rendered .token.builtin,
+.markdown-preview-view .token.builtin {
+  color: #83c092;
+}
+
+.markdown-rendered .token.function,
+.markdown-preview-view .token.function {
+  color: #d3c6aa;
+}
+
+.markdown-rendered .token.class-name,
+.markdown-preview-view .token.class-name {
+  color: #dbbc7f;
+}
+
+.markdown-rendered .token.selector,
+.markdown-rendered .token.important,
+.markdown-preview-view .token.selector,
+.markdown-preview-view .token.important {
+  color: #e67e80;
+}
+
+.markdown-rendered .token.regex,
+.markdown-rendered .token.constant,
+.markdown-preview-view .token.regex,
+.markdown-preview-view .token.constant {
+  color: #dbbc7f;
+}
+
+.markdown-rendered .token.url,
+.markdown-rendered .token.link,
+.markdown-preview-view .token.url,
+.markdown-preview-view .token.link {
+  color: #7fbbb3;
+  text-decoration: underline;
+}
+
+.markdown-rendered .token.punctuation,
+.markdown-preview-view .token.punctuation {
+  color: #9da9a0;
+}
+
+/* =============================================================
+   9. Callouts — 对应原主题 md-alert 模板
+      （左侧色条 + 半透明底 + 圆角）
+   ============================================================= */
+.callout {
+  border-radius: 8px;
+  border-left: 4px solid rgb(var(--callout-color));
+  background: rgba(var(--callout-color), 0.12);
+  mix-blend-mode: normal;
+}
+
+.callout .callout-title {
+  padding: 8px 12px 2px;
+}
+
+.callout .callout-content {
+  padding: 0 12px 10px;
+}
+
+.callout-title-inner .callout-icon,
+.callout-title-inner {
+  color: rgb(var(--callout-color));
+}
+
+/* 颜色映射（对应原主题 color-1..5） */
+.callout[data-callout="note"],
+.callout[data-callout="info"],
+.callout[data-callout="todo"] {
+  --callout-color: 127, 187, 179;            /* 蓝 = --ef-blue */
+}
+
+.callout[data-callout="tip"],
+.callout[data-callout="hint"],
+.callout[data-callout="abstract"],
+.callout[data-callout="summary"],
+.callout[data-callout="tldr"] {
+  --callout-color: 131, 192, 146;             /* aqua = --ef-aqua */
+}
+
+.callout[data-callout="important"] {
+  --callout-color: 214, 153, 182;             /* 紫 = --ef-purple */
+}
+
+.callout[data-callout="warning"],
+.callout[data-callout="caution"],
+.callout[data-callout="attention"] {
+  --callout-color: 219, 188, 127;             /* 黄 = --ef-yellow */
+}
+
+.callout[data-callout="question"],
+.callout[data-callout="help"],
+.callout[data-callout="faq"] {
+  --callout-color: 219, 188, 127;
+}
+
+.callout[data-callout="example"] {
+  --callout-color: 214, 153, 182;
+}
+
+.callout[data-callout="success"],
+.callout[data-callout="check"],
+.callout[data-callout="done"] {
+  --callout-color: 167, 192, 128;              /* 绿 = --ef-green */
+}
+
+.callout[data-callout="failure"],
+.callout[data-callout="fail"],
+.callout[data-callout="missing"],
+.callout[data-callout="danger"],
+.callout[data-callout="error"],
+.callout[data-callout="bug"] {
+  --callout-color: 230, 126, 128;              /* 红 = --ef-red */
+}
+
+.callout[data-callout="quote"],
+.callout[data-callout="cite"] {
+  --callout-color: 157, 169, 160;              /* 灰 = --ef-gray-2 */
+}
+
+/* =============================================================
+   10. 任务复选框（绿色方框 + 绿底白勾）
+   ============================================================= */
+.markdown-rendered input[type="checkbox"],
+.markdown-source-view.mod-cm6 input[type="checkbox"] {
+  width: 1.1em;
+  height: 1.1em;
+  margin: 0 0.5em 0 0;
+  vertical-align: middle;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+.markdown-rendered input[type="checkbox"]:focus,
+.markdown-source-view.mod-cm6 input[type="checkbox"]:focus {
+  outline: 2px solid rgba(167, 192, 128, 0.45);
+  outline-offset: 2px;
+}
+
+/* =============================================================
+   11. 图片 / 水平线 / 脚注
+   ============================================================= */
+.markdown-rendered img,
+.markdown-preview-view img {
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.markdown-rendered hr,
+.markdown-preview-view hr {
+  border: none;
+  border-top: 1px solid #3a4246;
+  margin: 2rem 0;
+}
+
+.markdown-rendered .footnotes,
+.markdown-preview-view .footnotes {
+  font-size: 0.92rem;
+  color: var(--ef-gray-2);
+  border-top: 1px dashed var(--ef-bg-4);
+  margin-top: 2rem;
+}
+
+.markdown-rendered figcaption,
+.markdown-preview-view figcaption {
+  color: var(--ef-gray-2);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+/* =============================================================
+   12. 杂项
+   ============================================================= */
+
+/* 高亮 ==标记 == */
+.markdown-rendered mark {
+  color: var(--ef-selection-text);
+}
+
+/* 编辑器中代码块行（live preview，行背景与阅读视图同色） */
+.markdown-source-view.mod-cm6 .HyperMD-codeblock {
+  background: var(--ef-bg-1);
+  font-family: var(--font-monospace-theme);
+  font-size: 1.05rem;
+}
+
+.markdown-source-view.mod-cm6 .HyperMD-codeblock-begin,
+.markdown-source-view.mod-cm6 .HyperMD-codeblock-end {
+  background: var(--ef-bg-1);
+}
+
+/* 嵌入（transclusion） */
+.markdown-embed .markdown-embed-content {
+  border-left: 4px solid var(--ef-aqua);
+  border-radius: 8px;
+}
+
+/* 折叠箭头等 UI 图标 */
+.markdown-rendered .collapse-indicator,
+.markdown-source-view.mod-cm6 .collapse-indicator {
+  color: var(--ef-gray-0);
+}
+
+/* 标签悬停 */
+.tag:hover {
+  text-decoration: underline;
+}
+
+/* Mermaid 图底色与正文面板一致 */
+.mermaid {
+  background: var(--ef-bg-1);
+  border-radius: 10px;
+}

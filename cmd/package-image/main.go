@@ -20,12 +20,18 @@ import (
 )
 
 const (
-	imageTag    = "jiangguan-duel:1.0.0"
-	archiveName = "jiangguan-duel_1.0.0_linux_amd64.tar"
+	imageName = "jiangguan"
+	// version 每次改动代码后加 1（v1.0 → v1.1 → v1.2），并同步 compose.yaml 的 image。
+	version     = "v1.1"
+	imageTag    = imageName + ":" + version
+	archiveName = imageName + "-" + version + ".tar"
 	gamePort    = "28647"
 )
 
-var oldRelease = regexp.MustCompile("^jiangguan-duel-[0-9]{8}-[0-9]{6}([.-][0-9]{3})?$")
+var (
+	packageFile = regexp.MustCompile(`^jiangguan-v\d+\.\d+\.tar$`)
+	oldRelease  = regexp.MustCompile(`^jiangguan(-duel)?-[0-9]{8}-[0-9]{6}([.-][0-9]{3})?$`)
+)
 
 func main() {
 	if err := packageImage(); err != nil {
@@ -238,6 +244,9 @@ func cleanOldArchives(dist string) error {
 }
 
 func isPackage(name string) bool {
+	if packageFile.MatchString(name) {
+		return true
+	}
 	return name == "jiangguan-duel.tar" || (strings.HasPrefix(name, "jiangguan-duel_") &&
 		(strings.HasSuffix(name, "_linux_amd64.tar") || strings.HasSuffix(name, "_linux_arm64.tar")))
 }

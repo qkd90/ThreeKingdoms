@@ -96,6 +96,7 @@ func TestTeamDeathKeepsPlayingUntilTeamWiped(t *testing.T) {
 
 func TestTeamTurnOrderSkipsDeadSeats(t *testing.T) {
 	g := teamTestRoom()
+	g.Players[0].Role, g.Players[1].Role, g.Players[3].Role = "caocao", "sunquan", "ganning"
 	g.Deck = []card{{ID: 90, Kind: "jink"}, {ID: 91, Kind: "jink"}, {ID: 92, Kind: "jink"}, {ID: 93, Kind: "jink"}, {ID: 94, Kind: "jink"}, {ID: 95, Kind: "jink"}}
 	g.Players[2].Dead = true
 	g.startTurn(1)
@@ -129,6 +130,50 @@ func TestTeamSkillTargetsChosenEnemy(t *testing.T) {
 	teamTestApply(t, &g, 0, move{Action: "skill", Skill: "qiangxi", Choice: "weapon", CardIDs: []int{40}, Target: 3})
 	if g.Players[3].HP != 3 || g.Players[2].HP != 4 {
 		t.Fatalf("强袭应命中指定敌方: %d %d", g.Players[2].HP, g.Players[3].HP)
+	}
+}
+
+func TestTeamDimengSwapsChosenHands(t *testing.T) {
+	g := teamTestRoom()
+	g.Players[0].Role = "lusu"
+	g.Players[0].Hand = []card{{ID: 40, Kind: "jink", Suit: heart, Rank: 2}, {ID: 41, Kind: "slash", Suit: spade, Rank: 7}}
+	g.Players[0].Armor = &card{ID: 42, Kind: "eight_diagram", Suit: spade, Rank: 2}
+	g.Players[1].Hand = []card{{ID: 11, Kind: "peach", Suit: heart, Rank: 3}}
+	g.Players[2].Hand = []card{{ID: 12, Kind: "jink", Suit: heart, Rank: 4}, {ID: 13, Kind: "jink", Suit: diamond, Rank: 5}, {ID: 14, Kind: "slash", Suit: club, Rank: 6}}
+
+	view := g.view(0)
+	if len(view.You.GearCards) != 1 || view.You.GearCards[0].ID != 42 {
+		t.Fatalf("装备栏需要装备 ID 和牌面信息: %+v", view.You.GearCards)
+	}
+	if len(view.Skills) != 1 || view.Skills[0].ID != "dimeng" || view.Skills[0].Targets != 2 || view.Skills[0].Max != 3 {
+		t.Fatalf("缔盟动作应包含双目标和可弃牌上限: %+v", view.Skills)
+	}
+	if err := g.apply(0, move{Action: "skill", Skill: "dimeng", CardIDs: []int{40}, Targets: []int{1, 2}}); err == nil {
+		t.Fatal("缔盟弃牌数不等于目标手牌数差时应被拒绝")
+	}
+	if err := g.apply(0, move{Action: "skill", Skill: "dimeng", Targets: []int{0, 2}}); err == nil {
+		t.Fatal("缔盟不能选择自己为目标")
+	}
+	teamTestApply(t, &g, 0, move{Action: "skill", Skill: "dimeng", CardIDs: []int{40, 42}, Targets: []int{1, 2}})
+	if len(g.Players[0].Hand) != 1 || g.Players[0].Hand[0].ID != 41 || g.Players[0].Armor != nil {
+		t.Fatalf("缔盟应弃置所选手牌和装备: %+v", g.Players[0])
+	}
+	if len(g.Players[1].Hand) != 3 || g.Players[1].Hand[0].ID != 12 || len(g.Players[2].Hand) != 1 || g.Players[2].Hand[0].ID != 11 {
+		t.Fatalf("缔盟没有交换所选角色的手牌: %+v %+v", g.Players[1].Hand, g.Players[2].Hand)
+	}
+	if err := g.apply(0, move{Action: "skill", Skill: "dimeng", CardIDs: []int{41}, Targets: []int{2, 3}}); err == nil {
+		t.Fatal("缔盟每阶段限一次")
+	}
+}
+
+func TestTeamDimengAllowsZeroCostExchange(t *testing.T) {
+	g := teamTestRoom()
+	g.Players[0].Role = "lusu"
+	g.Players[1].Hand = []card{{ID: 21, Kind: "jink", Suit: heart, Rank: 2}}
+	g.Players[2].Hand = []card{{ID: 22, Kind: "slash", Suit: club, Rank: 7}}
+	teamTestApply(t, &g, 0, move{Action: "skill", Skill: "dimeng", Targets: []int{1, 2}})
+	if g.Players[1].Hand[0].ID != 22 || g.Players[2].Hand[0].ID != 21 {
+		t.Fatal("手牌数相同时应能不弃牌发动缔盟")
 	}
 }
 

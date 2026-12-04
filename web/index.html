@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="江关对弈，三国题材回合制卡牌对战。单挑电脑、好友 1v1，或与好友并肩 2v2 迎战双电脑。">
-  <title>江关对弈 · 三方牌局</title>
+  <meta name="description" content="江关对弈，三国题材回合制卡牌对战。支持 1v1、2v2 与 3v3，凭房间号邀请好友。">
+  <title>江关对弈</title>
   <link rel="icon" href="assets/fort.webp">
   <link rel="stylesheet" href="assets/game.css">
   <link rel="stylesheet" href="assets/style-v2.css">
@@ -24,6 +24,8 @@
     <div class="topbar-actions">
       <span id="account-name" class="account-name" hidden></span>
       <button id="open-rules" class="pill" type="button" disabled>规则</button>
+      <button id="open-admin" class="pill" type="button" aria-controls="admin" hidden>后台</button>
+      <button id="open-settings" class="pill" type="button" aria-controls="settings" hidden>设置</button>
       <button id="logout" class="pill" type="button" hidden>退出</button>
     </div>
   </header>
@@ -33,13 +35,14 @@
 
     <section id="entry" class="entry" aria-label="大厅">
       <div class="entry-hero">
-        <p class="hero-kicker">标准 · 风 · 林 · 火 · 山</p>
+        <p class="hero-kicker">标准 · 界限突破 · SP · 风 · 林 · 火 · 山</p>
         <h1 class="hero-title">江关对弈</h1>
-        <p class="hero-lead">一桌三国，四方对决。单挑电脑、以房间号邀友对弈，或两人并肩 2v2 迎战双电脑。</p>
+        <p class="hero-lead">单挑电脑、以房间号邀友对弈，或在六席牌桌上组织 3v3 对战。</p>
         <ul class="hero-points">
           <li><b>单骑</b> 1v1 人机对战，即刻开局</li>
           <li><b>对坐</b> 1v1 好友房间，各选一将</li>
           <li><b>并肩</b> 2v2 与好友同席，共战两台电脑</li>
+          <li><b>布阵</b> 3v3 主帅选将，前锋联动</li>
         </ul>
       </div>
       <div class="entry-panel">
@@ -79,6 +82,11 @@
               <strong>2v2 组队</strong>
               <small>你与好友 · 双电脑对手</small>
             </button>
+            <button id="create-three" type="button" class="mode-card">
+              <span class="mode-seal" aria-hidden="true">阵</span>
+              <strong>3v3 组队</strong>
+              <small>六席房间 · 主帅与前锋</small>
+            </button>
           </div>
           <form id="join-form" class="join-form">
             <label for="join-code">凭房间号入局</label>
@@ -88,6 +96,42 @@
             </div>
           </form>
         </section>
+      </div>
+    </section>
+
+    <section id="settings" class="settings" aria-labelledby="settings-heading" hidden>
+      <header class="settings-head">
+        <h1 id="settings-heading" tabindex="-1">设置</h1>
+        <button id="back-settings" class="pill" type="button">返回</button>
+      </header>
+      <form id="settings-form" class="settings-form">
+        <div class="settings-field">
+          <label for="ai-delay">AI 出牌速度</label>
+          <output id="ai-delay-value" for="ai-delay" aria-live="off">2.0 秒 / 步</output>
+        </div>
+        <p id="ai-delay-hint" class="settings-hint">调整电脑每步行动的等待时间。联机房间使用房主的设置。</p>
+        <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2000" aria-describedby="ai-delay-hint">
+        <div class="settings-range-labels" aria-hidden="true"><span>更快</span><span>更慢</span></div>
+        <div class="settings-actions">
+          <button id="save-settings" class="pill-gold" type="submit" disabled>保存设置</button>
+          <span id="settings-status" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <section id="admin" class="admin" aria-labelledby="admin-heading" hidden>
+      <header class="admin-head">
+        <h1 id="admin-heading" tabindex="-1">后台管理</h1>
+        <button id="back-admin" class="pill" type="button">返回</button>
+      </header>
+      <div class="seg admin-tabs" role="tablist" aria-label="后台管理">
+        <button type="button" role="tab" id="admin-tab-heroes" aria-controls="admin-heroes" aria-selected="true">武将与技能</button>
+        <button type="button" role="tab" id="admin-tab-users" aria-controls="admin-users" aria-selected="false">用户管理</button>
+      </div>
+      <div id="admin-heroes" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-heroes"></div>
+      <div id="admin-users" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-users" hidden>
+        <p class="admin-note">密码以加盐哈希保存，无法查看明文。重置密码后，该用户的登录会话会全部失效，需要重新登录。删除用户会连同他所在的房间一起删除。</p>
+        <div id="admin-user-list" class="admin-user-list"></div>
       </div>
     </section>
 
@@ -119,6 +163,11 @@
         <div id="roles" class="roles" role="group" aria-label="本次候选武将"></div>
         <button id="lock-role" type="button" class="cta" disabled>锁定武将</button>
       </div>
+      <section id="three-choosing" class="choosing" aria-labelledby="three-choose-title" hidden>
+        <div class="section-top"><h2 id="three-choose-title"></h2><p id="three-choose-status" class="muted" aria-live="polite"></p></div>
+        <div id="three-picks" class="three-picks"></div>
+        <div id="three-choose-controls"></div>
+      </section>
     </section>
 
     <section id="match" class="match" aria-labelledby="match-heading" hidden>
@@ -127,6 +176,7 @@
         <div class="timeline-round">
           <span id="timeline-round" class="timeline-round-text">第 0 回合</span>
           <strong id="timeline-actor" class="timeline-actor"></strong>
+          <span id="three-clock" class="three-clock" hidden></span>
         </div>
         <div class="timeline-track" aria-hidden="true">
           <div id="timeline-fill" class="timeline-fill"></div>
@@ -149,6 +199,10 @@
             </div>
           </div>
           <div id="seats" class="seats" role="group" aria-label="其他武将"></div>
+          <aside id="turn-order" class="turn-order" aria-labelledby="turn-order-heading">
+            <h2 id="turn-order-heading">行动顺序</h2>
+            <ol id="turn-order-list"></ol>
+          </aside>
           <div class="center-stage">
             <div class="table-core">
               <div class="played-slot">
@@ -159,10 +213,6 @@
             </div>
           </div>
           <p id="combat-callout" class="combat-callout" aria-live="polite"></p>
-          <aside id="log-panel" class="log-panel" hidden aria-label="战报">
-            <div class="log-head"><h3>战报</h3><button id="close-log" type="button" class="icon-btn" aria-label="关闭战报">×</button></div>
-            <ol id="battle-log" reversed></ol>
-          </aside>
         </div>
         <div class="hand-dock">
           <div class="turn-actions" aria-live="polite">
@@ -172,34 +222,47 @@
             </div>
             <div class="turn-actions-row">
               <button id="confirm-skill" type="button" class="action-btn" hidden>确定</button>
-              <button id="end-turn" type="button" class="action-btn primary" hidden>回合结束</button>
+              <button id="confirm-discard" type="button" class="action-btn" aria-label="确认弃牌并结束回合" hidden>确定</button>
+              <button id="cancel-target" type="button" class="action-btn" hidden>取消</button>
+              <button id="cancel-discard" type="button" class="action-btn" hidden>取消</button>
+              <button id="end-turn" type="button" class="action-btn primary" aria-label="结束回合" hidden>结束</button>
             </div>
             <div class="turn-actions-sub">
               <button id="normal-draw" type="button" class="pill" hidden>正常摸牌</button>
               <button id="question" type="button" class="pill" hidden>质疑</button>
               <button id="accept-hit" type="button" class="pill" hidden>承受伤害</button>
-              <button id="cancel-discard" type="button" class="pill" hidden>取消</button>
-              <button id="confirm-discard" type="button" class="action-btn" hidden>弃牌并结束</button>
             </div>
+            <div id="team-turn-options" class="turn-actions-sub" hidden></div>
             <div id="target-hint" class="target-hint" hidden>
               <span id="target-copy">选择目标</span>
-              <button id="cancel-target" type="button" class="pill">取消</button>
+            </div>
+            <div id="grace-pick" class="grace-pick" hidden>
+              <p id="grace-title" class="grace-title">五谷丰登：选择一张牌</p>
+              <div id="grace-cards" class="hand grace-cards"></div>
             </div>
           </div>
           <div class="player-row">
+            <div id="equipment" class="equipment-bar" role="group" aria-label="装备栏"></div>
             <div class="hand-area">
               <div class="hand-toolbar">
                 <div class="dock-tools">
                   <span id="hand-count" class="hand-count"></span>
-                  <button id="toggle-log" type="button" class="pill">战报</button>
+                  <button id="toggle-log" type="button" class="pill" aria-controls="log-panel" aria-expanded="true">战报</button>
                   <button id="surrender" type="button" class="pill">认输</button>
+                  <button id="end-game" type="button" class="pill">结束牌局</button>
                 </div>
               </div>
               <div id="hand" class="hand" aria-label="当前手牌"></div>
             </div>
             <div class="self-zone">
               <div id="skills" class="skills self-skills" role="group" aria-label="可用技能"></div>
-              <div id="your-seat" class="your-seat" role="group" aria-label="你的武将"></div>
+              <div class="self-portrait">
+                <aside id="log-panel" class="log-panel" aria-label="出牌战报">
+                  <div class="log-head"><h2>战报</h2><button id="close-log" type="button" class="icon-btn" aria-label="关闭战报">×</button></div>
+                  <ol id="battle-log" tabindex="0" aria-label="战报记录" reversed></ol>
+                </aside>
+                <div id="your-seat" class="your-seat" role="group" aria-label="你的武将"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -225,18 +288,29 @@
     <div class="dialog-top"><h2 id="rules-heading">对战规则</h2><form method="dialog"><button class="pill" autofocus>关闭</button></form></div>
     <ol class="rule-steps">
       <li>单人对弈为 1v1 人机；2v2 组队中，你与好友（0、1 号位）对阵两台电脑（2、3 号位），座次按 0 → 2 → 1 → 3 交替行动。</li>
-      <li>每名玩家会随机获得五名候选武将（各席位候选互不重复），从中选择一名出战；起手 4 张牌，系统随机决定先手。电脑同样从自己的候选中自动选择。</li>
-      <li>回合依次经过准备、判定、摸牌、出牌、弃牌和结束阶段。先手首回合只摸 1 张，其余回合摸 2 张。</li>
+      <li>1v1 和 2v2 每名玩家从独立的五名候选武将中选一名，系统决定先手。3v3 由双方主帅从公示的 18 名武将中交替选将，各取六名后为己方三席布阵。</li>
+      <li>各席起手 4 张。回合依次经过准备、判定、摸牌、出牌、弃牌和结束。1v1 和 2v2 的全局首回合基础摸 1 张，3v3 的每个回合基础摸 2 张。</li>
       <li>出牌阶段可以任意使用手牌：杀每回合限一次（诸葛连弩与咆哮不受限），桃恢复体力，装备牌进入武器、防具与坐骑位。</li>
       <li>杀需要目标在攻击范围内；顺手牵羊与兵粮寸断只能对距离 1 以内的角色使用。坐骑与马术会改变距离，武器决定攻击范围。</li>
       <li>锦囊牌可以被无懈可击抵消，也可以用看破等技能化解。乐不思蜀、闪电与兵粮寸断置入判定区，在判定阶段生效。</li>
-      <li>体力归零时进入濒死，可以使用桃自救；没有桃则武将阵亡。手牌超过体力值（英姿为体力上限）时需在弃牌阶段弃至上限。</li>
+      <li>体力归零时进入濒死，任何角色都可以使用桃救援；无人救援则武将阵亡。手牌超过体力值（英姿为体力上限）时需在弃牌阶段弃至上限。</li>
       <li>需要选目标时，先点牌或技能，再点击高亮的敌方武将。发动需要选牌的技能时，先点技能，再选手牌并确认。牌堆用完时，将弃牌洗回牌堆。</li>
       <li>2v2 中一名武将阵亡后，其队友继续作战；任一方两名武将全部阵亡即告负。认输会让整队告负。</li>
+      <li>3v3 由主帅安排自己或两名前锋连续行动，主帅体力上限 +1，主帅阵亡或认输时全队告负。对战 40 分钟后在本轮结束时判定，最多加时 5 分钟。先比较存活人数，再比较损失体力。</li>
+      <li>3v3 牌堆移除闪电，四种群体锦囊由使用者选择结算方向。击杀前锋的存活角色摸 3 张牌。</li>
       <li>武将牌上的「田」「不屈」等标记可以点击，查看具体是哪几张牌。</li>
     </ol>
     <h3>牌库</h3>
     <dl id="card-rules" class="card-rules"></dl>
+  </dialog>
+  <dialog id="direction-dialog" aria-labelledby="direction-heading">
+    <div class="dialog-top"><h2 id="direction-heading">选择结算方向</h2></div>
+    <p>以你所在席位为起点，顺时针从左侧开始，逆时针从右侧开始。</p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="pill" autofocus>取消</button>
+      <button value="clockwise" class="pill-gold">顺时针</button>
+      <button value="counterclockwise" class="pill-gold">逆时针</button>
+    </form>
   </dialog>
   <dialog id="pile-dialog" aria-labelledby="pile-heading">
     <div class="dialog-top"><h2 id="pile-heading">武将牌上的牌</h2><form method="dialog"><button class="pill" autofocus>关闭</button></form></div>
@@ -248,6 +322,14 @@
     <form method="dialog" class="dialog-actions">
       <button value="cancel" class="pill" autofocus>继续对战</button>
       <button value="surrender" class="pill-danger">认输</button>
+    </form>
+  </dialog>
+  <dialog id="end-game-dialog" aria-labelledby="end-game-heading">
+    <div class="dialog-top"><h2 id="end-game-heading">结束牌局？</h2></div>
+    <p id="end-game-copy">牌局会直接解散，不判定胜负，所有人回到大厅。</p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="pill" autofocus>取消</button>
+      <button value="end-game" class="pill-danger">结束牌局</button>
     </form>
   </dialog>
 </body>

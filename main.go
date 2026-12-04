@@ -30,6 +30,7 @@ type server struct {
 	secureCookie bool
 	authSlots    chan struct{}
 	origin       *http.CrossOriginProtection
+	adminNames   map[string]bool
 }
 
 type requestError struct {
@@ -83,7 +84,8 @@ func run(addr string) error {
 		return err
 	}
 	defer db.Close()
-	s := &server{db: db, secureCookie: os.Getenv("COOKIE_SECURE") == "1", authSlots: make(chan struct{}, 4), origin: origin}
+	s := &server{db: db, secureCookie: os.Getenv("COOKIE_SECURE") == "1", authSlots: make(chan struct{}, 4), origin: origin,
+		adminNames: parseAdminNames(os.Getenv("ADMIN_NAMES"))}
 	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           s.routes(),
@@ -135,6 +137,10 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 			salt BLOB NOT NULL,
 			password_hash BLOB NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS user_settings (
+			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			ai_delay_ms INTEGER NOT NULL
+		);
 		CREATE TABLE IF NOT EXISTS sessions (
 			token_hash BLOB PRIMARY KEY,
 			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -145,17 +151,64 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 			code TEXT PRIMARY KEY,
 			state BLOB NOT NULL
 		);
-		CREATE TABLE IF NOT EXISTS room_seats (
-			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-			room_code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
-			seat INTEGER NOT NULL CHECK (seat IN (0, 1)),
-			UNIQUE(room_code, seat)
+		CREATE TABLE IF NOT EXISTS admins (
+			login_name TEXT PRIMARY KEY
 		);
 	`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("初始化 SQLite: %w", err)
 	}
+	if err := upgradeRoomSeats(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("迁移房间席位: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO admins(login_name) VALUES ('ryan')`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("初始化管理员: %w", err)
+	}
 	return db, nil
+}
+
+func upgradeRoomSeats(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version > 0 {
+		return nil
+	}
+	var legacy bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'room_seats'
+	)`).Scan(&legacy); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE room_seats_next (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		room_code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
+		seat INTEGER NOT NULL CHECK (seat BETWEEN 0 AND 5),
+		UNIQUE(room_code, seat)
+	)`); err != nil {
+		return err
+	}
+	// 保留原房间成员与座次，整个升级在同一事务内完成。
+	if legacy {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats_next(user_id, room_code, seat)
+			SELECT user_id, room_code, seat FROM room_seats;
+			DROP TABLE room_seats;`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE room_seats_next RENAME TO room_seats;
+		PRAGMA user_version = 1;`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *server) routes() http.Handler {
@@ -180,10 +233,14 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/register", serve(s.signIn(true)))
 	mux.HandleFunc("POST /api/login", serve(s.signIn(false)))
 	mux.HandleFunc("POST /api/logout", serve(s.signOut))
+	mux.HandleFunc("POST /api/settings", serve(s.requireUser(s.saveSettings)))
 	mux.HandleFunc("GET /api/room", serve(s.requireUser(s.currentRoom)))
 	mux.HandleFunc("POST /api/room", serve(s.requireUser(s.createRoom)))
 	mux.HandleFunc("POST /api/room/join", serve(s.requireUser(s.joinRoom)))
 	mux.HandleFunc("POST /api/room/action", serve(s.requireUser(s.roomAction)))
+	mux.HandleFunc("GET /api/admin/users", serve(s.requireAdmin(s.adminUsers)))
+	mux.HandleFunc("DELETE /api/admin/users/{id}", serve(s.requireAdmin(s.adminDeleteUser)))
+	mux.HandleFunc("POST /api/admin/users/{id}/password", serve(s.requireAdmin(s.adminResetPassword)))
 	origin := s.origin
 	if origin == nil {
 		origin = http.NewCrossOriginProtection()
