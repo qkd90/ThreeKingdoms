@@ -142,6 +142,12 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 			ai_delay_ms INTEGER NOT NULL,
 			ai_difficulty INTEGER NOT NULL DEFAULT 1 CHECK (ai_difficulty BETWEEN 1 AND 3)
 		);
+		CREATE TABLE IF NOT EXISTS user_skins (
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			role_id TEXT NOT NULL,
+			skin TEXT NOT NULL,
+			PRIMARY KEY (user_id, role_id)
+		);
 		CREATE TABLE IF NOT EXISTS sessions (
 			token_hash BLOB PRIMARY KEY,
 			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -154,6 +160,9 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 		);
 		CREATE TABLE IF NOT EXISTS admins (
 			login_name TEXT PRIMARY KEY
+		);
+		CREATE TABLE IF NOT EXISTS disabled_heroes (
+			role_id TEXT PRIMARY KEY NOT NULL
 		);
 	`); err != nil {
 		db.Close()
@@ -260,10 +269,13 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", serve(s.signIn(false)))
 	mux.HandleFunc("POST /api/logout", serve(s.signOut))
 	mux.HandleFunc("POST /api/settings", serve(s.requireUser(s.saveSettings)))
+	mux.HandleFunc("POST /api/skin", serve(s.requireUser(s.saveSkin)))
 	mux.HandleFunc("GET /api/room", serve(s.requireUser(s.currentRoom)))
 	mux.HandleFunc("POST /api/room", serve(s.requireUser(s.createRoom)))
 	mux.HandleFunc("POST /api/room/join", serve(s.requireUser(s.joinRoom)))
 	mux.HandleFunc("POST /api/room/action", serve(s.requireUser(s.roomAction)))
+	mux.HandleFunc("GET /api/admin/heroes", serve(s.requireAdmin(s.adminHeroes)))
+	mux.HandleFunc("POST /api/admin/heroes/{id}", serve(s.requireAdmin(s.adminSetHero)))
 	mux.HandleFunc("GET /api/admin/users", serve(s.requireAdmin(s.adminUsers)))
 	mux.HandleFunc("DELETE /api/admin/users/{id}", serve(s.requireAdmin(s.adminDeleteUser)))
 	mux.HandleFunc("POST /api/admin/users/{id}/password", serve(s.requireAdmin(s.adminResetPassword)))

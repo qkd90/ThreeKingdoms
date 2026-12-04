@@ -227,6 +227,9 @@ func (g *room) equipCard(seat int, c card) {
 	}
 	copy := c
 	*slot = &copy
+	if g.Turn == seat {
+		g.triggerYijiang(seat, yjEquip, yijiangContext{card: &c})
+	}
 }
 
 func (g *room) startNullify(source, target, aim int, kind string) {
@@ -500,6 +503,11 @@ func (g *room) startAttack(source, target int, used *card, extra ...int) {
 	if attacker.Luoyi {
 		damage++
 	}
+	if attacker.PaoxiaoBonus {
+		damage++
+		attacker.PaoxiaoBonus = false
+		g.record(attacker.Name + " 的「咆哮」使此杀伤害 +1")
+	}
 	for _, other := range extra {
 		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "slash-target", Source: source, Target: other, Card: used, Damage: damage})
 	}
@@ -603,6 +611,10 @@ func (g *room) resolveAttack(source, target, damage int) {
 	// 仁王盾
 	if !ignoreArmor && defender.Armor != nil && defender.Armor.Kind == "renwang_shield" && used != nil && g.isBlack(source, *used) {
 		g.record(defender.Name + " 的「仁王盾」使黑色杀无效")
+		if g.hasSkill(source, "paoxiao_jie") {
+			attacker.PaoxiaoBonus = true
+			g.record(attacker.Name + " 的「咆哮」：本回合下一次【杀】伤害 +1")
+		}
 		return
 	}
 	noJink := false
@@ -689,6 +701,10 @@ func (g *room) resolveAttack(source, target, damage int) {
 }
 
 func (g *room) afterGuard(source, target int, played card, kind string) {
+	if kind == "strike" && g.hasSkill(source, "paoxiao_jie") {
+		g.Players[source].PaoxiaoBonus = true
+		g.record(g.Players[source].Name + " 的「咆哮」：本回合下一次【杀】伤害 +1")
+	}
 	if kind == "strike" && g.hasSkill(source, "mengjin") {
 		g.record(g.Players[source].Name + " 发动「猛进」")
 		g.randomDiscard(source, target)
@@ -873,6 +889,10 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 			}
 		}
 	}
+	enemyDamage := g.alive(source) && !g.sameTeam(source, target)
+	if enemyDamage && amount >= 2 {
+		amount -= g.triggerYijiang(target, yjBrace, yijiangContext{})
+	}
 	if kind == "strike" && source >= 0 && source != target && g.alive(source) && g.hasSkill(target, "yaowu") &&
 		slashCard != nil && g.isRed(source, *slashCard) {
 		if attacker := &g.Players[source]; attacker.HP < attacker.MaxHP {
@@ -881,6 +901,15 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 		} else {
 			g.draw(source, 1)
 			g.record(g.Players[source].Name + " 因「耀武」摸一张牌")
+		}
+	}
+	if g.hasSkill(target, "yaowu_jie") && damageCard != nil {
+		if source >= 0 && source != target && g.alive(source) && g.isRed(source, *damageCard) {
+			g.draw(source, 1)
+			g.record(g.Players[source].Name + " 因「耀武」摸一张牌")
+		} else {
+			g.draw(target, 1)
+			g.record(p.Name + " 因「耀武」摸一张牌")
 		}
 	}
 	if p.Chained && (kind == "fire" || kind == "thunder") {
@@ -907,6 +936,13 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 		g.Players[source].DealtDamage = true
 	}
 	g.checkDeath(source, target)
+	if enemyDamage {
+		g.triggerYijiang(target, yjHurt, yijiangContext{other: source})
+		if source == g.Turn {
+			slash := !propagated && (kind == "strike" || kind == "fire" && slashCard != nil)
+			g.triggerYijiang(source, yjHit, yijiangContext{other: target, card: slashCard, slash: slash})
+		}
+	}
 	if g.Phase != playing || p.Dead {
 		g.LastDamageCard = nil
 		return
@@ -977,6 +1013,15 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 			}
 		}
 		if point == 0 && g.hasSkill(target, "jianxiong") {
+			if damageCard != nil && slices.ContainsFunc(g.Discard, func(c card) bool { return c.ID == damageCard.ID }) {
+				g.removeDiscard(*damageCard)
+				g.receiveCards(target, *damageCard)
+				g.record(fmt.Sprintf("%s 发动「奸雄」，获得「%s」", p.Name, cardByID(damageCard.Kind).Name))
+			}
+		}
+		if point == 0 && g.hasSkill(target, "jianxiong_jie") {
+			g.draw(target, 1)
+			g.record(p.Name + " 发动「奸雄」，摸一张牌")
 			if damageCard != nil && slices.ContainsFunc(g.Discard, func(c card) bool { return c.ID == damageCard.ID }) {
 				g.removeDiscard(*damageCard)
 				g.receiveCards(target, *damageCard)
@@ -1509,8 +1554,8 @@ func (g *room) judge(seat int, want string) (card, bool) {
 		if want == "none" || !g.alive(i) {
 			continue
 		}
-		hasGuidao, hasGuicai := g.hasSkill(i, "guidao"), g.hasSkill(i, "guicai")
-		if !hasGuidao && !hasGuicai {
+		hasGuidao, hasGuicai, hasGuicaiJie := g.hasSkill(i, "guidao"), g.hasSkill(i, "guicai"), g.hasSkill(i, "guicai_jie")
+		if !hasGuidao && !hasGuicai && !hasGuicaiJie {
 			continue
 		}
 		desired := want
@@ -1521,17 +1566,31 @@ func (g *room) judge(seat int, want string) (card, bool) {
 			continue
 		}
 		p := &g.Players[i]
-		index := slices.IndexFunc(p.Hand, func(candidate card) bool {
-			if hasGuidao && !hasGuicai && !g.isBlack(i, candidate) {
+		matches := func(candidate card) bool {
+			if hasGuidao && !hasGuicai && !hasGuicaiJie && !g.isBlack(i, candidate) {
 				return false
 			}
 			return judgeMatches(g, i, candidate, desired)
-		})
-		if index < 0 {
+		}
+		index := slices.IndexFunc(p.Hand, matches)
+		var replacement card
+		if index >= 0 {
+			replacement = p.Hand[index]
+			p.Hand = slices.Delete(p.Hand, index, index+1)
+		} else if hasGuicaiJie {
+			for _, candidate := range p.equipment() {
+				if matches(candidate) {
+					replacement = candidate
+					break
+				}
+			}
+			if replacement.ID == 0 {
+				continue
+			}
+			g.takeSlot(i, replacement)
+		} else {
 			continue
 		}
-		replacement := p.Hand[index]
-		p.Hand = slices.Delete(p.Hand, index, index+1)
 		skill := "guicai"
 		if hasGuidao {
 			g.receiveCards(i, c)
@@ -1699,12 +1758,15 @@ func (g *room) guanxing(seat int) {
 }
 
 func (g *room) luoshen(seat int) {
-	for g.hasSkill(seat, "luoshen") && g.alive(seat) && g.Phase == playing {
+	for (g.hasSkill(seat, "luoshen") || g.hasSkill(seat, "luoshen_jie")) && g.alive(seat) && g.Phase == playing {
 		judged, ok := g.judge(seat, "black")
 		if !ok {
 			return
 		}
 		if g.isBlack(seat, judged) {
+			if g.hasSkill(seat, "luoshen_jie") {
+				g.Players[seat].LuoshenFree = true
+			}
 			g.receiveCards(seat, judged)
 			g.record(g.Players[seat].Name + " 发动「洛神」，获得黑色判定牌")
 			continue

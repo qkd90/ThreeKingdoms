@@ -6,8 +6,8 @@ import (
 )
 
 func TestSkillsRoleCatalog(t *testing.T) {
-	if len(roles) != 64 {
-		t.Fatalf("武将数量为 %d，期望 64（标准包 30 + 界限突破 1 + SP 1 + 风林火山 32）", len(roles))
+	if len(roles) != 142 {
+		t.Fatalf("武将数量为 %d，期望 142（原有 72 名及一将成名 70 名）", len(roles))
 	}
 	ids := make(map[string]bool, len(roles))
 	packs := make(map[string]int)
@@ -33,16 +33,16 @@ func TestSkillsRoleCatalog(t *testing.T) {
 	if packs["standard"] != 30 {
 		t.Errorf("标准包包含 %d 名武将，期望 30 名", packs["standard"])
 	}
-	if packs["jie"] != 1 || packs["sp"] != 1 {
-		t.Errorf("界限突破 %d 名、SP %d 名，期望各 1 名", packs["jie"], packs["sp"])
+	if packs["jie"] != 9 || packs["sp"] != 1 {
+		t.Errorf("界限突破 %d 名、SP %d 名，期望 9 名与 1 名", packs["jie"], packs["sp"])
 	}
 	for _, pack := range []string{"wind", "woods", "fire", "mountain"} {
 		if packs[pack] != 8 {
 			t.Errorf("%s 包含 %d 名武将，期望 8 名", pack, packs[pack])
 		}
 	}
-	if len(packs) != 7 {
-		t.Errorf("武将包种类为 %d，期望 7", len(packs))
+	if packs[yijiangPack] != 70 || len(packs) != 8 {
+		t.Errorf("一将成名包含 %d 名武将，共有 %d 个武将包，期望 70 名与 8 个包", packs[yijiangPack], len(packs))
 	}
 	if role := roleByID("wolong"); role == nil || role.Name != "卧龙诸葛亮" {
 		t.Errorf("火包诸葛亮应与 QSanguosha-v2 一致命名为卧龙诸葛亮")

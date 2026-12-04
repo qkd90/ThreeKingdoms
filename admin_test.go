@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -112,6 +114,154 @@ func TestAdminRequiresConfiguredName(t *testing.T) {
 	first, _ := users[0].(map[string]any)
 	if first["name"] != "keeper" || first["isSelf"] != true {
 		t.Fatalf("列表应标记当前管理员账号: %+v", first)
+	}
+}
+
+func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
+	host, db := startAdminServer(t, "keeper")
+	admin := adminClient(t, host)
+	player := adminClient(t, host)
+	adminSignIn(t, admin, host, "keeper", "keeper12345")
+	adminSignIn(t, player, host, "player", "player12345")
+
+	const heroPath = "/api/admin/heroes"
+	heroState := func(client *http.Client, id string, enabled bool, want int) {
+		t.Helper()
+		code, body := adminCall(t, client, host, http.MethodPost, heroPath+"/"+id, map[string]bool{"enabled": enabled})
+		if code != want {
+			t.Fatalf("保存武将 %s 状态返回 %d，期望 %d: %+v", id, code, want, body)
+		}
+	}
+	roomCall := func(method, path string, input any, want int) *roomView {
+		t.Helper()
+		code, body := adminCall(t, player, host, method, path, input)
+		if code != want {
+			t.Fatalf("%s %s 返回 %d，期望 %d: %+v", method, path, code, want, body)
+		}
+		if want >= 400 {
+			return nil
+		}
+		data, err := json.Marshal(body["room"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state *roomView
+		if err := json.Unmarshal(data, &state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	const roomPath = "/api/room"
+	state := roomCall(http.MethodPost, roomPath, map[string]string{"mode": "solo"}, http.StatusCreated)
+	humanChoice := state.Choices[0]
+	var saved []byte
+	if err := db.QueryRow(`SELECT state FROM rooms WHERE code = ?`, state.Code).Scan(&saved); err != nil {
+		t.Fatal(err)
+	}
+	var match room
+	if err := json.Unmarshal(saved, &match); err != nil {
+		t.Fatal(err)
+	}
+	botChoice := match.Choices[1][0]
+	heroState(adminClient(t, host), humanChoice, false, http.StatusUnauthorized)
+	heroState(player, humanChoice, false, http.StatusForbidden)
+	heroState(admin, "no_such_hero", false, http.StatusNotFound)
+	if code, _ := adminCall(t, admin, host, http.MethodPost, heroPath+"/"+humanChoice, map[string]bool{}); code != http.StatusBadRequest {
+		t.Fatalf("缺少启停状态应返回 400，实际 %d", code)
+	}
+	heroState(admin, humanChoice, false, http.StatusOK)
+	heroState(admin, botChoice, false, http.StatusOK)
+	refreshed := roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
+	if refreshed.Revision <= state.Revision || len(refreshed.Choices) != 5 || slices.Contains(refreshed.Choices, humanChoice) {
+		t.Fatalf("停用后应替换尚未选定的候选: %+v", refreshed.Choices)
+	}
+	heroState(admin, humanChoice, false, http.StatusOK)
+	state = roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
+	if state.Revision != refreshed.Revision || !slices.Equal(state.Choices, refreshed.Choices) {
+		t.Fatal("重复停用已停用武将不应刷新房间")
+	}
+	act := func(action move, want int) *roomView {
+		t.Helper()
+		action.Code, action.Revision = state.Code, state.Revision
+		return roomCall(http.MethodPost, roomPath+"/action", action, want)
+	}
+	act(move{Action: "choose", Role: humanChoice}, http.StatusConflict)
+	state = act(move{Action: "choose", Role: state.Choices[0]}, http.StatusOK)
+	if state.Phase != playing || state.Rival == nil || state.Rival.Role == botChoice || state.Rival.Role == humanChoice {
+		t.Fatal("电脑应从剩余启用武将中选将")
+	}
+	alreadyChosen := state.You.Role
+	heroState(admin, alreadyChosen, false, http.StatusOK)
+	state = roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
+	if state.Phase != playing || state.You.Role != alreadyChosen {
+		t.Fatal("停用武将应保留进行中牌局已经选定的武将")
+	}
+	act(move{Action: "end-game"}, http.StatusOK)
+
+	state = roomCall(http.MethodPost, roomPath, map[string]string{"mode": "3v3"}, http.StatusCreated)
+	state = act(move{Action: "add-ai"}, http.StatusOK)
+	state = act(move{Action: startThree}, http.StatusOK)
+	if len(state.ThreeVThree.Pool) != 23 || slices.Contains(state.ThreeVThree.Pool, humanChoice) ||
+		slices.Contains(state.ThreeVThree.Pool, botChoice) || slices.Contains(state.ThreeVThree.Pool, alreadyChosen) {
+		t.Fatal("新开的 3v3 应过滤所有停用武将")
+	}
+	draftChoice := state.ThreeVThree.Pool[0]
+	heroState(admin, draftChoice, false, http.StatusOK)
+	state = roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
+	if len(state.ThreeVThree.Pool) != 23 || slices.Contains(state.ThreeVThree.Pool, draftChoice) {
+		t.Fatal("3v3 公共池里的停用武将应被替换")
+	}
+	heroState(admin, humanChoice, true, http.StatusOK)
+	var filename string
+	if err := db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&filename); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openDatabase(t.Context(), filepath.Dir(filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	disabled, err := loadDisabledHeroes(t.Context(), reopened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(disabled, humanChoice) || !slices.Contains(disabled, botChoice) || !slices.Contains(disabled, draftChoice) {
+		t.Fatalf("重新打开 SQLite 后应保留启停状态: %v", disabled)
+	}
+}
+
+func TestHeroCandidatesUseAvailablePool(t *testing.T) {
+	g := room{Phase: choosing, TwoVTwo: true}
+	for i := range g.seatCount() {
+		g.Players[i].ID = int64(i + 1)
+	}
+	for _, role := range roles {
+		if role.ID != "zhangfei" && role.ID != "guanyu" && role.ID != hulaoBossRole {
+			g.DisabledHeroes = append(g.DisabledHeroes, role.ID)
+		}
+	}
+	g.dealChoices()
+	seen := map[string]bool{}
+	for i := range g.seatCount() {
+		for _, id := range g.Choices[i] {
+			if len(g.Choices[i]) != 1 || seen[id] || slices.Contains(g.DisabledHeroes, id) {
+				t.Fatalf("候选不足时应优先分给不同席位: %+v", g.Choices)
+			}
+			seen[id] = true
+		}
+	}
+	if len(seen) != 3 || len(g.Choices[3]) != 0 {
+		t.Fatalf("应只使用启用的三个武将: %+v", g.Choices)
+	}
+	if err := g.apply(3, move{Action: "choose", Role: "zhangfei"}); err == nil {
+		t.Fatal("空候选席位应拒绝直接提交武将")
+	}
+	g.TwoVTwo = false
+	g.Hulao = &hulaoBattle{}
+	g.resetHulaoLobby()
+	g.dealChoices()
+	if g.Players[hulaoBossSeat].Role != hulaoBossRole || slices.Contains(g.availableHeroes(), hulaoBossRole) {
+		t.Fatal("吕布应由虎牢关固定安排，联军候选不应含吕布")
 	}
 }
 

@@ -1,6 +1,6 @@
 services:
   jiangguan:
-    image: jiangguan:v1.5
+    image: jiangguan:v1.8
     pull_policy: never
     environment:
       COOKIE_SECURE: "${COOKIE_SECURE:-0}"

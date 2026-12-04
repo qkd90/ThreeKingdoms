@@ -170,6 +170,7 @@ input:focus-visible { border-color: var(--gold); box-shadow: 0 0 0 3px #d8b46a2a
 .admin-tabs button[aria-selected="true"] { background: linear-gradient(180deg, #eccb85, #b98a43); color: #241807; font-weight: 700; }
 .admin-panel { margin-top: 18px; }
 .admin-note { color: var(--ink-faint); font-size: 13px; }
+#admin-hero-list { margin-top: 12px; }
 .admin-pack + .admin-pack { margin-top: 24px; }
 .admin-pack h2 { color: var(--gold); font-size: 18px; letter-spacing: .12em; margin-bottom: 10px; }
 .admin-hero-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
@@ -181,6 +182,9 @@ input:focus-visible { border-color: var(--gold); box-shadow: 0 0 0 3px #d8b46a2a
 .admin-hero-details { min-width: 0; display: grid; gap: 4px; align-content: start; }
 .admin-hero h3 { color: var(--gold-bright); font-size: 18px; }
 .admin-meta { color: var(--ink-faint); font-size: 12px; }
+.admin-hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-hero-toggle { min-height: 32px; }
+.admin-hero.hero-disabled .portrait { filter: grayscale(.8); }
 .admin-skills { margin: 4px 0 0; display: grid; gap: 3px; }
 .admin-skills dt { color: var(--gold); font-size: 12px; font-weight: 700; }
 .admin-skills dd { margin: 0; color: #9a8763; font-size: 12px; line-height: 1.4; }
@@ -454,6 +458,24 @@ body:has(#match:not([hidden])) .notice {
 @keyframes respond-pulse { 0%, 100% { box-shadow: 0 0 0 2px #e08a76aa, 0 0 22px #c65a3f66; } 50% { box-shadow: 0 0 0 2px #e08a76, 0 0 38px #c65a3faa; } }
 
 /* 行动顺序 */
+.round-badge {
+  position: absolute; z-index: 9; top: 12px; right: var(--table-gutter);
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  border: 1px solid #92714f; border-radius: 6px;
+  background: linear-gradient(180deg, #35261de8, #1d1510ed); box-shadow: 0 6px 18px #1c100a88;
+}
+.round-badge[hidden] { display: none; }
+.round-badge-card {
+  width: 22px; height: 30px; border-radius: 3px; border: 1px solid #b08a60;
+  background: linear-gradient(140deg, #43251b, #25130e); box-shadow: inset 0 0 0 2px #1a0f0a;
+}
+.round-badge-copy { display: grid; gap: 1px; line-height: 1.25; }
+.round-badge-round { font-family: var(--font-display); font-size: 15px; color: #f0dbaa; letter-spacing: .06em; }
+.round-badge-deck { font-size: 12px; color: #e2c7a6; font-variant-numeric: tabular-nums; }
+.round-badge :is(.three-clock, .hulao-status) { font-size: 11px; color: #bda784; }
+.arena:is(.three-v-three, .hulao) .round-badge {
+  position: relative; inset: auto; grid-area: 1 / 1; justify-self: end; margin: 8px var(--table-gutter) 0;
+}
 .turn-order {
   position: absolute; z-index: 9; top: 12px; right: var(--table-gutter);
   width: clamp(132px, 11vw, 174px); padding: 7px; border: 1px solid #92714f; border-radius: 5px;
@@ -687,6 +709,23 @@ dialog::backdrop { background: #040302cc; backdrop-filter: blur(2px); }
 .rule-steps b { color: var(--gold-bright); }
 dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spacing: .2em; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+/* 换肤 */
+.skin-btn {
+  position: absolute; z-index: 3; left: 50%; top: 4px; translate: -50% 0;
+  padding: 0 6px; border-radius: 3px; border: 1px solid #d1a872; background: #493320e6; color: #fff0c7;
+  font-family: var(--font-display); font-size: clamp(10px, .9vw, 13px); line-height: 1.5; cursor: pointer;
+}
+.skin-btn:hover { background: #6a4a2c; }
+.skin-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.skin-option {
+  display: grid; gap: 6px; padding: 6px; border-radius: 8px; border: 1px solid #6b5233; background: #1c150e; color: var(--ink);
+  font-size: 13px; cursor: pointer;
+}
+.skin-option img { width: 100%; aspect-ratio: 600 / 760; object-fit: cover; object-position: center 22%; border-radius: 4px; }
+.skin-option:hover { border-color: var(--gold-bright); }
+.skin-option.selected { border-color: var(--gold-bright); box-shadow: 0 0 0 1px var(--gold-bright); }
+.skin-option.selected .skin-name { color: var(--gold-bright); }
 
 /* 响应式 */
 @media (max-width: 1180px) {

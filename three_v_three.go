@@ -93,9 +93,9 @@ func (g *room) startThreeVThree(seat int) error {
 			return requestError{http.StatusConflict, "六名玩家入席后才能开始"}
 		}
 	}
-	pool := make([]string, 0, len(roles))
-	for _, role := range roles {
-		pool = append(pool, role.ID)
+	pool := g.availableHeroes()
+	if len(pool) < len(threeVThreePickOrder) {
+		return requestError{http.StatusConflict, fmt.Sprintf("3v3 选将至少需要启用 %d 名武将", len(threeVThreePickOrder))}
 	}
 	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 
@@ -106,9 +106,26 @@ func (g *room) startThreeVThree(seat int) error {
 		})
 	}
 	g.Phase = choosing
-	g.ThreeVThree = &threeVThree{Stage: draftOrder, Pool: slices.Clone(pool[:threeVThreeDraft])}
+	g.ThreeVThree = &threeVThree{Stage: draftOrder, Pool: slices.Clone(pool[:min(threeVThreeDraft, len(pool))])}
 	g.record("双方已分配主帅和前锋，请暖方主帅决定选将先后")
 	return nil
+}
+
+func (g *room) refreshThreeVThreePool() {
+	m := g.ThreeVThree
+	if m.Stage != draftOrder && m.Stage != draftPick {
+		return
+	}
+	m.Pool = slices.DeleteFunc(m.Pool, func(id string) bool { return slices.Contains(g.DisabledHeroes, id) })
+	missing := threeVThreeDraft - len(m.Picks[0]) - len(m.Picks[1]) - len(m.Pool)
+	if missing <= 0 {
+		return
+	}
+	additional := slices.DeleteFunc(g.availableHeroes(), func(id string) bool {
+		return slices.Contains(m.Pool, id) || slices.Contains(m.Picks[0], id) || slices.Contains(m.Picks[1], id)
+	})
+	rand.Shuffle(len(additional), func(i, j int) { additional[i], additional[j] = additional[j], additional[i] })
+	m.Pool = append(m.Pool, additional[:min(missing, len(additional))]...)
 }
 
 func (g *room) applyThreeVThreeChoice(seat int, action move) error {
@@ -128,6 +145,9 @@ func (g *room) applyThreeVThreeChoice(seat int, action move) error {
 		}
 		firstTeam := g.teamIndex(first)
 		if m.Stage == draftOrder {
+			if len(m.Pool) == 0 {
+				return requestError{http.StatusConflict, "暂无可选武将，等待管理员启用武将"}
+			}
 			m.DraftFirst, m.Stage = firstTeam, draftPick
 			g.record(threeVThreeTeamNames[firstTeam] + "先选将")
 			return nil
@@ -153,6 +173,9 @@ func (g *room) applyThreeVThreeChoice(seat int, action move) error {
 		g.record(threeVThreeTeamNames[firstTeam] + "主帅先行动")
 		g.startGame(first)
 	case draftPick:
+		if slices.Contains(g.DisabledHeroes, action.Role) {
+			return requestError{http.StatusConflict, "该武将已停用，请重新选择"}
+		}
 		index := slices.Index(m.Pool, action.Role)
 		if index < 0 {
 			return requestError{http.StatusBadRequest, "请选择尚未被选中的候选武将"}

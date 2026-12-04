@@ -153,6 +153,10 @@ func (g *room) applyPending(seat int, action move) error {
 		g.advancePending()
 		return nil
 	case "strike", "archery":
+		if kind == "strike" && index >= 0 && played.Kind == "jink" && g.Turn != seat &&
+			g.alive(g.PendingSource) && !g.sameTeam(seat, g.PendingSource) {
+			g.triggerYijiang(seat, yjDodge, yijiangContext{other: g.PendingSource, card: &played})
+		}
 		if g.PendingGuard > 1 {
 			g.PendingGuard--
 			return nil
@@ -370,6 +374,7 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 	if g.Phase != playing {
 		return nil
 	}
+	g.triggerYijiang(seat, yjEnd, yijiangContext{})
 	g.offerQingjian()
 	if g.Pending {
 		g.ResumeNextTurn = true
@@ -406,6 +411,14 @@ func (g *room) afterTurn(seat int) {
 	if g.hasSkill(seat, "biyue") && g.Phase == playing {
 		g.draw(seat, 1)
 		g.record(p.Name + " 发动「闭月」，摸一张牌")
+	}
+	if g.hasSkill(seat, "biyue_jie") && g.Phase == playing {
+		count := 1
+		if len(p.Hand) == 0 {
+			count = 2
+		}
+		g.draw(seat, count)
+		g.record(fmt.Sprintf("%s 发动「闭月」，摸 %d 张牌", p.Name, count))
 	}
 	if g.Phase == playing && g.alive(seat) {
 		g.awakenQinxue(seat)
@@ -501,6 +514,9 @@ func (g *room) startTurn(seat int) {
 		p.Luoyi = false
 		p.HandGiven = 0
 		p.DealtDamage = false
+		p.PaoxiaoBonus = false
+		p.LuoshenFree = false
+		p.ShizhanUsed = 0
 		g.record(fmt.Sprintf("第 %d 回合，轮到 %s", g.TurnNumber, p.Name))
 		if p.FaceDown {
 			p.FaceDown = false
@@ -513,6 +529,7 @@ func (g *room) startTurn(seat int) {
 		if g.Phase != playing || !g.alive(seat) {
 			return
 		}
+		g.triggerYijiang(seat, yjPrepare, yijiangContext{})
 		if g.startHulaoFinale() {
 			return
 		}
@@ -671,6 +688,7 @@ func (g *room) normalDraw(seat int) {
 	g.DrawingSeat = seat + 1
 	g.draw(seat, g.DrawCount)
 	g.DrawingSeat = drawing
+	g.triggerYijiang(seat, yjDrawPhase, yijiangContext{})
 	if !g.Hulao.shiftPending() {
 		g.offerPhaseSkill(seat, "play")
 	}
@@ -834,9 +852,7 @@ func (g *room) chooseAI() error {
 		}
 		pool := g.Choices[seat]
 		if len(pool) == 0 {
-			for i := range roles {
-				pool = append(pool, roles[i].ID)
-			}
+			break
 		}
 		role := pool[rand.IntN(len(pool))]
 		if err := g.apply(seat, move{Action: "choose", Role: role}); err != nil {
@@ -977,7 +993,7 @@ func (g *room) stepAI(seat, difficulty int) error {
 	if g.AwaitingDraw {
 		actions := g.drawSkillActions(seat)
 		var chosen *skillAction
-		for _, id := range []string{"tuxi", "luoyi", "zaiqi", "shensu", "shuangxiong", "qiaobian", "haoshi", "xunxun"} {
+		for _, id := range []string{"tuxi", "tuxi_jie", "luoyi", "zaiqi", "shensu", "shuangxiong", "qiaobian", "haoshi", "xunxun"} {
 			if difficulty >= aiExpert && (id == "zaiqi" && self.MaxHP-self.HP < g.DrawCount ||
 				id == "shuangxiong" && len(self.Hand) < 3 ||
 				id == "luoyi" && !slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" || c.Kind == "duel" })) {
@@ -1008,6 +1024,17 @@ func (g *room) stepAI(seat, difficulty int) error {
 		if chosen.ID == "tuxi" && g.sameTeam(seat, action.Target) {
 			return g.apply(seat, move{Action: "draw"})
 		}
+		if chosen.ID == "tuxi_jie" {
+			for _, target := range chosen.EligibleTargets {
+				if !g.sameTeam(seat, target) && len(action.Targets) < chosen.Targets {
+					action.Targets = append(action.Targets, target)
+				}
+			}
+			if len(action.Targets) == 0 {
+				return g.apply(seat, move{Action: "draw"})
+			}
+			action.Target = action.Targets[0]
+		}
 		if chosen.ID == "qiaobian" {
 			for _, other := range chosen.EligibleTargets {
 				if !g.sameTeam(seat, other) && len(action.Targets) < chosen.Targets {
@@ -1028,7 +1055,7 @@ func (g *room) stepAI(seat, difficulty int) error {
 	attackSeat := g.aiAttackTarget(seat)
 	actions := g.skillActions(seat)
 	var skill move
-	for _, id := range []string{hulaoRally, "kurou", "zhiheng", "guanxing", "rende", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "zhijian", "qixi", "guose", "wusheng", "longdan", "jianyan"} {
+	for _, id := range []string{hulaoRally, "kurou", "zhiheng", "zhiheng_jie", "guanxing", "rende", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "zhijian", "qixi", "guose", "wusheng", "longdan", "jianyan", "shizhan"} {
 		if slices.Contains(self.UsedSkills, id) {
 			continue
 		}

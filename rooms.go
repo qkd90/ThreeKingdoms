@@ -24,6 +24,7 @@ type roomResponse struct {
 // 读房与写房共用同一查询，写入时在事务中读取席位及其牌局。
 func findMembership(ctx context.Context, db interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, account user) (*room, int, error) {
 	var data []byte
 	var seat int
@@ -40,7 +41,33 @@ func findMembership(ctx context.Context, db interface {
 		return nil, 0, fmt.Errorf("读取房间牌局: %w", err)
 	}
 	normalizeRoom(&game)
+	if err := loadSeatSkins(ctx, db, &game); err != nil {
+		return nil, 0, err
+	}
 	return &game, seat, nil
+}
+
+// 皮肤保存在账号上，读房时按席位叠加，房间状态本身不记录。
+func loadSeatSkins(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, game *room) error {
+	rows, err := db.QueryContext(ctx, `SELECT s.seat, k.role_id, k.skin FROM room_seats s
+		JOIN user_skins k ON k.user_id = s.user_id WHERE s.room_code = ?`, game.Code)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var seat int
+		var role, skin string
+		if err := rows.Scan(&seat, &role, &skin); err != nil {
+			return err
+		}
+		if seat >= 0 && seat < seatLimit && game.Players[seat].Role == role && hasSkin(role, skin) {
+			game.Players[seat].Skin = skin
+		}
+	}
+	return rows.Err()
 }
 
 func (g *room) save(ctx context.Context, tx *sql.Tx) error {
@@ -108,6 +135,9 @@ func (s *server) currentRoom(w http.ResponseWriter, r *http.Request, account use
 	var response roomResponse
 	if game != nil {
 		etag := fmt.Sprintf(`"%s-%d-%d"`, game.Code, game.Revision, seat)
+		if skins := game.skinTag(); skins != "" {
+			etag = fmt.Sprintf(`"%s-%d-%d-%s"`, game.Code, game.Revision, seat, skins)
+		}
 		w.Header().Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {
 			w.WriteHeader(http.StatusNotModified)
@@ -148,6 +178,10 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 	solo, team := input.Mode == "solo", input.Mode == "team"
 	game := room{Version: roomVersion, Revision: 1, Phase: waiting, Solo: solo, TwoVTwo: team, Players: [seatLimit]player{{ID: account.ID, Name: account.Name}}, Log: []string{"房间已创建，等待对手加入"}}
 	if solo {
+		game.DisabledHeroes, err = loadDisabledHeroes(ctx, tx)
+		if err != nil {
+			return err
+		}
 		game.Phase = choosing
 		game.Players[1] = player{ID: computerID, Name: computerName}
 		game.dealChoices()
@@ -257,6 +291,10 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) 
 	}
 	if joinSeat < 0 || game.Players[joinSeat].ID != 0 {
 		return requestError{http.StatusConflict, "该房间没有可加入的空席"}
+	}
+	game.DisabledHeroes, err = loadDisabledHeroes(ctx, tx)
+	if err != nil {
+		return err
 	}
 	game.Players[joinSeat] = player{ID: account.ID, Name: account.Name}
 	if game.ThreeVThree != nil || game.Hulao != nil {
@@ -383,6 +421,12 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			}
 		}
 	} else {
+		if game.Phase != playing {
+			game.DisabledHeroes, err = loadDisabledHeroes(ctx, tx)
+			if err != nil {
+				return err
+			}
+		}
 		if aiStep {
 			var difficulty int
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(

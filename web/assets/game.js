@@ -21,6 +21,8 @@ let settingsOpen = false;
 let adminOpen = false;
 let adminTab = "heroes";
 let adminUsers = [];
+let adminDisabledHeroes = null;
+let adminHeroesLoading = false;
 let adminPending = null;
 let adminUsersKey = "";
 let adminReturnY = 0;
@@ -40,7 +42,7 @@ let lastAnimatedEventId = 0;
 let logPumpTimer = 0;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const hpCache = new Map();
-const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包" };
+const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包", yijiang: "一将成名" };
 const kingdomNames = { wei: "魏", shu: "蜀", wu: "吴", qun: "群" };
 const suitNames = { spade: "♠", heart: "♥", club: "♣", diamond: "♦" };
 const rankNames = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
@@ -83,22 +85,27 @@ function skillDisplayName(id) {
   return id;
 }
 
-function heroPortrait(role, battle = false) {
+function skinURL(roleId, skin) {
+  return skin ? `/assets/skins/${roleId}-${skin}.jpg` : `/assets/generals/${roleId}.jpg`;
+}
+
+function heroPortrait(role, battle = false, skin = "") {
   const portrait = element("span", `portrait kingdom-${role.kingdom}`, role.name.slice(0, 2));
   portrait.setAttribute("aria-hidden", "true");
   const image = document.createElement("img");
   image.alt = "";
   image.loading = battle ? "eager" : "lazy";
   image.decoding = "async";
+  const sources = [skin && skinURL(role.id, skin), `/assets/generals/${role.id}.jpg`, `/assets/portraits/${role.id}.webp`].filter(Boolean);
   image.addEventListener("error", () => {
-    if (!image.dataset.fallback) {
-      image.dataset.fallback = "1";
-      image.src = `/assets/portraits/${role.id}.webp`;
+    sources.shift();
+    if (sources.length) {
+      image.src = sources[0];
       return;
     }
     image.remove();
   });
-  image.src = `/assets/generals/${role.id}.jpg`;
+  image.src = sources[0];
   portrait.append(image);
   return portrait;
 }
@@ -152,11 +159,16 @@ function seatNode(seat) {
   return $("arena").querySelector(`.seat[data-seat="${seat}"]`);
 }
 
+function skinSignature(state) {
+  return state?.seats?.map((seat) => `${seat.seat}:${seat.skin ?? ""}`).join("|") ?? "";
+}
+
 function setRoom(next, tag = "", handOrigin = null) {
   const previous = room;
   aiDueAt = typeof next?.aiWaitMs === "number" ? performance.now() + next.aiWaitMs : null;
   roomTag = tag;
-  if (previous && next && previous.code === next.code && previous.revision === next.revision) return;
+  if (previous && next && previous.code === next.code && previous.revision === next.revision
+    && skinSignature(previous) === skinSignature(next)) return;
   const hasBoard = next?.phase === "playing" || next?.phase === "finished";
   const hadBoard = previous?.phase === "playing" || previous?.phase === "finished";
   const enteringBoard = hasBoard && (!hadBoard || previous.code !== next.code);
@@ -178,7 +190,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   if (enteringBoard) setLogOpen(true);
   if (room?.code !== next?.code || room?.phase !== next?.phase) selectedRole = "";
   if (room?.code !== next?.code || room?.threeVThree?.stage !== next?.threeVThree?.stage) teamLineup = [];
-  if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = "";
+  if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = null;
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
     if (areaMove) {
       areaMove = null;
@@ -444,7 +456,7 @@ function cancelTargeting() {
 
 /* ---------------- 大厅渲染 ---------------- */
 
-let renderedChoices = "";
+let renderedChoices = null;
 
 function renderRoleChoices() {
   const ids = room?.choices ?? [];
@@ -455,7 +467,7 @@ function renderRoleChoices() {
   box.replaceChildren();
   if (!ids.length) return;
   const section = element("section", "role-pack");
-  section.append(element("h3", "", "候选武将 · 五选一"));
+  section.append(element("h3", "", `候选武将 · ${ids.length} 名`));
   const grid = element("div", "role-grid");
   for (const id of ids) {
     const role = roles.get(id);
@@ -488,6 +500,7 @@ function renderRoleChoices() {
 
 function renderRoleControls() {
   if (room?.phase !== "choosing") return;
+  if (!(room.choices ?? []).includes(selectedRole)) selectedRole = "";
   const chosen = room.you.role || selectedRole;
   for (const option of $("roles").querySelectorAll(".role-choice")) {
     option.setAttribute("aria-pressed", String(option.value === chosen));
@@ -559,24 +572,22 @@ function renderPreGame() {
 
   let hint = "";
   if (hulao) hint = choosing ? "联军三席锁定武将后开战，由联军一号位先行动。" : "邀请好友加入联军，或由房主安排电脑补位。";
-  else if (room.solo) hint = choosing ? "从五名候选武将中选择一名，锁定后立即开局，电脑会自动行动。" : "请选择武将。";
+  else if (room.solo) hint = choosing ? "选择一名候选武将，电脑会从自己的候选中自动选择。" : "请选择武将。";
   else if (team) {
     if (waitingOnly) {
       hint = seatOneEmpty
         ? "把房间号发给好友；也可点「添加电脑队友」「添加两个电脑」，直接 2v2 开战。"
         : bots.filter((seat) => seat.seat >= 2).length < 2 ? "好友已入席，添加两个电脑即可开始选将。" : "正在准备牌局…";
-    } else hint = "各自从五名候选武将中选择一名，全部锁定后开局。";
-  } else hint = choosing ? "从五名候选武将中各选一名，双方锁定后开局。" : "等待好友凭房间号加入，或添加电脑对手立即对战。";
+    } else hint = "各自选择一名候选武将，全部锁定后开局。";
+  } else hint = choosing ? "各自选择一名候选武将，双方锁定后开局。" : "等待好友凭房间号加入，或添加电脑对手立即对战。";
   $("pre-hint").textContent = hint;
 
   renderPreSeats(team || hulao ? 4 : 2, seats);
   $("choosing-room").hidden = !choosing;
   if (choosing) {
-    $("choose-status").textContent = room.solo
-      ? "从五名候选武将中选择一名，电脑也会从自己的候选中自动选择。"
-      : room.you.ready
-        ? "已锁定，等待其他玩家。"
-        : "每名玩家随机分发五名候选武将，各自选一名，锁定后开局。";
+    $("choose-status").textContent = room.you.ready
+      ? "已锁定，等待其他席位。"
+      : room.choices?.length ? "选择一名武将并锁定。" : "暂无可选武将，等待管理员启用更多武将。";
     renderRoleChoices();
     renderRoleControls();
   }
@@ -688,15 +699,17 @@ function renderThreeDraft() {
     opening: ["阵容已公布", myDecision ? "选择首回合行动的主帅。" : "等待冷方主帅决定首回合。"]
   };
   const [title, status] = stages[three.stage] ?? ["选将", "正在同步选将状态。"];
+  const emptyPool = ["draft-order", "draft-pick"].includes(three.stage) && !three.pool?.length;
   $("three-choose-title").textContent = title;
-  $("three-choose-status").textContent = three.pool?.length ? `${status} 候选 ${three.pool.length} 名` : status;
+  $("three-choose-status").textContent = emptyPool ? "暂无可选武将，等待管理员启用更多武将。"
+    : three.pool?.length ? `${status} 候选 ${three.pool.length} 名` : status;
 
   if (myDecision && (three.stage === "draft-order" || three.stage === "opening")) {
     const buttons = element("div", "three-stage-buttons");
     for (const [side, name] of teamNames.entries()) {
       const option = element("button", "pill-gold", `${name}${three.stage === "draft-order" ? "先选" : "主帅先行动"}`);
       option.type = "button";
-      option.disabled = busy;
+      option.disabled = busy || emptyPool;
       option.addEventListener("click", () => action(three.stage, { target: side * 3 }));
       buttons.append(option);
     }
@@ -800,7 +813,7 @@ function buildSeat(info) {
   const role = roles.get(info.role);
   const card = element("div", "seat-card");
   if (role) {
-    card.append(heroPortrait(role, true));
+    card.append(heroPortrait(role, true, info.skin));
     card.classList.add(`kingdom-${role.kingdom}`);
     card.append(element("span", "seat-strip", role.name));
     card.append(element("span", "seat-kingdom", kingdomNames[role.kingdom]));
@@ -842,6 +855,17 @@ function buildSeat(info) {
   }
   const avatar = element("div", "seat-avatar");
   avatar.append(card);
+  if (info.isYou && role?.skins?.length) {
+    const skinButton = element("button", "skin-btn", "肤");
+    skinButton.type = "button";
+    skinButton.title = "更换皮肤";
+    skinButton.setAttribute("aria-label", "更换皮肤");
+    skinButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      showSkinDialog(role, info.skin ?? "");
+    });
+    avatar.append(skinButton);
+  }
   const gear = buildSeatGear(info);
   const meta = element("div", "seat-meta");
   const name = element("div", "seat-name");
@@ -952,30 +976,6 @@ function renderEquipment() {
   }
 }
 
-function renderTurnOrder() {
-  const list = $("turn-order-list");
-  list.replaceChildren();
-  const order = room.threeVThree?.seatOrder ?? (room.hulao ? [0, 1, 2, 3] : room.twoVTwo ? [0, 2, 1, 3] : [0, 1]);
-  const drafting = room.phase === "choosing" && room.threeVThree;
-  $("turn-order-heading").textContent = drafting ? "本局席位" : room.threeVThree || room.hulao ? "行动状态" : "行动顺序";
-  for (const seatNumber of order) {
-    const seat = (room.seats ?? []).find((item) => item.seat === seatNumber);
-    if (!seat) continue;
-    const relation = seat.isYou ? "你" : seat.isAlly ? "队友" : "对手";
-    const item = element("li", `turn-order-item ${seat.isYou ? "you" : seat.isAlly ? "ally" : "foe"}`);
-    item.classList.toggle("in-turn", Boolean(seat.inTurn));
-    item.classList.toggle("responding", Boolean(seat.responding));
-    item.classList.toggle("dead", Boolean(seat.dead));
-    const waiting = room.threeVThree ? (seat.acted ? "已行动" : "待行动") : (roles.get(seat.role)?.name ?? "等待");
-    const state = drafting ? `${teamNames[seat.team ?? 0]} · ${threeSeatNames[seat.seat % 3]}${seat.isYou ? " · 你" : ""}`
-      : seat.dead ? "阵亡" : seat.responding ? `${relation} · 响应中` : seat.inTurn ? `${relation} · 行动中` : `${relation} · ${waiting}`;
-    const copy = element("span", "turn-order-copy");
-    copy.append(element("span", "turn-order-name", seat.name), element("span", "turn-order-state", state));
-    item.append(copy);
-    list.append(item);
-  }
-}
-
 function cardArt(kind) {
   const art = element("span", "card-art");
   const img = document.createElement("img");
@@ -1075,6 +1075,27 @@ function showPileDialog(title, list) {
     box.append(row);
   }
   $("pile-dialog").showModal();
+}
+
+function showSkinDialog(role, current) {
+  $("skin-heading").textContent = `${role.name} · 选择皮肤`;
+  const list = $("skin-list");
+  list.replaceChildren();
+  for (const option of [{ key: "", name: "默认立绘" }, ...role.skins]) {
+    const button = element("button", `skin-option${option.key === current ? " selected" : ""}`);
+    button.type = "button";
+    const image = document.createElement("img");
+    image.src = skinURL(role.id, option.key);
+    image.alt = "";
+    image.loading = "lazy";
+    button.append(image, element("span", "skin-name", option.name));
+    button.addEventListener("click", () => {
+      $("skin-dialog").close();
+      void submit("/api/skin", { role: role.id, skin: option.key }, (data) => setRoom(data.room, data.tag));
+    });
+    list.append(button);
+  }
+  $("skin-dialog").showModal();
 }
 
 function renderPlayedCard(event, { flip = false, quiet = false, keepCard = false, caption = "" } = {}) {
@@ -1345,61 +1366,19 @@ function animateSpecial(event) {
   nextCombat(900);
 }
 
-function timelineStage() {
-  if (!room) return { active: 3, percent: 100, done: true };
-  if (room.phase !== "playing") return { active: 3, percent: 100, done: true };
-  if (room.pending) return { active: 1, percent: 50 };
-  if (room.canDraw) return { active: 0, percent: 12 };
-  if (discarding) return { active: 2, percent: 78 };
-  return { active: 1, percent: 50 };
-}
-
-function renderTimeline() {
-  const bar = $("turn-timeline");
+function renderRoundBadge() {
+  const badge = $("round-badge");
   const show = Boolean(room) && room.phase !== "waiting" && room.phase !== "choosing";
-  bar.hidden = !show;
+  badge.hidden = !show;
   if (!show) return;
-  const stage = timelineStage();
-  const steps = $("timeline-steps").children;
-  for (let i = 0; i < steps.length; i++) {
-    steps[i].classList.toggle("done", i < stage.active || Boolean(stage.done));
-    steps[i].classList.toggle("active", i === stage.active && !stage.done);
-  }
-  $("timeline-fill").style.width = `${stage.percent}%`;
-  $("timeline-round").textContent = room.phase === "finished" ? "对局结束" : `第 ${room.turnNumber} 回合`;
-  const current = (room.seats ?? []).find((seat) => seat.inTurn);
-  let actor = current?.name ?? "";
-  if (room.phase === "finished") actor = room.winner ? `${room.winner} 获胜` : "平局";
-  else if (room.pendingKind === "team-turn") actor = `${seatName(room.pendingTargetSeat)} · 安排行动`;
-  else if (room.pending) actor = `${actor} · 响应中`;
-  $("timeline-actor").textContent = actor;
+  $("round-badge-round").textContent = room.phase === "finished" ? "对局结束" : `第 ${room.turnNumber} 回合`;
+  $("round-badge-deck").textContent = `剩余牌 ${room.deckCount}`;
   const hulao = room.hulao;
   const hulaoStatus = $("hulao-status");
   hulaoStatus.hidden = !hulao;
   if (hulao) {
     const phase = hulao.stage === 2 ? "决战" : "守关";
     hulaoStatus.textContent = `${phase} · 洗牌 ${Math.min(2, hulao.reshuffles)}/2 · ${hulao.rallyUsed ? "救援已用" : "可救回一人"}`;
-  }
-
-  const hpBox = $("timeline-hp");
-  hpBox.replaceChildren();
-  for (const seat of room.seats ?? []) {
-    const cell = element("div", "tl-hp-cell");
-    cell.dataset.seat = seat.seat;
-    cell.classList.toggle("you", Boolean(seat.isYou));
-    cell.classList.toggle("ally", Boolean(seat.isAlly));
-    cell.classList.toggle("dead", Boolean(seat.dead));
-    const max = Math.max(1, seat.maxHp || 0);
-    const hp = Math.max(0, seat.hp || 0);
-    const pct = Math.max(0, Math.min(100, Math.round((hp / max) * 100)));
-    cell.append(element("span", "tl-hp-name", seat.name));
-    const track = element("span", "tl-hp-track");
-    const fill = element("span", "tl-hp-fill");
-    fill.style.width = `${pct}%`;
-    track.append(fill);
-    cell.append(track);
-    cell.append(element("span", "tl-hp-num", `${hp}/${seat.maxHp || 0}`));
-    hpBox.append(cell);
   }
   applyHpDeltas();
 }
@@ -1428,11 +1407,6 @@ function spawnDamageFloat(seat, amount) {
     float.addEventListener("animationend", () => float.remove(), { once: true });
     seatCard.classList.add("hurt");
     setTimeout(() => seatCard.classList.remove("hurt"), 640);
-  }
-  const cell = $("timeline-hp").querySelector(`.tl-hp-cell[data-seat="${seat}"]`);
-  if (cell) {
-    cell.classList.add("hurt");
-    setTimeout(() => cell.classList.remove("hurt"), 720);
   }
   const field = document.querySelector(".arena-field");
   if (field) {
@@ -1527,7 +1501,7 @@ function renderTable() {
   $("hand-count").textContent = `手牌 ${room.hand.length}/${room.handLimit}`;
   const latest = (room.combatEvents ?? []).at(-1);
   if (!combatTimer && !combatQueue.length && latest && (!latest.type || latest.id <= lastAnimatedEventId)) renderPlayedCard(latest);
-  renderTimeline();
+  renderRoundBadge();
 }
 
 function toggleSkillCard(id) {
@@ -1654,7 +1628,6 @@ function renderMatch() {
   renderTopbar();
   renderSeats();
   renderEquipment();
-  renderTurnOrder();
   renderTable();
   $("arena").classList.toggle("three-drafting", drafting);
   $("three-choosing").hidden = !drafting || Boolean(seatRevealTimer);
@@ -1832,7 +1805,7 @@ function chooseAreaDirection(type, fields, name, origin) {
 
 /* ---------------- 后台管理 ---------------- */
 
-const adminPackOrder = ["standard", "jie", "sp", "wind", "woods", "fire", "mountain"];
+const adminPackOrder = ["standard", "jie", "sp", "wind", "woods", "fire", "mountain", "yijiang"];
 
 async function adminRequest(path, method, body) {
   const options = { method, cache: "no-store", signal: AbortSignal.timeout(7000) };
@@ -1880,6 +1853,22 @@ async function loadAdminUsers() {
   if (adminOpen) render();
 }
 
+async function loadAdminHeroes() {
+  if (adminHeroesLoading || busy) return;
+  adminHeroesLoading = true;
+  adminDisabledHeroes = null;
+  render();
+  try {
+    const data = await adminRequest("/api/admin/heroes", "GET");
+    adminDisabledHeroes = new Set(data.disabledHeroes);
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    adminHeroesLoading = false;
+    if (adminOpen) render();
+  }
+}
+
 function adminResetPassword(id, password) {
   void adminRun(async () => {
     await adminRequest(`/api/admin/users/${id}/password`, "POST", { password });
@@ -1897,8 +1886,25 @@ function adminDeleteUser(id) {
 }
 
 function renderAdminHeroes() {
-  const box = $("admin-heroes");
-  if (box.childElementCount) return;
+  const box = $("admin-hero-list");
+  $("admin-hero-status").textContent = adminHeroesLoading ? "正在读取启停状态…"
+    : adminDisabledHeroes ? "" : "未读取到启停状态，可点击「武将与技能」重试。";
+  const updateButtons = () => {
+    for (const button of box.querySelectorAll(".admin-hero-toggle")) {
+      const id = button.dataset.roleId;
+      const role = roles.get(id);
+      const disabled = adminDisabledHeroes?.has(id);
+      button.disabled = busy || !adminDisabledHeroes;
+      button.textContent = disabled ? "启用" : "停用";
+      button.setAttribute("aria-label", button.textContent + role.name);
+      button.previousElementSibling.textContent = disabled === undefined ? "状态未知" : disabled ? "已停用" : "已启用";
+      button.closest(".admin-hero").classList.toggle("hero-disabled", Boolean(disabled));
+    }
+  };
+  if (box.childElementCount) {
+    updateButtons();
+    return;
+  }
   const groups = new Map();
   for (const role of roles.values()) {
     if (!groups.has(role.pack)) groups.set(role.pack, []);
@@ -1924,13 +1930,27 @@ function renderAdminHeroes() {
       for (const skill of role.skills) {
         skills.append(element("dt", "", skill.name), element("dd", "", skill.text));
       }
-      details.append(skills);
+      const actions = element("div", "admin-hero-actions");
+      const toggle = element("button", "pill admin-hero-toggle", "停用");
+      toggle.type = "button";
+      toggle.dataset.roleId = role.id;
+      toggle.addEventListener("click", () => {
+        if (!adminDisabledHeroes) return;
+        const enabled = adminDisabledHeroes.has(role.id);
+        void adminRun(async () => {
+          const data = await adminRequest(`/api/admin/heroes/${encodeURIComponent(role.id)}`, "POST", { enabled });
+          adminDisabledHeroes = new Set(data.disabledHeroes);
+        }, `已${enabled ? "启用" : "停用"}${role.name}`);
+      });
+      actions.append(element("span", "admin-meta"), toggle);
+      details.append(actions, skills);
       card.append(heroPortrait(role), details);
       grid.append(card);
     }
     section.append(grid);
     box.append(section);
   }
+  updateButtons();
 }
 
 function renderAdminUsers() {
@@ -2153,7 +2173,7 @@ $("open-admin").addEventListener("click", () => {
   adminPending = null;
   render();
   $("admin-heading").focus();
-  void loadAdminUsers();
+  void loadAdminHeroes();
 });
 $("back-admin").addEventListener("click", () => {
   adminOpen = false;
@@ -2166,6 +2186,7 @@ $("admin-tab-heroes").addEventListener("click", () => {
   adminTab = "heroes";
   adminPending = null;
   render();
+  void loadAdminHeroes();
 });
 $("admin-tab-users").addEventListener("click", () => {
   adminTab = "users";

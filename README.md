@@ -10,19 +10,19 @@
 go run ./cmd/package-image
 ```
 
-生成的文件为 `dist/jiangguan-v1.5.tar`，镜像名为 `jiangguan:v1.5`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+生成的文件为 `dist/jiangguan-v1.6.tar`，镜像名为 `jiangguan:v1.6`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步 `compose.yaml` 的 `image`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
 把该 `.tar` 上传到极空间的 `docker/jiangguan`。在 amd64 的极空间上进入存放归档的目录，执行以下命令。 [Docker 镜像导入](https://docs.docker.com/reference/cli/docker/image/load/) · [Docker 容器启动参数](https://docs.docker.com/reference/cli/docker/container/run/)
 
 ```sh
-docker load -i jiangguan-v1.5.tar
+docker load -i jiangguan-v1.6.tar
 docker run -d --name jiangguan-duel --pull never --restart unless-stopped \
   --security-opt no-new-privileges \
   -p 28647:28647/tcp \
   --mount type=volume,source=jiangguan-duel_jiangguan-data,target=/data \
-  jiangguan:v1.5
+  jiangguan:v1.6
 docker exec jiangguan-duel /jiangguan healthcheck
 ```
 
@@ -43,7 +43,7 @@ docker exec jiangguan-duel /jiangguan healthcheck
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v1.5 .
+docker build --platform linux/amd64 -t jiangguan:v1.6 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -64,12 +64,16 @@ docker compose -p jiangguan-duel up -d
 
 在「设置」中可选基础、高手或地狱难度。房主保存后，房间里的电脑会从下一步行动采用该难度。[电脑难度说明](wiki/规则说明.md#续局与电脑)
 
+管理员可在「后台管理 → 武将与技能」启用或停用武将。状态保存在服务端，停用后会刷新尚未选定的候选。[候选武将规则](wiki/规则说明.md#候选武将)
+
+对局中点击自己头像旁的「肤」可更换该武将的皮肤，选择保存在账号上，房间里的其他人也会看到。[皮肤来源与更新](README.md#插画)
+
 | 模式 | 开局方式 |
 | --- | --- |
 | [1v1 单人对弈](wiki/玩法/1v1-单人对弈.md) | 单独挑战电脑。 |
 | [1v1 好友对战](wiki/玩法/1v1-好友对战.md) | 创建房间并凭房间号邀友。 |
 | [2v2 组队](wiki/玩法/2v2-组队.md) | 与好友或电脑队友迎战两台电脑。 |
-| [3v3 组队](wiki/玩法/3v3-组队.md) | 六席入座后由房主开始。阵营内随机分配主帅和前锋，在牌桌从 23 名候选中选将并布阵。击败对方主帅获胜。 |
+| [3v3 组队](wiki/玩法/3v3-组队.md) | 六席入座后由房主开始。阵营内随机分配主帅和前锋，在牌桌从最多 23 名候选中选将并布阵。击败对方主帅获胜。 |
 | [虎牢关](wiki/玩法/虎牢关.md) | 邀友或带电脑队友组成三席联军，在两阶段挑战中击败吕布。 |
 
 武将名单：

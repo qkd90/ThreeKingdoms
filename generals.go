@@ -20,6 +20,7 @@ type roleInfo struct {
 	Gender  string      `json:"gender"`
 	HP      int         `json:"hp"`
 	Skills  []skillInfo `json:"skills"`
+	Skins   []skinInfo  `json:"skins,omitempty"`
 }
 
 var skillCatalog = map[string]skillInfo{
@@ -179,6 +180,17 @@ var skillCatalog = map[string]skillInfo{
 
 	// SP
 	"chongzhen": {ID: "chongzhen", Name: "冲阵", Text: "每当你发动「龙胆」使用或打出一张手牌时，你可以获得对方的一张手牌。本作自动发动。"},
+
+	// 界限突破 · 标准包
+	"paoxiao_jie":   {ID: "paoxiao_jie", Name: "咆哮", Text: "锁定技。你使用【杀】无次数限制。当你使用的【杀】被抵消后，你本回合下一次【杀】造成的伤害 +1。"},
+	"jianxiong_jie": {ID: "jianxiong_jie", Name: "奸雄", Text: "当你受到伤害后，你可以摸一张牌，并获得造成此伤害的牌。"},
+	"biyue_jie":     {ID: "biyue_jie", Name: "闭月", Text: "结束阶段，若你没有手牌，你可以摸两张牌，否则你可以摸一张牌。"},
+	"luoshen_jie":   {ID: "luoshen_jie", Name: "洛神", Text: "准备阶段，你可以判定，若结果为黑色，你获得此牌，然后你可以重复此流程。以此法获得的牌本回合不计入手牌上限。"},
+	"guicai_jie":    {ID: "guicai_jie", Name: "鬼才", Text: "当一张判定牌生效前，你可以用一张牌（手牌或装备）代替之。"},
+	"yaowu_jie":     {ID: "yaowu_jie", Name: "耀武", Text: "锁定技。当你受到伤害时，若造成伤害的牌为红色，伤害来源摸一张牌；否则你摸一张牌。"},
+	"shizhan":       {ID: "shizhan", Name: "势斩", Text: "出牌阶段限两次，你可以令一名其他角色视为对你使用一张【决斗】。"},
+	"zhiheng_jie":   {ID: "zhiheng_jie", Name: "制衡", Text: "出牌阶段限一次，你可以弃置任意张牌，然后摸等量张牌；若你以此法弃置了所有手牌，你额外摸一张牌。"},
+	"tuxi_jie":      {ID: "tuxi_jie", Name: "突袭", Text: "摸牌阶段，你可以少摸任意张牌并获得等量其他角色的各一张手牌。"},
 }
 
 func general(id, name, pack, kingdom, gender string, hp int, ids ...string) roleInfo {
@@ -186,7 +198,11 @@ func general(id, name, pack, kingdom, gender string, hp int, ids ...string) role
 	for _, skillID := range ids {
 		skills = append(skills, skillCatalog[skillID])
 	}
-	return roleInfo{ID: id, Name: name, Pack: pack, Kingdom: kingdom, Gender: gender, HP: hp, Skills: skills}
+	return roleInfo{ID: id, Name: name, Pack: pack, Kingdom: kingdom, Gender: gender, HP: hp, Skills: skills, Skins: roleSkins[id]}
+}
+
+func hasSkin(role, key string) bool {
+	return slices.ContainsFunc(roleSkins[role], func(skin skinInfo) bool { return skin.Key == key })
 }
 
 var roles = []roleInfo{
@@ -227,6 +243,14 @@ var roles = []roleInfo{
 
 	// 界限突破
 	general("jie_zhaoyun", "界赵云", "jie", "shu", "male", 4, "longdan", "yajiao"),
+	general("jie_caocao", "界曹操", "jie", "wei", "male", 4, "jianxiong_jie", "hujia"),
+	general("jie_simayi", "界司马懿", "jie", "wei", "male", 3, "fankui", "guicai_jie"),
+	general("jie_zhangliao", "界张辽", "jie", "wei", "male", 4, "tuxi_jie"),
+	general("jie_zhenji", "界甄姬", "jie", "wei", "female", 3, "qingguo", "luoshen_jie"),
+	general("jie_zhangfei", "界张飞", "jie", "shu", "male", 4, "tishen", "paoxiao_jie"),
+	general("jie_sunquan", "界孙权", "jie", "wu", "male", 4, "zhiheng_jie", "jiuyuan"),
+	general("jie_diaochan", "界貂蝉", "jie", "qun", "female", 3, "lijian", "biyue_jie"),
+	general("jie_huaxiong", "界华雄", "jie", "qun", "male", 6, "yaowu_jie", "shizhan"),
 	// SP
 	general("sp_zhaoyun", "SP赵云", "sp", "qun", "male", 3, "longdan", "chongzhen"),
 
@@ -284,6 +308,7 @@ var lockedSkills = map[string]bool{
 	"weimu": true, "roulin": true, "benghuai": true, "bazhen": true,
 	"xiangle": true, "yingzi": true, "duanchang": true, "yaowu": true,
 	"tongji": true, "yicong": true,
+	"paoxiao_jie": true, "yaowu_jie": true,
 }
 
 func (g *room) hasSkill(seat int, id string) bool {

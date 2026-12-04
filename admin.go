@@ -6,8 +6,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +66,122 @@ func adminTargetID(r *http.Request) (int64, error) {
 		return 0, requestError{http.StatusBadRequest, "用户编号无效"}
 	}
 	return id, nil
+}
+
+func loadDisabledHeroes(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT role_id FROM disabled_heroes ORDER BY role_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *server) adminHeroes(w http.ResponseWriter, r *http.Request, _ user) error {
+	disabled, err := loadDisabledHeroes(r.Context(), s.db)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"disabledHeroes": disabled})
+	return nil
+}
+
+func (s *server) adminSetHero(w http.ResponseWriter, r *http.Request, _ user) error {
+	id := r.PathValue("id")
+	if roleByID(id) == nil {
+		return requestError{http.StatusNotFound, "武将不存在"}
+	}
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := readJSON(w, r, &input); err != nil {
+		return err
+	}
+	if input.Enabled == nil {
+		return requestError{http.StatusBadRequest, "请选择启用或停用"}
+	}
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	query := `INSERT OR IGNORE INTO disabled_heroes(role_id) VALUES (?)`
+	if *input.Enabled {
+		query = `DELETE FROM disabled_heroes WHERE role_id = ?`
+	}
+	result, err := tx.ExecContext(ctx, query, id)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	disabled, err := loadDisabledHeroes(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if changed > 0 {
+		rows, err := tx.QueryContext(ctx, `SELECT state FROM rooms WHERE json_extract(CAST(state AS TEXT), '$.Phase') = ?`, choosing)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var rooms []room
+		for rows.Next() {
+			var data []byte
+			var game room
+			if err := rows.Scan(&data); err != nil {
+				return err
+			}
+			if err := json.Unmarshal(data, &game); err != nil {
+				return err
+			}
+			rooms = append(rooms, game)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for i := range rooms {
+			game := &rooms[i]
+			game.DisabledHeroes = disabled
+			normalizeRoom(game)
+			if game.Phase == choosing {
+				if game.ThreeVThree == nil {
+					game.fillChoices()
+					if !slices.ContainsFunc(game.Players[:game.seatCount()], func(p player) bool { return p.ID > 0 && p.Role == "" }) {
+						if err := game.chooseAI(); err != nil {
+							return err
+						}
+					}
+				} else {
+					game.refreshThreeVThreePool()
+				}
+			}
+			if err := game.save(ctx, tx); err != nil {
+				return err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"disabledHeroes": disabled})
+	return nil
 }
 
 func (s *server) adminUsers(w http.ResponseWriter, r *http.Request, account user) error {

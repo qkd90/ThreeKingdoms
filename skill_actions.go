@@ -71,7 +71,7 @@ func actionFor(id, choice string, count int, aim string) skillAction {
 	}
 	action := skillAction{ID: id, Choice: choice, Name: name, Text: info.Text, Cards: count, Aim: aim}
 	switch id {
-	case "dimeng", "yijue", "qingjian", "zhiheng", "kurou", "chuli", "lijian", "qixi", "guose", "duanliang", "wusheng":
+	case "dimeng", "yijue", "qingjian", "zhiheng", "zhiheng_jie", "kurou", "chuli", "lijian", "qixi", "guose", "duanliang", "wusheng":
 		action.Equipment = true
 	}
 	if id == "shensu" && choice == "skip-play" {
@@ -91,6 +91,18 @@ func (g *room) drawSkillActions(seat int) []skillAction {
 			}
 		}
 		if len(action.EligibleTargets) > 0 {
+			actions = append(actions, action)
+		}
+	}
+	if g.hasSkill(seat, "tuxi_jie") && g.DrawCount > 0 {
+		action := actionFor("tuxi_jie", "draw", 0, "eligible")
+		for other := range g.seatCount() {
+			if other != seat && g.alive(other) && len(g.Players[other].Hand) > 0 {
+				action.EligibleTargets = append(action.EligibleTargets, other)
+			}
+		}
+		if len(action.EligibleTargets) > 0 {
+			action.Targets, action.MinTargets = min(len(action.EligibleTargets), g.DrawCount), 1
 			actions = append(actions, action)
 		}
 	}
@@ -519,6 +531,14 @@ func (g *room) skillActions(seat int) []skillAction {
 		action.Min, action.Max = 1, len(handAndGear)
 		actions = append(actions, action)
 	}
+	if g.hasSkill(seat, "zhiheng_jie") && len(handAndGear) > 0 && !used("zhiheng_jie") {
+		action := actionFor("zhiheng_jie", "", 0, "")
+		action.Min, action.Max = 1, len(handAndGear)
+		actions = append(actions, action)
+	}
+	if g.hasSkill(seat, "shizhan") && p.ShizhanUsed < 2 && g.hasOtherSeat(seat, func(other int) bool { return g.alive(other) }) {
+		add("shizhan", "", 0, "other")
+	}
 	if g.hasSkill(seat, "kurou") && !used("kurou") && len(handAndGear) > 0 {
 		add("kurou", "", 1, "")
 	}
@@ -883,7 +903,7 @@ func (g *room) useSkill(seat int, action move) error {
 	markUsed := func() { p.UsedSkills = append(p.UsedSkills, id) }
 	oncePerPhase := map[string]bool{
 		"quhu": true, "tianyi": true, "tiaoxin": true,
-		"zhiheng": true, "kurou": true, "lijian": true,
+		"zhiheng": true, "zhiheng_jie": true, "kurou": true, "lijian": true,
 		"jieyin": true, "chuli": true, "dimeng": true, "jianyan": true,
 	}
 	if oncePerPhase[id] {
@@ -915,10 +935,12 @@ func (g *room) useSkill(seat int, action move) error {
 		if choice == "play" {
 			event.Target, event.Card = target, "duel"
 		}
-	case "qiaobian", "tuxi":
+	case "qiaobian", "tuxi", "tuxi_jie":
 		if choice == "draw" {
 			event.Target = target
 		}
+	case "shizhan":
+		event.Target = target
 	}
 	g.recordCombat(event)
 
@@ -1218,6 +1240,22 @@ func (g *room) useSkill(seat int, action move) error {
 		g.DrawCount--
 		g.draw(seat, g.DrawCount)
 		g.record("「突袭」少摸一张，获得 " + victim.Name + " 的一张手牌")
+	case "tuxi_jie":
+		for _, other := range targets {
+			victim := &g.Players[other]
+			if len(victim.Hand) == 0 {
+				continue
+			}
+			index := rand.IntN(len(victim.Hand))
+			taken := victim.Hand[index]
+			victim.Hand = slices.Delete(victim.Hand, index, index+1)
+			g.receiveCards(seat, taken)
+			g.afterHandLost(other)
+			g.onCardLost(other, taken)
+			g.DrawCount--
+		}
+		g.draw(seat, max(0, g.DrawCount))
+		g.record(fmt.Sprintf("「突袭」少摸 %d 张，获得 %d 名角色各一张手牌", len(targets), len(targets)))
 	case "xunxun":
 		g.AwaitingDraw = false
 		var top []card
@@ -1408,6 +1446,21 @@ func (g *room) useSkill(seat int, action move) error {
 	case "zhiheng":
 		g.draw(seat, len(selected))
 		g.record(fmt.Sprintf("制衡：弃置 %d 张牌并摸 %d 张牌", len(selected), len(selected)))
+	case "zhiheng_jie":
+		count := len(selected)
+		emptied := len(p.Hand) == 0
+		if emptied {
+			count++
+		}
+		g.draw(seat, count)
+		if emptied {
+			g.record(fmt.Sprintf("制衡：弃置 %d 张牌并摸 %d 张牌（弃光手牌额外摸一张）", len(selected), count))
+		} else {
+			g.record(fmt.Sprintf("制衡：弃置 %d 张牌并摸 %d 张牌", len(selected), count))
+		}
+	case "shizhan":
+		p.ShizhanUsed++
+		g.applyTrickEffect(target, seat, "duel")
 	case "kurou":
 		g.loseHP(seat, 1)
 	case "fanjian":

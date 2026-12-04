@@ -199,6 +199,50 @@ func (s *server) saveSettings(w http.ResponseWriter, r *http.Request, account us
 	return nil
 }
 
+func (s *server) saveSkin(w http.ResponseWriter, r *http.Request, account user) error {
+	var input struct {
+		Role string `json:"role"`
+		Skin string `json:"skin"`
+	}
+	if err := readJSON(w, r, &input); err != nil {
+		return err
+	}
+	if roleByID(input.Role) == nil {
+		return requestError{http.StatusBadRequest, "未知的武将"}
+	}
+	if input.Skin != "" && !hasSkin(input.Role, input.Skin) {
+		return requestError{http.StatusBadRequest, "这款皮肤尚未收录"}
+	}
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if input.Skin == "" {
+		_, err = tx.ExecContext(ctx, `DELETE FROM user_skins WHERE user_id = ? AND role_id = ?`, account.ID, input.Role)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO user_skins(user_id, role_id, skin) VALUES (?, ?, ?)
+			ON CONFLICT(user_id, role_id) DO UPDATE SET skin = excluded.skin`, account.ID, input.Role, input.Skin)
+	}
+	if err != nil {
+		return err
+	}
+	game, seat, err := findMembership(ctx, tx, account)
+	if err != nil {
+		return err
+	}
+	var response roomResponse
+	if game != nil {
+		response.Room = game.view(seat)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, response)
+	return nil
+}
+
 func (s *server) session(w http.ResponseWriter, r *http.Request) error {
 	account, err := s.signedInUser(r)
 	if err != nil {

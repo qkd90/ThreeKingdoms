@@ -148,7 +148,11 @@
         <button type="button" role="tab" id="admin-tab-heroes" aria-controls="admin-heroes" aria-selected="true">武将与技能</button>
         <button type="button" role="tab" id="admin-tab-users" aria-controls="admin-users" aria-selected="false">用户管理</button>
       </div>
-      <div id="admin-heroes" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-heroes"></div>
+      <div id="admin-heroes" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-heroes">
+        <p class="admin-note">停用会移除尚未选定的候选武将，再次启用后可重新入选。</p>
+        <p id="admin-hero-status" class="admin-note" role="status"></p>
+        <div id="admin-hero-list"></div>
+      </div>
       <div id="admin-users" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-users" hidden>
         <p class="admin-note">密码以加盐哈希保存，无法查看明文。重置密码后，该用户的登录会话会全部失效，需要重新登录。删除用户会连同他所在的房间一起删除。</p>
         <div id="admin-user-list" class="admin-user-list"></div>
@@ -188,21 +192,6 @@
 
     <section id="match" class="match" aria-labelledby="match-heading" hidden>
       <h1 id="match-heading" class="visually-hidden">对战牌桌</h1>
-      <div id="turn-timeline" class="turn-timeline" hidden>
-        <div class="timeline-round">
-          <span id="timeline-round" class="timeline-round-text">第 0 回合</span>
-          <strong id="timeline-actor" class="timeline-actor"></strong>
-          <span id="three-clock" class="three-clock" hidden></span>
-          <span id="hulao-status" class="hulao-status" hidden></span>
-        </div>
-        <div class="timeline-track" aria-hidden="true">
-          <div id="timeline-fill" class="timeline-fill"></div>
-          <ol id="timeline-steps" class="timeline-steps">
-            <li>摸牌</li><li>出牌</li><li>弃牌</li><li>结束</li>
-          </ol>
-        </div>
-        <div id="timeline-hp" class="timeline-hp" aria-label="体力状态"></div>
-      </div>
       <div id="arena" class="arena">
         <div class="arena-field">
           <div class="table-piles" aria-label="牌堆与弃牌">
@@ -215,11 +204,16 @@
               <div class="stack-copy"><span>弃牌</span><strong id="discard-count">0</strong><small id="last-discard"></small></div>
             </div>
           </div>
+          <div id="round-badge" class="round-badge" hidden>
+            <span class="round-badge-card" aria-hidden="true"></span>
+            <div class="round-badge-copy">
+              <strong id="round-badge-round" class="round-badge-round">第 1 回合</strong>
+              <span id="round-badge-deck" class="round-badge-deck">剩余牌 0</span>
+              <small id="three-clock" class="three-clock" hidden></small>
+              <small id="hulao-status" class="hulao-status" hidden></small>
+            </div>
+          </div>
           <div id="seats" class="seats" role="group" aria-label="其他武将"></div>
-          <aside id="turn-order" class="turn-order" aria-labelledby="turn-order-heading">
-            <h2 id="turn-order-heading">行动顺序</h2>
-            <ol id="turn-order-list"></ol>
-          </aside>
           <div class="center-stage">
             <div class="table-core">
               <div class="played-slot">
@@ -319,6 +313,10 @@
   <dialog id="pile-dialog" aria-labelledby="pile-heading">
     <div class="dialog-top"><h2 id="pile-heading">武将牌上的牌</h2><form method="dialog"><button class="pill" autofocus>关闭</button></form></div>
     <div id="pile-list" class="pile-list"></div>
+  </dialog>
+  <dialog id="skin-dialog" aria-labelledby="skin-heading">
+    <div class="dialog-top"><h2 id="skin-heading">选择皮肤</h2><form method="dialog"><button class="pill" autofocus>关闭</button></form></div>
+    <div id="skin-list" class="skin-list"></div>
   </dialog>
   <dialog id="surrender-dialog" aria-labelledby="surrender-heading">
     <div class="dialog-top"><h2 id="surrender-heading">确认认输？</h2></div>
