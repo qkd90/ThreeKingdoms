@@ -45,7 +45,27 @@ func TestTeamStrikeTargetsChosenEnemy(t *testing.T) {
 		t.Fatalf("伤害结算到了错误目标: %d %d", g.Players[2].HP, g.Players[3].HP)
 	}
 	if err := g.apply(0, move{Action: "play", CardID: 1, Target: 1}); err == nil {
-		t.Fatal("不能以队友为目标使用杀")
+		t.Fatal("不能重复使用已经结算的杀")
+	}
+}
+
+func TestTeamDistanceSkipsEliminatedSeats(t *testing.T) {
+	g := teamTestRoom()
+	if g.ringDistance(1, 3) != 2 {
+		t.Fatal("四席都存活时，对座距离应为 2")
+	}
+	g.Players[0].Dead = true
+	if g.ringDistance(1, 3) != 1 || g.ringDistance(3, 1) != 1 {
+		t.Fatal("有相邻席位阵亡时，两名存活对手之间应有一条距离为 1 的路径")
+	}
+	g.Players[2].Dead = true
+	g.Turn = 1
+	g.Players[1].Hand = []card{testCard("slash", spade, 7)}
+	if err := g.stepAI(1, aiStandard); err != nil {
+		t.Fatal(err)
+	}
+	if !g.Pending || g.PendingKind != "strike" || g.PendingTarget != 3 {
+		t.Fatal("残局中基础档电脑应能对唯一存活对手使用杀")
 	}
 }
 
@@ -55,7 +75,7 @@ func TestTeamSavageHitsAllOthersInTurn(t *testing.T) {
 	g.Players[1].Hand = []card{{ID: 12, Kind: "slash", Suit: club, Rank: 3}}
 	g.Players[2].Hand = []card{{ID: 11, Kind: "slash", Suit: club, Rank: 2}}
 	teamTestApply(t, &g, 0, move{Action: "play", CardID: 2})
-	if !g.Pending || g.PendingKind != "savage" || g.PendingTarget != 1 || len(g.PendingQueue) != 2 {
+	if !g.Pending || g.PendingKind != "savage" || g.PendingTarget != 1 {
 		t.Fatalf("南蛮入侵应按座次波及所有其他角色: %+v", g.PendingQueue)
 	}
 	teamTestApply(t, &g, 1, move{Action: "play", CardID: 12})

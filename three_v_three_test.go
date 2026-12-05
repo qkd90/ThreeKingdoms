@@ -61,15 +61,44 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	}
 	state := call(app.createRoom, 0, map[string]string{"mode": "3v3"}, http.StatusCreated)
 	join := map[string]string{"code": state.Code}
+	hostAvatar := state.Seats[0].LobbyAvatar
 	act(0, move{Action: startThree}, http.StatusConflict)
-	for _, seat := range []int{3, 1, 4, 2, 5} {
-		state = call(app.joinRoom, seat, join, http.StatusOK)
-		if !slices.ContainsFunc(state.Seats, func(v seatView) bool { return v.IsYou && v.Seat == seat }) {
-			t.Fatalf("玩家未入座 %d，席位为 %+v", seat, state.Seats)
+	state = act(0, move{Action: moveThreeSeat, Target: 5}, http.StatusOK)
+	if hostAvatar < 1 || !state.IsHost || state.YourTeam != 1 || len(state.Seats) != 1 ||
+		!state.Seats[0].IsYou || state.Seats[0].Seat != 5 || state.Seats[0].LobbyAvatar != hostAvatar {
+		t.Fatalf("房主应移到冷方空席并保留头像和权限，席位为 %+v", state.Seats)
+	}
+	state = call(app.joinRoom, 3, join, http.StatusOK)
+	guestAvatar := state.Seats[0].LobbyAvatar
+	state = act(3, move{Action: moveThreeSeat, Target: 2}, http.StatusOK)
+	if state.IsHost || state.YourTeam != 0 || !slices.ContainsFunc(state.Seats, func(v seatView) bool {
+		return v.IsYou && v.Seat == 2 && v.LobbyAvatar == guestAvatar && guestAvatar != hostAvatar
+	}) {
+		t.Fatalf("好友应能换到暖方并保留自己的头像，席位为 %+v", state.Seats)
+	}
+	act(0, move{Action: moveThreeSeat, Target: 2}, http.StatusConflict)
+	act(0, move{Action: moveThreeSeat, Target: seatLimit}, http.StatusBadRequest)
+	for _, joiner := range []struct{ account, seat int }{{4, 3}, {1, 1}, {5, 4}, {2, 0}} {
+		state = call(app.joinRoom, joiner.account, join, http.StatusOK)
+		if !slices.ContainsFunc(state.Seats, func(v seatView) bool { return v.IsYou && v.Seat == joiner.seat }) {
+			t.Fatalf("玩家未入座 %d，席位为 %+v", joiner.seat, state.Seats)
 		}
 	}
 	if state.Phase != waiting || len(state.Choices) != 0 {
 		t.Fatalf("六席齐备后应留在大厅等待房主开始，状态为 %+v", state)
+	}
+	avatars := make(map[string]int, seatLimit)
+	var usedAvatars [seatLimit + 1]bool
+	for _, seat := range state.Seats {
+		n := seat.LobbyAvatar
+		if n < 1 || n > seatLimit || usedAvatars[n] {
+			t.Fatalf("六席头像应该全部不同，席位为 %+v", state.Seats)
+		}
+		usedAvatars[n] = true
+		avatars[seat.Name] = seat.LobbyAvatar
+	}
+	if avatars[players[0].Name] != hostAvatar || avatars[players[3].Name] != guestAvatar {
+		t.Fatal("新玩家入席后应保留原玩家头像")
 	}
 	act(3, move{Action: startThree}, http.StatusConflict)
 	act(4, move{Action: "leave"}, http.StatusOK)
@@ -82,15 +111,16 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 		t.Fatalf("房主开始后应进入各自选将，状态为 %+v", state)
 	}
 	var accountAt [seatLimit]int
+	expectedSeat := [seatLimit]int{5, 1, 0, 2, 3, 4}
 	var offered []string
 	for i, account := range players {
 		view := get(i)
 		index := slices.IndexFunc(view.Seats, func(v seatView) bool { return v.IsYou })
-		if index < 0 || view.Seats[index].Name != account.Name || view.YourTeam != i/3 || view.IsHost != (i == 0) {
+		if index < 0 || view.Seats[index].Name != account.Name || view.YourTeam != expectedSeat[i]/3 || view.IsHost != (i == 0) {
 			t.Fatalf("换座后应按账号保留房主与阵营，账号 %d 看到 %+v", i, view)
 		}
 		seat := view.Seats[index]
-		if seat.Team != seat.Seat/3 || len(view.Choices) != 7 {
+		if seat.Seat != expectedSeat[i] || seat.Team != seat.Seat/3 || len(view.Choices) != 7 {
 			t.Fatalf("牌桌阵营与候选应与实际座次一致: %+v", seat)
 		}
 		accountAt[seat.Seat] = i
@@ -100,6 +130,7 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 		t.Fatal("六席候选武将应互不重复")
 	}
 	act(0, move{Action: startThree}, http.StatusConflict)
+	act(1, move{Action: moveThreeSeat, Target: 3}, http.StatusConflict)
 	act(1, move{Action: "choose", Role: get(1).Choices[0]}, http.StatusOK)
 	if after := get(1); after.Phase != choosing || !after.You.Ready || len(after.Hand) != 0 {
 		t.Fatal("锁定武将后应等待其余席位")
@@ -138,6 +169,11 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	if state.Phase != waiting || len(state.Seats) != 6 || len(state.Choices) != 0 {
 		t.Fatal("六人同意后应保留原阵营，等待房主开始")
 	}
+	for _, seat := range state.Seats {
+		if seat.Name != players[accountAt[seat.Seat]].Name || seat.LobbyAvatar != avatars[seat.Name] {
+			t.Fatalf("再战应保留座次和头像，席位为 %+v", seat)
+		}
+	}
 	refill := accountAt[0]
 	if refill == 0 {
 		refill = accountAt[1]
@@ -145,12 +181,17 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	act(refill, move{Action: "leave"}, http.StatusOK)
 	refilled := call(app.joinRoom, refill, join, http.StatusOK)
 	if refilled.Phase != waiting || refilled.YourTeam != 0 || len(refilled.Seats) != 6 {
-		t.Fatal("随机换座后应能补回暖方空席")
+		t.Fatal("重新加入时应能补回暖方空席")
 	}
 	for account := 1; account < len(players); account++ {
 		act(account, move{Action: "leave"}, http.StatusOK)
 	}
-	act(0, move{Action: "add-ai"}, http.StatusOK)
+	state = act(0, move{Action: "add-ai"}, http.StatusOK)
+	for _, seat := range state.Seats {
+		if seat.LobbyAvatar < 1 || seat.LobbyAvatar > seatLimit {
+			t.Fatalf("电脑补位后应有头像，席位为 %+v", seat)
+		}
+	}
 	state = act(0, move{Action: startThree}, http.StatusOK)
 	if state.Phase != choosing || len(state.Choices) != 7 {
 		t.Fatal("电脑补位后也应进入各自选将")
@@ -161,7 +202,7 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 		}
 	}
 	if out := act(0, move{Action: "leave"}, http.StatusOK); out != nil || get(0) != nil {
-		t.Fatal("房主应能从随机位置解散房间")
+		t.Fatal("房主应能从新席位解散房间")
 	}
 }
 
@@ -179,12 +220,16 @@ func TestThreeVThreeLegacyDraftMigration(t *testing.T) {
 	if started.Phase != choosing || started.OwnerID != 12 || started.Revision != 5 {
 		t.Fatal("已分发候选的房间应保留选将进度和房主")
 	}
-	stuck := room{Version: roomVersion, Phase: playing, Revision: 9, OwnerID: 12, ThreeVThree: &threeVThree{},
+	stuck := room{Version: roomVersion, Phase: playing, Revision: 9, OwnerID: 12, ThreeVThree: &threeVThree{}, DebugEnabled: true,
 		Pending: true, PendingKind: "team-turn", PendingTarget: 0}
 	stuck.Players[0] = player{ID: 12, Name: "甲", Role: "zhangfei", HP: 4, MaxHP: 4}
+	stuck.Players[5] = player{ID: 13, Name: "乙"}
 	normalizeRoom(&stuck)
 	if stuck.Phase != waiting || stuck.Pending || stuck.Players[0].Role != "" || stuck.OwnerID != 12 || stuck.Revision != 10 {
 		t.Fatal("旧版等待认领行动权的房间应回到大厅，由房主重新开始")
+	}
+	if stuck.ThreeVThree == nil || stuck.seatCount() != 6 || stuck.Players[5].ID != 13 || !stuck.DebugEnabled {
+		t.Fatal("旧房迁移应保留 3v3 模式、所有席位与调试设置")
 	}
 }
 

@@ -10,7 +10,7 @@
 go run ./cmd/package-image
 ```
 
-当前生成的文件为 `dist/jiangguan-v2.3.tar`，镜像名为 `jiangguan:v2.3`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+当前生成的文件为 `dist/jiangguan-v2.8.tar`，镜像名为 `jiangguan:v2.8`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
@@ -20,9 +20,13 @@ go run ./cmd/package-image
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 ```
 
-脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.3`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
+脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.8`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
 
 局域网访问地址是 `http://<极空间局域网 IP>:28647`。
+
+## 手机横屏对战
+
+从极空间打开游戏，进入牌桌后横放手机，页面会自动采用横屏布局。如果内置网页保持竖屏，点击牌桌顶部的「横屏对战」，页面会旋转 90 度。点「退出横屏」可恢复竖屏。候选武将区可滑动浏览，「锁定武将」按钮固定在候选区上方。
 
 ## 好友如何从外网加入
 
@@ -37,7 +41,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v2.3 .
+docker build --platform linux/amd64 -t jiangguan:v2.8 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -67,7 +71,7 @@ docker compose -p jiangguan-duel up -d
 | [1v1 单人对弈](wiki/玩法/1v1-单人对弈.md) | 单独挑战电脑。 |
 | [1v1 好友对战](wiki/玩法/1v1-好友对战.md) | 创建房间并凭房间号邀友。 |
 | [2v2 组队](wiki/玩法/2v2-组队.md) | 与好友或电脑队友迎战两台电脑。 |
-| [3v3 组队](wiki/玩法/3v3-组队.md) | 六席入座后由房主开始，六席各自从五名候选中选将。阵营交替行动，击败对方全队获胜。 |
+| [3v3 组队](wiki/玩法/3v3-组队.md) | 等待时可点击空席换座。六席入座后由房主开始，各自从最多七名候选中选将。阵营交替行动，击败对方全队获胜。 |
 | [虎牢关](wiki/玩法/虎牢关.md) | 邀友或带电脑队友组成三席联军，在两阶段挑战中击败吕布。 |
 
 武将名单：

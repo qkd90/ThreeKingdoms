@@ -84,7 +84,7 @@ func (g *room) startHulaoFinale() bool {
 	}
 	boss := &g.Players[hulaoBossSeat]
 	g.Discard = append(g.Discard, boss.Hand...)
-	g.Discard = append(g.Discard, boss.Delayed...)
+	g.discardPublic(boss.Delayed...)
 	boss.Hand, boss.Delayed = nil, nil
 	boss.HP, boss.MaxHP = hulaoFinaleHP, hulaoFinaleHP
 	boss.FaceDown, boss.Chained, boss.Broken = false, false, false

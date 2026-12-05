@@ -168,6 +168,103 @@ func TestYijiangAutomaticSkills(t *testing.T) {
 	})
 }
 
+func TestEveryYijiangSkillTriggersThroughItsBattleEvent(t *testing.T) {
+	for _, hero := range yijiangRoster {
+		t.Run(hero.id, func(t *testing.T) {
+			g := teamRoom(hero.id, "sunquan", "zhangliao", "zhaoyun")
+			self, enemy := &g.Players[0], &g.Players[3]
+			self.HP, self.MaxHP = hero.hp, hero.hp
+			enemyWeapon := testCard("blade", spade, 5)
+			enemy.Weapon = &enemyWeapon
+			enemy.Hand = []card{testCard("peach", heart, 4)}
+			for i := range 8 {
+				g.Deck = append(g.Deck, testCard([]string{"peach", "ex_nihilo", "axe", "slash"}[i%4],
+					[]string{heart, heart, diamond, spade}[i%4], i+3))
+			}
+			switch hero.rule.condition {
+			case yjInjured:
+				self.HP--
+			case yjLowHP:
+				self.HP = min(2, self.HP)
+			case yjCriticalHP:
+				self.HP = 1
+			case yjHandAtLeastFour:
+				self.Hand = []card{testCard("peach", heart, 3), testCard("slash", spade, 8)}
+			case yjHasArmor:
+				armor := testCard("eight_diagram", spade, 2)
+				self.Armor = &armor
+			case yjHasWeapon:
+				weapon := testCard("axe", diamond, 5)
+				self.Weapon = &weapon
+			}
+
+			wantTurn := g.TurnNumber + 1
+			switch hero.rule.event {
+			case yjPrepare:
+				wantTurn++
+				g.startTurn(0)
+			case yjDrawPhase:
+				g.DrawCount = 2
+				g.normalDraw(0)
+			case yjEnd:
+				if hero.rule.condition == yjDiscarded {
+					for range self.HP {
+						self.Hand = append(self.Hand, testCard("jink", diamond, 2))
+					}
+					gear := testCard("axe", diamond, 5)
+					self.Hand = append(self.Hand, gear)
+					testApply(t, &g, 0, move{Action: "end", DiscardID: []int{gear.ID}})
+				} else {
+					testApply(t, &g, 0, move{Action: "end"})
+				}
+			case yjEquip:
+				kind := "eight_diagram"
+				if hero.rule.condition == yjWeaponCard {
+					kind = "blade"
+				} else if hero.rule.condition == yjMountCard {
+					kind = "dayuan"
+				}
+				gear := testCard(kind, spade, 5)
+				self.Hand = []card{gear}
+				testApply(t, &g, 0, move{Action: "play", CardID: gear.ID})
+			case yjDodge:
+				g.Turn = 3
+				attack, dodge := testCard("slash", spade, 7), testCard("jink", diamond, 2)
+				enemy.Hand, self.Hand = append(enemy.Hand, attack), []card{dodge}
+				testApply(t, &g, 3, move{Action: "play", CardID: attack.ID, Target: 0})
+				testApply(t, &g, 0, move{Action: "play", CardID: dodge.ID})
+			case yjTrick:
+				trick := testCard("ex_nihilo", heart, 7)
+				if hero.rule.condition == yjBlackCard {
+					trick = testCard("duel", club, 1)
+				}
+				self.Hand = []card{trick}
+				testApply(t, &g, 0, move{Action: "play", CardID: trick.ID, Target: 3})
+			case yjHurt:
+				g.Turn = 3
+				g.damage(3, 0, 1, "skill")
+			case yjBrace:
+				g.Turn = 3
+				hp := self.HP
+				g.damage(3, 0, 2, "skill")
+				if self.HP != hp-1 {
+					t.Fatal("满足条件的原创减伤技能应抵消 1 点伤害")
+				}
+			case yjHit:
+				attack := testCard("slash", spade, 7)
+				self.Hand = []card{attack}
+				testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 3})
+				testApply(t, &g, 3, move{Action: "accept"})
+			default:
+				t.Fatalf("未覆盖原创技能事件 %s", hero.rule.event)
+			}
+			if self.YijiangUsedTurn != wantTurn || !slices.Contains(g.Log, self.Name+" 发动「"+hero.rule.name+"」") {
+				t.Fatalf("%s 未在 %s 发动 %s: %v", hero.name, hero.rule.event, hero.rule.name, g.Log)
+			}
+		})
+	}
+}
+
 func TestYijiangMitigationLimitPersistsAcrossRoomSave(t *testing.T) {
 	g := testRoom("caocao", "yujin")
 	g.damage(0, 1, 2, "thunder")

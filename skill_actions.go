@@ -154,6 +154,9 @@ func (g *room) skillActions(seat int) []skillAction {
 		return false
 	}
 	if g.Pending {
+		if seat == g.PendingTarget && g.PendingKind == "area-pick" {
+			return g.areaPickActions(g.PendingAim)
+		}
 		if seat == g.PendingTarget && g.PendingKind == "jushou-offer" && g.hasSkill(seat, "jushou") {
 			actions = append(actions, actionFor("jushou", "", 0, ""))
 		}
@@ -178,20 +181,21 @@ func (g *room) skillActions(seat int) []skillAction {
 					}
 					owner := &g.Players[from]
 					for _, c := range append(owner.equipment(), owner.Delayed...) {
+						kind := c.delayedKind()
 						action := actionFor("qiaobian", "", 0, "eligible")
 						action.Choice = fmt.Sprintf("move:%d:%d", from, c.ID)
-						action.Name = fmt.Sprintf("巧变·移动 %s 的%s", owner.Name, cardByID(c.Kind).Name)
+						action.Name = fmt.Sprintf("巧变·移动 %s 的%s", owner.Name, cardByID(kind).Name)
 						for to := range g.seatCount() {
 							if to == from || !g.alive(to) {
 								continue
 							}
 							receiver := &g.Players[to]
-							if slot := receiver.slot(c.Kind); slot != nil {
+							if slot := receiver.slot(kind); slot != nil {
 								if *slot != nil {
 									continue
 								}
-							} else if slices.ContainsFunc(receiver.Delayed, func(existing card) bool { return c.Kind == existing.Kind }) ||
-								(g.hasSkill(to, "weimu") && g.isBlack(from, c)) || (c.Kind == "indulgence" && g.hasSkill(to, "qianxun")) {
+							} else if receiver.hasDelayed(kind) || (g.hasSkill(to, "weimu") && g.isBlack(from, c)) ||
+								((kind == "indulgence" || kind == "supply_shortage") && g.hasSkill(to, "qianxun")) {
 								continue
 							}
 							action.EligibleTargets = append(action.EligibleTargets, to)
@@ -289,8 +293,9 @@ func (g *room) skillActions(seat int) []skillAction {
 				actions = append(actions, action)
 			}
 			for _, c := range append(victim.equipment(), victim.Delayed...) {
-				action := actionFor("liyu", c.Kind, 0, "")
-				action.Name = "利驭·获得" + cardByID(c.Kind).Name
+				kind := c.delayedKind()
+				action := actionFor("liyu", kind, 0, "")
+				action.Name = "利驭·获得" + cardByID(kind).Name
 				actions = append(actions, action)
 			}
 		}
@@ -616,9 +621,16 @@ func (g *room) skillActions(seat int) []skillAction {
 			actions = append(actions, action)
 		}
 	}
-	if g.hasSkill(seat, "guose") && g.hasOtherSeat(seat, func(other int) bool { return g.canIndulge(seat, other) }) &&
-		slices.ContainsFunc(handAndGear, func(c card) bool { return g.effectiveSuit(seat, c) == diamond }) {
-		add("guose", "indulgence", 1, "any")
+	if g.hasSkill(seat, "guose") && slices.ContainsFunc(handAndGear, func(c card) bool { return g.effectiveSuit(seat, c) == diamond }) {
+		action := actionFor("guose", "indulgence", 1, "eligible")
+		for other := range g.seatCount() {
+			if other != seat && g.alive(other) && g.canIndulge(seat, other) {
+				action.EligibleTargets = append(action.EligibleTargets, other)
+			}
+		}
+		if len(action.EligibleTargets) > 0 {
+			actions = append(actions, action)
+		}
 	}
 	if g.hasSkill(seat, "wusheng") && g.canStrike(seat) && slices.ContainsFunc(handAndGear, func(c card) bool {
 		return g.isRed(seat, c) && (g.aiAttackTarget(seat) >= 0 || g.effectiveSuit(seat, c) == diamond)
@@ -784,6 +796,14 @@ func (g *room) useSkill(seat int, action move) error {
 		return requestError{http.StatusConflict, "当前不能发动此技能"}
 	}
 	id, choice := selectedAction.ID, selectedAction.Choice
+	if id == "area-pick" {
+		g.Pending = false
+		g.resolveAreaPick(seat, g.PendingAim, g.PendingDeclared, choice)
+		if !g.Pending {
+			g.advancePending()
+		}
+		return nil
+	}
 	if id == "luanji" && g.ThreeVThree != nil && action.Direction != "" && action.Direction != "clockwise" && action.Direction != "counterclockwise" {
 		return requestError{http.StatusBadRequest, "请选择有效的结算方向"}
 	}
@@ -895,6 +915,7 @@ func (g *room) useSkill(seat int, action move) error {
 		g.DrawingSeat = seat + 1
 		defer func() { g.DrawingSeat = drawing }()
 	}
+	hadHandCards := len(p.Hand) > 0
 	switch id {
 	case "quhu", "tianyi", "qiangxi", "rende", "fanjian", "qingjian", "tianxiang":
 	default:
@@ -1164,14 +1185,8 @@ func (g *room) useSkill(seat int, action move) error {
 			g.onDuel(target)
 		}
 	case "duanliang":
-		copy := selected[0]
-		g.removeDiscard(copy)
-		g.PendingCard = &copy
-		if g.canNullify(target) {
-			g.startNullify(seat, target, target, "supply_shortage")
-		} else {
-			g.applyTrickEffect(seat, target, "supply_shortage")
-		}
+		g.removeDiscard(selected[0])
+		g.placeDelayed(target, selected[0], "supply_shortage")
 	case "jiuchi":
 		p.Drunk = true
 		g.record(p.Name + " 使用了酒，本回合下一张杀伤害 +1")
@@ -1219,14 +1234,15 @@ func (g *room) useSkill(seat int, action move) error {
 			zone := append(owner.equipment(), owner.Delayed...)
 			i := slices.IndexFunc(zone, func(c card) bool { return c.ID == id })
 			c := zone[i]
+			kind := c.delayedKind()
 			g.removeAreaCard(from, c)
-			if isEquipKind(c.Kind) {
+			if isEquipKind(kind) {
 				g.equipCard(target, c)
 			} else {
 				g.Players[target].Delayed = append(g.Players[target].Delayed, c)
 			}
 			g.onCardLost(from, c)
-			g.record(fmt.Sprintf("「巧变」将 %s 的%s 移给 %s", owner.Name, cardByID(c.Kind).Name, g.Players[target].Name))
+			g.record(fmt.Sprintf("「巧变」将 %s 的%s 移给 %s", owner.Name, cardByID(kind).Name, g.Players[target].Name))
 			g.advancePending()
 		}
 	case "tuxi":
@@ -1367,7 +1383,7 @@ func (g *room) useSkill(seat int, action move) error {
 			taken = victim.Hand[rand.IntN(len(victim.Hand))]
 		} else {
 			zone := append(victim.equipment(), victim.Delayed...)
-			if index := slices.IndexFunc(zone, func(c card) bool { return c.Kind == choice }); index >= 0 {
+			if index := slices.IndexFunc(zone, func(c card) bool { return c.delayedKind() == choice }); index >= 0 {
 				taken = zone[index]
 			}
 		}
@@ -1377,7 +1393,7 @@ func (g *room) useSkill(seat int, action move) error {
 		g.receiveCards(seat, taken)
 		g.onCardLost(other, taken)
 		g.record(fmt.Sprintf("「利驭」：%s 获得 %s 的一张牌", p.Name, victim.Name))
-		if !isEquipKind(taken.Kind) {
+		if !isEquipKind(taken.delayedKind()) {
 			g.draw(other, 1)
 		} else {
 			g.setPending(pendingState{Kind: "liyu-duel", Source: seat, Target: other, Aim: other, Declared: "liyu"})
@@ -1448,7 +1464,7 @@ func (g *room) useSkill(seat int, action move) error {
 		g.record(fmt.Sprintf("制衡：弃置 %d 张牌并摸 %d 张牌", len(selected), len(selected)))
 	case "zhiheng_jie":
 		count := len(selected)
-		emptied := len(p.Hand) == 0
+		emptied := hadHandCards && len(p.Hand) == 0
 		if emptied {
 			count++
 		}
@@ -1460,7 +1476,9 @@ func (g *room) useSkill(seat int, action move) error {
 		}
 	case "shizhan":
 		p.ShizhanUsed++
-		g.applyTrickEffect(target, seat, "duel")
+		g.LastDamageCard = nil
+		g.onTrickUsed(target, "duel")
+		g.startTrick(target, seat, "duel")
 	case "kurou":
 		g.loseHP(seat, 1)
 	case "fanjian":
@@ -1546,13 +1564,8 @@ func (g *room) useSkill(seat int, action move) error {
 		}
 		g.startTrick(seat, target, "dismantlement")
 	case "guose":
-		if !g.canIndulge(seat, target) {
-			return requestError{http.StatusConflict, "该目标不能成为乐不思蜀的目标"}
-		}
-		copy := selected[0]
-		g.removeDiscard(copy)
-		g.PendingCard = &copy
-		g.startTrick(seat, target, "indulgence")
+		g.removeDiscard(selected[0])
+		g.placeDelayed(target, selected[0], "indulgence")
 	case "jianyan":
 		var revealed []card
 		var matched *card
@@ -1636,8 +1649,13 @@ func (g *room) autoDiscardIDs(seat int) []int {
 		slices.SortStableFunc(hand, func(a, b card) int { return aiCardValue(a) - aiCardValue(b) })
 	}
 	ids := make([]int, 0, excess)
-	for _, c := range hand[:excess] {
-		ids = append(ids, c.ID)
+	for _, c := range hand {
+		if len(ids) == excess {
+			break
+		}
+		if !g.discardExempt(seat, c.ID) {
+			ids = append(ids, c.ID)
+		}
 	}
 	return ids
 }

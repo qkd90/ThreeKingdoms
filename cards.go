@@ -39,7 +39,7 @@ var cards = []cardInfo{
 	{ID: "crossbow", Name: "诸葛连弩", Type: typeWeapon, Text: "攻击范围：1；锁定技，你使用【杀】无次数限制。"},
 	{ID: "double_sword", Name: "雌雄双股剑", Type: typeWeapon, Text: "攻击范围：2；当你使用【杀】指定与你性别不同的一个目标后，你可以令其选择一项：1. 弃置一张手牌；2. 令你摸一张牌。"},
 	{ID: "qinggang_sword", Name: "青釭剑", Type: typeWeapon, Text: "攻击范围：2；锁定技，当你使用【杀】指定目标后，你令其防具对此【杀】无效。"},
-	{ID: "ice_sword", Name: "寒冰剑", Type: typeWeapon, Text: "攻击范围：2；当你使用【杀】对目标角色造成伤害时，若该角色有牌，则你可以防止此伤害，然后你依次弃置其两张牌。"},
+	{ID: "ice_sword", Name: "寒冰剑", Type: typeWeapon, Text: "攻击范围：2；当你使用【杀】将造成伤害时，若目标体力大于 1 且手牌与装备合计至少两张，系统防止此伤害并随机弃置其中两张牌。"},
 	{ID: "blade", Name: "青龙偃月刀", Type: typeWeapon, Text: "攻击范围：3；当你使用的【杀】被目标角色使用的【闪】抵消后，你可以对其使用一张【杀】。"},
 	{ID: "spear", Name: "丈八蛇矛", Type: typeWeapon, Text: "攻击范围：3；你可以将两张手牌当【杀】使用或打出。"},
 	{ID: "axe", Name: "贯石斧", Type: typeWeapon, Text: "攻击范围：3；当你使用的【杀】被目标角色使用的【闪】抵消后，你可以弃置两张牌，若如此做，此【杀】依然会造成伤害。"},

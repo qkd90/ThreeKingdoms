@@ -17,8 +17,13 @@ func (g *room) rememberPublicDiscards(cards ...card) {
 }
 
 func (g *room) discardPublic(cards ...card) {
-	g.Discard = append(g.Discard, cards...)
-	g.rememberPublicDiscards(cards...)
+	for _, c := range cards {
+		c.DelayedAs = ""
+		g.Discard = append(g.Discard, c)
+	}
+	if len(cards) > 0 {
+		g.rememberPublicDiscards(cards...)
+	}
 }
 
 type publicPass struct {
@@ -387,7 +392,7 @@ func (t aiTactics) cardMove() (move, float64) {
 						score += 2.5
 					}
 				case "indulgence", "supply_shortage":
-					if !slices.ContainsFunc(foe.Delayed, func(old card) bool { return old.Kind == c.Kind }) {
+					if !foe.hasDelayed(c.Kind) {
 						score = 3.5 + 0.35*float64(min(7, len(foe.Hand)))
 						if c.Kind == "indulgence" && !foe.FaceDown {
 							score += 1.5
@@ -621,7 +626,7 @@ func (t aiTactics) play() move {
 					kind = "indulgence"
 				}
 				if !ally && (option.ID == "duanliang" || g.canIndulge(seat, target)) &&
-					!slices.ContainsFunc(p.Delayed, func(c card) bool { return c.Kind == kind }) {
+					!p.hasDelayed(kind) {
 					score = 4.5 - cost
 				}
 			case "chuli", "lijian":
@@ -688,6 +693,17 @@ func (t aiTactics) play() move {
 	return best
 }
 
+func (g *room) aiWantsNullify(seat int) bool {
+	aim, kind := g.PendingAim, g.PendingDeclared
+	if kind == "god_salvation" && g.Players[aim].HP >= g.Players[aim].MaxHP {
+		return false
+	}
+	beneficial := kind == "ex_nihilo" || kind == "god_salvation" || kind == "amazing_grace" ||
+		kind == "iron_chain" && g.Players[aim].Chained
+	wantEffect := g.sameTeam(seat, aim) == beneficial
+	return wantEffect != (g.PendingNullCount%2 == 0)
+}
+
 // 其余响应继续使用现有的出牌和技能策略。
 func (t aiTactics) response() (move, bool) {
 	g, seat := t.game, t.seat
@@ -727,16 +743,8 @@ func (t aiTactics) response() (move, bool) {
 		}
 	case "nullify":
 		aim := g.PendingAim
-		ally := g.sameTeam(seat, aim)
 		kind := g.PendingDeclared
-		beneficial := kind == "ex_nihilo" || kind == "god_salvation" || kind == "amazing_grace" ||
-			kind == "iron_chain" && g.Players[aim].Chained
-		wantEffect := ally == beneficial
-		if wantEffect == (g.PendingNullCount%2 == 0) ||
-			kind == "god_salvation" && g.Players[aim].HP >= g.Players[aim].MaxHP {
-			return pass, true
-		}
-		if ally && aim == seat && (kind == "archery_attack" || kind == "savage_assault") {
+		if aim == seat && g.PendingNullCount%2 == 0 && (kind == "archery_attack" || kind == "savage_assault") {
 			guard := "jink"
 			if kind == "savage_assault" {
 				guard = "slash"

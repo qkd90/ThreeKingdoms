@@ -21,8 +21,8 @@ import (
 
 const (
 	imageName = "jiangguan"
-	// version 每次改动代码后加 1（v1.0 → v1.1 → v1.2），并同步 compose.yaml 的 image。
-	version     = "v2.3"
+	// version 每次改动代码后加 1（v1.0 → v1.1 → v1.2），并同步 compose.yaml 的镜像和容器版本。
+	version     = "v2.8"
 	imageTag    = imageName + ":" + version
 	archiveName = imageName + "-" + version + ".tar"
 	gamePort    = "28647"

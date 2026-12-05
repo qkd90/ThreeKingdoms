@@ -184,6 +184,8 @@ var skillCatalog = map[string]skillInfo{
 	// 界限突破 · 标准包
 	"paoxiao_jie":   {ID: "paoxiao_jie", Name: "咆哮", Text: "锁定技。你使用【杀】无次数限制。当你使用的【杀】被抵消后，你本回合下一次【杀】造成的伤害 +1。"},
 	"jianxiong_jie": {ID: "jianxiong_jie", Name: "奸雄", Text: "当你受到伤害后，你可以摸一张牌，并获得造成此伤害的牌。"},
+	"fankui_jie":    {ID: "fankui_jie", Name: "反馈", Text: "每受到 1 点伤害后，可以获得伤害来源的一张牌。"},
+	"tishen_jie":    {ID: "tishen_jie", Name: "替身", Text: "限定技。准备阶段，你可以回复至体力上限，并摸等同于回复体力值的牌。"},
 	"biyue_jie":     {ID: "biyue_jie", Name: "闭月", Text: "结束阶段，若你没有手牌，你可以摸两张牌，否则你可以摸一张牌。"},
 	"luoshen_jie":   {ID: "luoshen_jie", Name: "洛神", Text: "准备阶段，你可以判定，若结果为黑色，你获得此牌，然后你可以重复此流程。以此法获得的牌本回合不计入手牌上限。"},
 	"guicai_jie":    {ID: "guicai_jie", Name: "鬼才", Text: "当一张判定牌生效前，你可以用一张牌（手牌或装备）代替之。"},
@@ -244,10 +246,10 @@ var roles = []roleInfo{
 	// 界限突破
 	general("jie_zhaoyun", "界赵云", "jie", "shu", "male", 4, "longdan", "yajiao"),
 	general("jie_caocao", "界曹操", "jie", "wei", "male", 4, "jianxiong_jie", "hujia"),
-	general("jie_simayi", "界司马懿", "jie", "wei", "male", 3, "fankui", "guicai_jie"),
+	general("jie_simayi", "界司马懿", "jie", "wei", "male", 3, "fankui_jie", "guicai_jie"),
 	general("jie_zhangliao", "界张辽", "jie", "wei", "male", 4, "tuxi_jie"),
 	general("jie_zhenji", "界甄姬", "jie", "wei", "female", 3, "qingguo", "luoshen_jie"),
-	general("jie_zhangfei", "界张飞", "jie", "shu", "male", 4, "tishen", "paoxiao_jie"),
+	general("jie_zhangfei", "界张飞", "jie", "shu", "male", 4, "tishen_jie", "paoxiao_jie"),
 	general("jie_sunquan", "界孙权", "jie", "wu", "male", 4, "zhiheng_jie", "jiuyuan"),
 	general("jie_diaochan", "界貂蝉", "jie", "qun", "female", 3, "lijian", "biyue_jie"),
 	general("jie_huaxiong", "界华雄", "jie", "qun", "male", 6, "yaowu_jie", "shizhan"),

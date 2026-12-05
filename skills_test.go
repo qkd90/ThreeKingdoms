@@ -54,6 +54,20 @@ func TestSkillsRoleCatalog(t *testing.T) {
 	}
 }
 
+func TestGuzhengOnlyRetrievesCardsStillInDiscard(t *testing.T) {
+	g := testRoom("diaochan", "erzhang")
+	alreadyMoved := testCard("jink", heart, 2)
+	returned := testCard("slash", club, 7)
+	obtained := testCard("peach", heart, 3)
+	g.Players[0].Hand = []card{alreadyMoved}
+	g.Discard = []card{returned, obtained}
+	g.TurnDiscards = []card{alreadyMoved, returned, obtained}
+	g.resolveGuzheng(0)
+	if !slices.Equal(g.Players[0].Hand, []card{alreadyMoved, returned}) || !slices.Equal(g.Players[1].Hand, []card{obtained}) || len(g.Discard) != 0 {
+		t.Fatal("固政应忽略已离开弃牌堆的牌")
+	}
+}
+
 func TestLuoyiBoostsSlashDamage(t *testing.T) {
 	g := testRoom("xuchu", "caoren")
 	g.Turn = 0

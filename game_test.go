@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -116,14 +117,10 @@ func TestZhugeliannuAndPaoxiaoUnlimitedSlash(t *testing.T) {
 }
 
 func TestWeaponRangeAndDistance(t *testing.T) {
-	g := room{Version: roomVersion, Phase: playing, Turn: 0, TurnNumber: 2, TwoVTwo: true}
-	for i := range 4 {
-		g.Players[i] = player{ID: int64(i + 1), Name: []string{"甲", "乙", "丙", "丁"}[i], Role: "caoren", HP: 4, MaxHP: 4}
-	}
-	g.Players[3].Dead = true
+	g := teamTestRoom()
 	slash := testCard("slash", spade, 7)
 	g.Players[0].Hand = []card{slash, testCard("slash", spade, 8)}
-	// 仅剩的敌方座次 2 相隔 2，默认攻击范围 1 无法指定；同队的座次 1 在范围内。
+	// 四席均存活时，对座距离为 2，未装备武器时无法攻击对座。
 	if target, err := g.cardTarget(0, slash, 2); err != nil || target == 2 {
 		t.Fatalf("攻击范围不足时不应能指定座次 2: %d %v", target, err)
 	}
@@ -152,6 +149,101 @@ func TestNullifyChainCancelsAndRestores(t *testing.T) {
 	// 使用者没有无懈可击，无中生有被抵消，不摸牌。
 	if g.Pending || len(g.Players[0].Hand) != 0 {
 		t.Fatalf("无懈可击应抵消无中生有: pending=%v hand=%d", g.Pending, len(g.Players[0].Hand))
+	}
+}
+
+func TestNullifyCanUseAndCounterFromOtherSeats(t *testing.T) {
+	g := teamTestRoom()
+	trick := testCard("ex_nihilo", heart, 7)
+	counter := testCard("nullification", spade, 11)
+	answer := testCard("nullification", club, 12)
+	g.Players[0].Hand = []card{trick}
+	g.Players[1].Hand = []card{answer}
+	g.Players[3].Hand = []card{counter}
+	g.Deck = []card{testCard("slash", spade, 7), testCard("jink", heart, 2)}
+	testApply(t, &g, 0, move{Action: "play", CardID: trick.ID})
+	if g.PendingTarget != 1 {
+		t.Fatalf("上家以外的持牌角色也应可无懈: %d", g.PendingTarget)
+	}
+	testApply(t, &g, 1, move{Action: "accept"})
+	if !g.Pending || g.PendingTarget != 3 || g.PendingAim != 0 {
+		t.Fatal("一名角色放弃后应询问下一名持有无懈的角色")
+	}
+	testApply(t, &g, 3, move{Action: "play", CardID: counter.ID})
+	if !g.Pending || g.PendingTarget != 1 || g.PendingSource != 0 || !g.view(1).PendingTrickBlocked {
+		t.Fatal("新的无懈应开启一轮反无懈，保留原锦囊的来源")
+	}
+	testApply(t, &g, 1, move{Action: "play", CardID: answer.ID})
+	if g.Pending || len(g.Players[0].Hand) != 2 {
+		t.Fatal("两张无懈相互抵消后应由原使用者摸牌")
+	}
+}
+
+func TestDelayedNullifyAtJudgment(t *testing.T) {
+	g := teamTestRoom()
+	delay := testCard("indulgence", spade, 6)
+	counter := testCard("nullification", spade, 11)
+	firstDraw := testCard("slash", spade, 7)
+	secondDraw := testCard("jink", heart, 2)
+	g.Players[0].Hand = []card{delay}
+	g.Players[3].Hand = []card{counter}
+	g.Deck = []card{secondDraw, firstDraw}
+	testApply(t, &g, 0, move{Action: "play", CardID: delay.ID, Target: 2})
+	if g.Pending || !g.Players[2].hasDelayed("indulgence") {
+		t.Fatal("放置延时锦囊时应直接进入判定区")
+	}
+	g.startTurn(2)
+	if !g.Pending || g.PendingTarget != 3 || g.PendingAim != 2 || len(g.Deck) != 2 {
+		t.Fatal("判定前应允许队友对延时锦囊使用无懈")
+	}
+	testApply(t, &g, 3, move{Action: "play", CardID: counter.ID})
+	if g.Pending || g.Players[2].SkipPlay || !slices.Equal(g.Players[2].Hand, []card{firstDraw, secondDraw}) || !slices.Contains(g.Discard, delay) {
+		t.Fatal("抵消乐不思蜀后应正常摸牌、出牌，且不能消耗判定牌")
+	}
+}
+
+func TestNullifiedLightningPassesWithoutJudgingAgain(t *testing.T) {
+	g := testRoom("sunquan", "caocao")
+	lightning := testCard("lightning", spade, 1)
+	otherLightning := testCard("lightning", heart, 12)
+	counter := testCard("nullification", spade, 11)
+	draw := testCard("slash", spade, 7)
+	g.Players[0].Delayed = []card{lightning}
+	g.Players[1].Delayed = []card{otherLightning}
+	g.Players[0].Hand = []card{counter}
+	g.Deck = []card{testCard("jink", heart, 2), draw}
+	g.startTurn(0)
+	testApply(t, &g, 0, move{Action: "play", CardID: counter.ID})
+	if !slices.Equal(g.Players[0].Delayed, []card{lightning}) || !slices.Equal(g.Players[1].Delayed, []card{otherLightning}) ||
+		g.Players[0].HP != 4 || !slices.Contains(g.Players[0].Hand, draw) {
+		t.Fatal("闪电应跳过同名牌，回到原席也不能重复执行该阶段")
+	}
+}
+
+func TestConvertedDelayedCardsResolveAndKeepPhysicalIdentity(t *testing.T) {
+	for _, tc := range []struct{ role, skill, choice, delay, kind, suit string }{
+		{"daqiao", "guose", "indulgence", "indulgence", "slash", diamond},
+		{"xuhuang", "duanliang", "", "supply_shortage", "eight_diagram", club},
+	} {
+		t.Run(tc.skill, func(t *testing.T) {
+			g := testRoom(tc.role, "zhaoyun")
+			printed := testCard(tc.kind, tc.suit, 6)
+			duplicate := testCard(tc.kind, tc.suit, 7)
+			g.Players[0].Hand = []card{printed, duplicate}
+			g.Deck = []card{testCard("peach", heart, 3), testCard("jink", diamond, 2), testCard("slash", spade, 7)}
+			testApply(t, &g, 0, move{Action: "skill", Skill: tc.skill, Choice: tc.choice, CardIDs: []int{printed.ID}, Target: 1})
+			if !g.Players[1].hasDelayed(tc.delay) || !slices.Equal(g.view(1).You.Delayed, []string{tc.delay}) {
+				t.Fatal("转化牌应按延时锦囊显示")
+			}
+			if err := g.apply(0, move{Action: "skill", Skill: tc.skill, Choice: tc.choice, CardIDs: []int{duplicate.ID}, Target: 1}); err == nil || len(g.Players[0].Hand) != 1 {
+				t.Fatal("同名延时锦囊应在扣除实体牌前被拒绝")
+			}
+			g.startTurn(1)
+			if len(g.Players[1].Delayed) != 0 || !slices.Contains(g.Discard, printed) ||
+				tc.delay == "indulgence" && !g.Players[1].SkipPlay || tc.delay == "supply_shortage" && len(g.Players[1].Hand) != 0 {
+				t.Fatal("转化牌应结算判定，离开判定区后恢复实体牌")
+			}
+		})
 	}
 }
 
@@ -376,6 +468,30 @@ func TestSnatchAndDismantleReachJudgementArea(t *testing.T) {
 	}
 }
 
+func TestAreaTrickCanSelectPublicCardWithoutRevealingHand(t *testing.T) {
+	g := testRoom("caocao", "zhangliao")
+	trick := testCard("dismantlement", heart, 12)
+	private := testCard("peach", heart, 3)
+	weapon := testCard("blade", spade, 5)
+	delay := testCard("indulgence", club, 6)
+	g.Players[0].Hand = []card{trick}
+	g.Players[1].Hand = []card{private}
+	g.Players[1].Weapon, g.Players[1].Delayed = &weapon, []card{delay}
+	testApply(t, &g, 0, move{Action: "play", CardID: trick.ID, Target: 1})
+	view := g.view(0)
+	if view.PendingKind != "area-pick" || len(view.Skills) != 3 || len(view.RevealedHand) != 0 || len(g.view(1).Skills) != 0 {
+		t.Fatal("只有锦囊使用者能选择公开牌和一张背面手牌")
+	}
+	if slices.ContainsFunc(view.Skills, func(a skillAction) bool { return a.Choice == strconv.Itoa(private.ID) }) {
+		t.Fatal("不能给对方展示手牌实体 ID")
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: "area-pick", Choice: strconv.Itoa(delay.ID)})
+	if g.Pending || len(g.Players[1].Delayed) != 0 || !slices.Contains(g.Discard, delay) ||
+		!slices.Equal(g.Players[1].Hand, []card{private}) || g.Players[1].Weapon == nil {
+		t.Fatal("应只弃置玩家指定的判定牌")
+	}
+}
+
 func TestCombatEventCarriesSuitAndRank(t *testing.T) {
 	g := testRoom("caocao", "zhangliao")
 	g.Turn = 0
@@ -482,7 +598,7 @@ func TestIceSwordPreventsDamageAndDiscards(t *testing.T) {
 	g.Players[0].Weapon = &sword
 	slash := testCard("slash", spade, 7)
 	g.Players[0].Hand = []card{slash}
-	g.Players[1].Hand = []card{testCard("peach", heart, 3)}
+	g.Players[1].Hand = []card{testCard("peach", heart, 3), testCard("duel", spade, 1)}
 	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
 	testApply(t, &g, 1, move{Action: "accept"})
 	if g.Players[1].HP != 4 {
@@ -490,6 +606,30 @@ func TestIceSwordPreventsDamageAndDiscards(t *testing.T) {
 	}
 	if len(g.Players[1].Hand) != 0 {
 		t.Fatalf("寒冰剑应弃置目标的手牌: %+v", g.Players[1].Hand)
+	}
+}
+
+func TestIceSwordDoesNotPreventDamageWithoutTwoCardsOrAtOneHP(t *testing.T) {
+	for _, hp := range []int{1, 4} {
+		t.Run(strconv.Itoa(hp), func(t *testing.T) {
+			g := testRoom("caocao", "zhangliao")
+			weapon := testCard("ice_sword", spade, 2)
+			slash := testCard("slash", spade, 7)
+			g.Players[0].Weapon = &weapon
+			g.Players[0].Hand = []card{slash}
+			victim := &g.Players[1]
+			victim.HP = hp
+			victim.Hand = []card{testCard("duel", spade, 1)}
+			victim.Delayed = []card{testCard("indulgence", heart, 6)}
+			if hp == 1 {
+				victim.Hand = append(victim.Hand, testCard("duel", club, 1))
+			}
+			testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
+			testApply(t, &g, 1, move{Action: "accept"})
+			if victim.HP != hp-1 {
+				t.Fatalf("寒冰剑不应防止这次伤害，目标剩余 %d 点体力", victim.HP)
+			}
+		})
 	}
 }
 
@@ -547,13 +687,19 @@ func TestHalberdAddsTwoExtraTargets(t *testing.T) {
 	g.Players[0].Weapon = &halberd
 	slash := testCard("slash", spade, 7)
 	g.Players[0].Hand = []card{slash}
-	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 2})
+	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Targets: []int{2, 1, 3}})
 	if len(g.PendingQueue) != 2 {
 		t.Fatalf("方天画戟应追加两个目标: %+v", g.PendingQueue)
 	}
 	targets := []int{g.PendingQueue[0].Target, g.PendingQueue[1].Target}
 	if targets[0] != 1 || targets[1] != 3 {
 		t.Fatalf("额外目标应包含队友与另一名敌人: %+v", targets)
+	}
+	g = teamRoom("caocao", "zhangliao", "lvbu", "diaochan")
+	g.Players[0].Weapon, g.Players[0].Hand = &halberd, []card{slash}
+	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 2})
+	if len(g.PendingQueue) != 0 {
+		t.Fatal("只指定一名目标时，不应再由系统攻击其他角色")
 	}
 }
 

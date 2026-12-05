@@ -10,6 +10,20 @@ import (
 	"testing"
 )
 
+func TestAIStandardChoosesBothCollateralTargets(t *testing.T) {
+	g := threeVThreeBattle()
+	g.Players[0].Hand = []card{testCard("collateral", club, 12)}
+	g.Players[3].HP = 1
+	weapon := testCard("spear", spade, 12)
+	g.Players[4].Weapon = &weapon
+	if err := g.stepAI(0, aiStandard); err != nil {
+		t.Fatalf("基础电脑应同时提交合法持刀者和被杀目标: %v", err)
+	}
+	if g.PendingKind != "collateral" || g.PendingTarget != 4 || !slices.Contains(g.collateralVictims(4), g.PendingAim) {
+		t.Fatal("低体力但未装备武器的角色不能成为持刀者")
+	}
+}
+
 func TestAIExpertUsesRedSlashAgainstRenwangShield(t *testing.T) {
 	for _, difficulty := range []int{aiStandard, aiExpert, aiHell} {
 		shield := card{ID: 108, Kind: "renwang_shield", Suit: club}

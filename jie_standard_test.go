@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestJiePaoxiaoBonusAfterOffset(t *testing.T) {
 	g := testRoom("jie_zhangfei", "caoren")
@@ -49,13 +52,49 @@ func TestJieBiyueDrawsTwoWithoutHand(t *testing.T) {
 
 func TestJieLuoshenIgnoresHandLimit(t *testing.T) {
 	g := testRoom("jie_zhenji", "caoren")
-	g.Deck = []card{testCard("slash", spade, 7)}
+	regular := []card{testCard("jink", diamond, 2), testCard("peach", heart, 3),
+		testCard("slash", spade, 8), testCard("slash", spade, 9)}
+	g.Players[0].Hand = slices.Clone(regular)
+	obtained := testCard("slash", spade, 7)
+	g.Deck = []card{obtained}
 	g.luoshen(0)
-	if !g.Players[0].LuoshenFree || len(g.Players[0].Hand) != 1 {
-		t.Fatalf("界洛神应获得黑色判定牌并免除手牌上限: free=%v hand=%d", g.Players[0].LuoshenFree, len(g.Players[0].Hand))
+	if !slices.Equal(g.Players[0].LuoshenCards, []int{obtained.ID}) || g.handLimitFor(0) != 4 {
+		t.Fatal("仅洛神获得的一张牌不计入手牌上限")
 	}
-	if g.handLimitFor(0) != len(g.Players[0].Hand) {
-		t.Fatalf("界洛神获得的牌不计入手牌上限: %d", g.handLimitFor(0))
+	if err := g.endTurn(0, []int{obtained.ID}); err == nil || len(g.Players[0].Hand) != 5 {
+		t.Fatal("正常弃牌须从计入上限的手牌中选择")
+	}
+	ids := g.autoDiscardIDs(0)
+	if len(ids) != 1 || ids[0] == obtained.ID {
+		t.Fatal("自动弃牌应选择一张普通手牌")
+	}
+	testApply(t, &g, 0, move{Action: "end", DiscardID: ids})
+	if !slices.Contains(g.Players[0].Hand, obtained) || len(g.Players[0].Hand) != 4 {
+		t.Fatal("弃牌后应保留洛神牌")
+	}
+}
+
+func TestJieFankuiTriggersForEachDamagePoint(t *testing.T) {
+	g := testRoom("caoren", "jie_simayi")
+	g.Players[0].Hand = []card{testCard("slash", spade, 7), testCard("peach", heart, 3)}
+	g.damage(0, 1, 2, "skill")
+	if len(g.Players[0].Hand) != 0 || len(g.Players[1].Hand) != 2 {
+		t.Fatal("界反馈受到 2 点伤害应分别取得两张牌")
+	}
+}
+
+func TestJieTishenRestoresToMaxHPOnce(t *testing.T) {
+	g := testRoom("jie_zhangfei", "caoren")
+	g.Players[0].HP, g.Players[0].TishenHP = 1, 2
+	g.Deck = []card{testCard("slash", spade, 7), testCard("slash", club, 2), testCard("peach", heart, 3)}
+	g.awaken(0)
+	if g.Players[0].HP != 4 || len(g.Players[0].Hand) != 3 {
+		t.Fatal("界替身应按体力上限回复并摸等量的牌")
+	}
+	g.Players[0].HP = 1
+	g.awaken(0)
+	if g.Players[0].HP != 1 {
+		t.Fatal("界替身一局只能发动一次")
 	}
 }
 
@@ -107,6 +146,21 @@ func TestShizhanStartsDuel(t *testing.T) {
 	}
 }
 
+func TestShizhanAllowsNullification(t *testing.T) {
+	g := testRoom("jie_huaxiong", "caoren")
+	nullification := testCard("nullification", club, 12)
+	g.Players[0].Hand = []card{nullification}
+
+	testApply(t, &g, 0, move{Action: "skill", Skill: "shizhan", Target: 1})
+	if !g.Pending || g.PendingKind != "nullify" || g.PendingTarget != 0 {
+		t.Fatalf("势斩产生的决斗应允许无懈可击: %+v", g.currentSpec())
+	}
+	testApply(t, &g, 0, move{Action: "play", CardID: nullification.ID})
+	if g.Pending {
+		t.Fatalf("无懈可击后不应继续决斗: %+v", g.currentSpec())
+	}
+}
+
 func TestJieZhihengExtraDrawWhenHandEmptied(t *testing.T) {
 	g := testRoom("jie_sunquan", "caoren")
 	g.Players[0].Hand = []card{testCard("jink", diamond, 2)}
@@ -114,6 +168,17 @@ func TestJieZhihengExtraDrawWhenHandEmptied(t *testing.T) {
 	testApply(t, &g, 0, move{Action: "skill", Skill: "zhiheng_jie", CardIDs: []int{g.Players[0].Hand[0].ID}})
 	if len(g.Players[0].Hand) != 2 {
 		t.Fatalf("弃光手牌时应额外摸一张: %d", len(g.Players[0].Hand))
+	}
+}
+
+func TestJieZhihengWithNoHandDoesNotDrawAnExtraCard(t *testing.T) {
+	g := testRoom("jie_sunquan", "caoren")
+	weapon := testCard("crossbow", club, 1)
+	g.Players[0].Weapon = &weapon
+	g.Deck = []card{testCard("peach", heart, 3), testCard("peach", heart, 4)}
+	testApply(t, &g, 0, move{Action: "skill", Skill: "zhiheng_jie", CardIDs: []int{weapon.ID}})
+	if len(g.Players[0].Hand) != 1 || g.Players[0].Weapon != nil {
+		t.Fatalf("无手牌时只弃装备应等量摸牌: %d", len(g.Players[0].Hand))
 	}
 }
 

@@ -2,13 +2,14 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="江关对弈，三国题材回合制卡牌对战。支持 1v1、2v2、3v3 和虎牢关联军挑战。">
   <title>江关对弈</title>
   <link rel="icon" href="assets/fort.webp">
   <link rel="stylesheet" href="assets/game.css">
   <link rel="stylesheet" href="assets/style-v2.css">
   <link rel="stylesheet" href="assets/style-v3.css">
+  <link rel="stylesheet" href="assets/landscape.css">
   <script type="module" src="assets/game.js"></script>
 </head>
 <body>
@@ -21,8 +22,17 @@
       <span id="room-chip" class="room-chip" hidden></span>
       <span id="turn-chip" class="turn-chip" hidden></span>
     </div>
+    <div id="debug-actions" class="debug-actions" role="group" aria-label="牌桌调试" hidden>
+      <button id="debug-pause" class="pill" type="button">暂停对局</button>
+      <button id="debug-turn" class="pill" type="button" hidden>切到我的回合</button>
+      <button id="debug-step-response" class="pill" type="button" hidden>电脑响应一步</button>
+      <button id="open-debug-deal" class="pill-gold" type="button" aria-haspopup="dialog">自定义发牌</button>
+      <button id="open-debug-hero" class="pill" type="button" aria-haspopup="dialog" hidden>更换武将</button>
+      <button id="debug-end" class="pill-danger" type="button" aria-haspopup="dialog">结束对局</button>
+    </div>
     <div class="topbar-actions">
       <span id="account-name" class="account-name" hidden></span>
+      <button id="landscape-toggle" class="pill" type="button" aria-controls="match" hidden>横屏对战</button>
       <button id="open-admin" class="pill" type="button" aria-controls="admin" hidden>后台</button>
       <button id="open-settings" class="pill" type="button" aria-controls="settings" hidden>设置</button>
       <button id="logout" class="pill" type="button" hidden>退出</button>
@@ -265,19 +275,15 @@
         <button id="last-game" type="button" class="room-last" disabled title="暂未开放">上局详情</button>
         <div id="pre-seats" class="pre-seats" aria-label="席位"></div>
         <p id="pre-hint" class="pre-hint" aria-live="polite"></p>
+        <p id="pre-avatar-credit" class="pre-avatar-credit" hidden>
+          <a href="https://www.peppercarrot.com/en/wiki/Characters.html" target="_blank" rel="noreferrer">头像插画 David Revoy</a>
+          · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
+        </p>
       </div>
     </section>
 
     <section id="match" class="match" aria-labelledby="match-heading" hidden>
       <h1 id="match-heading" class="visually-hidden">对战牌桌</h1>
-      <div id="debug-actions" class="debug-actions" role="group" aria-label="牌桌调试" hidden>
-        <button id="debug-pause" class="pill" type="button">暂停对局</button>
-        <button id="debug-turn" class="pill" type="button" hidden>切到我的回合</button>
-        <button id="debug-step-response" class="pill" type="button" hidden>电脑响应一步</button>
-        <button id="open-debug-deal" class="pill-gold" type="button" aria-haspopup="dialog">自定义发牌</button>
-        <button id="open-debug-hero" class="pill" type="button" aria-haspopup="dialog" hidden>更换武将</button>
-        <button id="debug-end" class="pill-danger" type="button" aria-haspopup="dialog">结束对局</button>
-      </div>
       <div id="arena" class="arena">
         <div class="arena-field">
           <div id="round-badge" class="round-badge" hidden>
@@ -414,12 +420,12 @@
   <dialog id="debug-deal-dialog" aria-labelledby="debug-deal-heading">
     <div class="dialog-top">
       <h2 id="debug-deal-heading">自定义发牌</h2>
-      <form method="dialog"><button class="pill">取消</button></form>
+      <form method="dialog"><button class="pill" autofocus>取消</button></form>
     </div>
     <form id="debug-deal-form">
       <div class="debug-deal-fields">
         <label>接收角色<select id="debug-deal-target"></select></label>
-        <label>筛选牌堆<input id="debug-deal-filter" type="search" placeholder="牌名、花色或点数" autocomplete="off" autofocus></label>
+        <label>筛选牌堆<input id="debug-deal-filter" type="search" placeholder="牌名、花色或点数" autocomplete="off"></label>
       </div>
       <div id="debug-card-list" class="debug-card-list" role="group" aria-label="牌堆中的牌"></div>
       <div class="dialog-actions debug-deal-actions">
@@ -431,12 +437,12 @@
   <dialog id="debug-hero-dialog" aria-labelledby="debug-hero-heading">
     <div class="dialog-top">
       <h2 id="debug-hero-heading">更换自己的武将</h2>
-      <form method="dialog"><button class="pill">取消</button></form>
+      <form method="dialog"><button class="pill" autofocus>取消</button></form>
     </div>
     <p class="settings-hint">换将后按新武将重置体力和技能状态，保留手牌、装备和判定牌。</p>
     <form id="debug-hero-form">
       <div class="debug-deal-fields debug-hero-fields">
-        <label>搜索武将<input id="debug-hero-filter" type="search" placeholder="武将名或武将包" autocomplete="off" autofocus></label>
+        <label>搜索武将<input id="debug-hero-filter" type="search" placeholder="武将名或武将包" autocomplete="off"></label>
         <label>已启用武将<select id="debug-hero-choice" size="7" required></select></label>
       </div>
       <div class="dialog-actions debug-deal-actions">

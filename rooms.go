@@ -71,6 +71,7 @@ func loadSeatSkins(ctx context.Context, db interface {
 }
 
 func (g *room) save(ctx context.Context, tx *sql.Tx) error {
+	g.assignThreeLobbyAvatars()
 	g.AINextAt = 0
 	if g.timedAISeat() >= 0 {
 		// 逐步展示电脑选将，再按房主设置的间隔结算对战行动。
@@ -187,7 +188,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 		game.Phase = choosing
 		game.Players[1] = player{ID: computerID, Name: computerName}
 		game.dealChoices()
-		game.Log = []string{"电脑对手已入席，请从五名候选武将中选择"}
+		game.Log = []string{"电脑对手已入席，请从候选武将中选择"}
 	}
 	if team {
 		game.Log = []string{"2v2 房间已创建，等待好友加入或添加电脑"}
@@ -195,6 +196,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 	if input.Mode == "3v3" {
 		game.OwnerID = account.ID
 		game.ThreeVThree = &threeVThree{}
+		game.assignThreeLobbyAvatars()
 		game.Log = []string{"3v3 房间已创建，等待好友加入或添加电脑"}
 	}
 	if input.Mode == "hulao" {
@@ -468,23 +470,12 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			if err := game.apply(seat, action); err != nil {
 				return err
 			}
-			if action.Action == startThree {
-				// 整体改写座次，避免交换两个真人席位时撞上唯一约束。
-				if _, err := tx.ExecContext(ctx, `DELETE FROM room_seats WHERE room_code = ?`, game.Code); err != nil {
+			if action.Action == moveThreeSeat {
+				if _, err := tx.ExecContext(ctx, `UPDATE room_seats SET seat = ? WHERE user_id = ? AND room_code = ?`,
+					action.Target, account.ID, game.Code); err != nil {
 					return err
 				}
-				for i, p := range game.Players {
-					if p.ID <= 0 || game.isComputer(i) {
-						continue
-					}
-					if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats(user_id, room_code, seat) VALUES (?, ?, ?)`,
-						p.ID, game.Code, i); err != nil {
-						return err
-					}
-					if p.ID == account.ID {
-						seat = i
-					}
-				}
+				seat = action.Target
 			}
 			if err := game.chooseAI(); err != nil {
 				return err

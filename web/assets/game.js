@@ -45,6 +45,10 @@ const logQueue = [];
 let lastAnimatedEventId = 0;
 let logPumpTimer = 0;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const shortLandscape = matchMedia("(orientation: landscape) and (max-width: 1100px) and (max-height: 500px)");
+const phonePortrait = matchMedia("(orientation: portrait) and (max-width: 600px)");
+let landscapeRequested = false;
+let rotatedHandTouch = null;
 const hpCache = new Map();
 const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包", yijiang: "一将成名" };
 const kingdomNames = { wei: "魏", shu: "蜀", wu: "吴", qun: "群" };
@@ -183,7 +187,8 @@ function setRoom(next, tag = "", handOrigin = null) {
   const hasBoard = next?.phase === "playing" || next?.phase === "finished";
   const hadBoard = previous?.phase === "playing" || previous?.phase === "finished";
   const enteringBoard = hasBoard && (!hadBoard || previous.code !== next.code);
-  if (enteringBoard) setLogOpen(true);
+  if (!next || next.code !== previous?.code) landscapeRequested = false;
+  if (enteringBoard) setLogOpen(!(shortLandscape.matches || (phonePortrait.matches && landscapeRequested)));
   if (room?.code !== next?.code || room?.phase !== next?.phase) selectedRole = "";
   if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = null;
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
@@ -493,6 +498,7 @@ function renderRoleChoices() {
   }
   section.append(grid);
   box.append(section);
+  box.scrollTop = 0;
 }
 
 function renderRoleControls() {
@@ -534,6 +540,7 @@ function renderTopbar() {
 
 function renderPreGame() {
   const three = Boolean(room.threeVThree);
+  $("pre-avatar-credit").hidden = !three;
   if (three && room.phase === "waiting") {
     renderThreePreparation();
     return;
@@ -586,9 +593,12 @@ function renderChoosing() {
   $("result").hidden = true;
   const seats = room.seats ?? [];
   const locked = seats.filter((seat) => seat.ready).length;
-  $("choose-status").textContent = room.you.ready
+  const prompt = room.you.ready
     ? "已锁定，等待其他席位。"
     : room.choices?.length ? "请选择你的武将" : "暂无可选武将，等待管理员启用更多武将。";
+  const own = seats.find((seat) => seat.isYou);
+  $("choose-status").textContent = room.threeVThree && own
+    ? `${teamNames[own.team ?? 0]} ${own.seat + 1} 号位 · ${prompt}` : prompt;
   $("choose-progress-fill").style.width = `${seats.length ? (locked / seats.length) * 100 : 0}%`;
   renderRoleChoices();
   renderRoleControls();
@@ -606,15 +616,23 @@ function renderPreSeats(count, seats) {
   for (let i = 0; i < count; i++) {
     const info = seats.find((seat) => seat.seat === i);
     const slot = element("div", "pre-seat");
+    slot.dataset.seat = i;
     const teamLabel = hulao ? (i === hulaoBossSeat ? "守将 · 电脑" : `联军 · ${i + 1} 号位`)
-      : three && teamNames[Math.floor(i / 3)];
+      : three && `${teamNames[Math.floor(i / 3)]} ${i % 3 + 1} 号位`;
     const computerSlot = three || (hulao && i !== hulaoBossSeat);
     if (three) slot.classList.add(i < 3 ? "warm" : "cool");
     if (hulao && i === hulaoBossSeat) slot.classList.add("hulao-boss");
-    const card = element("div", "pre-seat-card");
+    const movable = three && !info && room.phase === "waiting";
+    const card = element(movable ? "button" : "div", "pre-seat-card");
     if (!info) {
       slot.classList.add("empty");
-      card.append(element("span", "pre-seat-placeholder", "空席"));
+      if (movable) {
+        card.type = "button";
+        card.disabled = busy;
+        card.setAttribute("aria-label", `换到${teamLabel}`);
+        card.addEventListener("click", () => action("move-seat", { target: i }));
+      }
+      card.append(element("span", "pre-seat-placeholder", movable ? "换到此席" : "空席"));
       slot.append(card, element("span", "pre-seat-name", teamLabel || labels[i]));
       if (computerSlot && room.isHost && room.phase === "waiting") {
         const add = element("button", "pill", "添加电脑");
@@ -628,10 +646,18 @@ function renderPreSeats(count, seats) {
       continue;
     }
     const role = roles.get(info.role);
-    if (role) card.append(heroPortrait(role, true));
+    if (three && info.lobbyAvatar) {
+      const avatar = element("img", "pre-seat-avatar");
+      avatar.src = `/assets/lobby-avatars/${info.lobbyAvatar}.jpg`;
+      avatar.alt = "";
+      avatar.decoding = "async";
+      card.append(avatar);
+    } else if (role) card.append(heroPortrait(role, true));
     else card.append(element("span", "pre-seat-placeholder", info.ready ? "已就绪" : "已入席"));
-    const state = info.owner ? ["owner", "房主"] : info.ready ? ["ready", "就绪"] : ["joined", "已入席"];
-    card.append(element("span", `pre-seat-state ${state[0]}`, state[1]));
+    if (!three || info.owner || info.ready || info.isYou) {
+      const state = info.owner ? ["owner", "房主"] : info.isYou && three ? ["owner", "你"] : info.ready ? ["ready", "就绪"] : ["joined", "已入席"];
+      card.append(element("span", `pre-seat-state ${state[0]}`, state[1]));
+    }
     slot.append(card, element("span", "pre-seat-name", info.name));
     if (teamLabel) slot.append(element("span", "pre-seat-team", teamLabel));
     if (computerSlot && info.bot && room.isHost) {
@@ -654,8 +680,8 @@ function renderThreePreparation() {
   $("pre-heading").textContent = "3v3 组队";
   $("pre-status").textContent = `${room.seats.length} / 6 席已就座`;
   $("pre-hint").textContent = full
-    ? (host ? "阵营已确定。开始后进入牌桌，六席各自选择武将。" : "阵营已确定，等待房主开始。")
-    : "邀请好友入席，或由房主安排电脑补位。六席齐备后由房主开始。";
+    ? (host ? "点击开始，按当前座次进入选将。" : "六席已满，等待房主开始。")
+    : "点击空席可换位置。六席齐备后由房主开始。";
   $("invite-strip").hidden = false;
   $("invite-code-text").textContent = room.code;
   renderRoomTab();
@@ -848,12 +874,14 @@ function renderSeats() {
   const mine = mySeat();
   const myPos = Math.max(0, order.indexOf(mine));
   let allyCount = 0;
+  let foeCount = 0;
+  let allyColumn = null;
   for (const info of room.seats ?? []) {
     const node = buildSeat(info);
-    if (room.threeVThree) {
-      // 队友排在靠近自己的一侧，敌人在对面排成一行。
+    if (room.threeVThree || room.twoVTwo) {
+      // 队友排在靠近自己的一侧，敌人在对面。
       if (info.isAlly) node.classList.add("ally", `ally-${allyCount++}`);
-      else node.classList.add("foe");
+      else node.classList.add("foe", `foe-${foeCount++}`);
     } else {
       const rel = (order.indexOf(info.seat) - myPos + order.length) % order.length;
       node.classList.add(`rel-${rel}`);
@@ -867,7 +895,14 @@ function renderSeats() {
       node.setAttribute("aria-label", `${info.name}，${selectedTarget ? "取消选择" : "选为目标"}`);
       if (selectedSkill?.targets) node.setAttribute("aria-pressed", String(Boolean(selectedTarget)));
     }
-    (info.isYou ? self : container).append(node);
+    if (info.isYou) {
+      self.append(node);
+    } else if (room.threeVThree && info.isAlly) {
+      allyColumn ??= container.appendChild(element("div", "ally-column"));
+      allyColumn.append(node);
+    } else {
+      container.append(node);
+    }
   }
 }
 
@@ -1088,6 +1123,16 @@ function buildCardFace(info, { suit, rank, badge } = {}) {
   return parts;
 }
 
+function tableRect(node) {
+  const rect = node.getBoundingClientRect();
+  if (!document.documentElement.classList.contains("table-rotated")) return rect;
+  // 固定定位的牌桌浮层随页面一起旋转，先把屏幕坐标换回牌桌坐标。
+  const body = document.body.getBoundingClientRect();
+  const left = rect.top - body.top;
+  const top = body.right - rect.right;
+  return { left, top, right: left + rect.height, width: rect.height, height: rect.width };
+}
+
 function showHeroTip(info, anchor) {
   const tip = $("hero-tip");
   const role = roles.get(info.role);
@@ -1107,13 +1152,17 @@ function showHeroTip(info, anchor) {
   tip.style.left = "-9999px";
   tip.style.top = "0px";
   tip.hidden = false;
-  const rect = anchor.getBoundingClientRect();
-  const size = tip.getBoundingClientRect();
+  const rect = tableRect(anchor);
+  const size = tableRect(tip);
+  const rotated = document.documentElement.classList.contains("table-rotated");
+  const width = rotated ? document.body.clientWidth : innerWidth;
+  const height = rotated ? document.body.clientHeight : innerHeight;
   let left = rect.left - size.width - 14;
   if (left < 10) left = rect.right + 14;
-  if (left + size.width > innerWidth - 10) left = Math.max(10, innerWidth - size.width - 10);
+  if (left + size.width > width - 10) left = Math.max(10, width - size.width - 10);
   let top = rect.top + (rect.height - size.height) / 2;
-  top = Math.max(66, Math.min(top, innerHeight - size.height - 12));
+  const minTop = document.documentElement.classList.contains("table-landscape") ? 8 : 66;
+  top = Math.max(minTop, Math.min(top, height - size.height - 12));
   tip.style.left = `${left}px`;
   tip.style.top = `${top}px`;
 }
@@ -1203,7 +1252,7 @@ function renderPlayedCard(event, { flip = false, quiet = false, keepCard = false
 
 function flyToCenter(origin) {
   const played = $("played-card");
-  const anchor = played.getBoundingClientRect();
+  const anchor = tableRect(played);
   const x = anchor.left + anchor.width / 2;
   const y = anchor.top + anchor.height / 2;
   cardFlight = played.animate([
@@ -1299,11 +1348,11 @@ function animateCombat() {
     }, 700);
     return;
   }
-  const anchor = $("played-card").getBoundingClientRect();
-  const origin = handOrigin ?? sourceSeat.getBoundingClientRect();
-  const hit = targetSeat.getBoundingClientRect();
+  const anchor = tableRect($("played-card"));
+  const origin = handOrigin ?? tableRect(sourceSeat);
+  const hit = tableRect(targetSeat);
   const fx = $("combat-fx");
-  const bounds = fx.getBoundingClientRect();
+  const bounds = tableRect(fx);
   const x = anchor.left + anchor.width / 2;
   const y = anchor.top + anchor.height / 2;
   const dx = hit.left + hit.width / 2 - x;
@@ -1373,9 +1422,9 @@ function animateSpecial(event) {
       nextCombat(900);
       return;
     }
-    const rect = seatCard.getBoundingClientRect();
+    const rect = tableRect(seatCard);
     const fx = $("combat-fx");
-    const bounds = fx.getBoundingClientRect();
+    const bounds = tableRect(fx);
     const bolt = element("span", "lightning-bolt");
     bolt.style.left = `${rect.left + rect.width / 2 - bounds.left}px`;
     bolt.style.top = `${rect.top + rect.height * 0.15 - bounds.top}px`;
@@ -1401,7 +1450,7 @@ function animateSpecial(event) {
     renderPlayedCard(event, { flip: true, caption: `${sourceName} 替换判定牌` });
     showCallout(`${sourceName} 发动「${skill}」替换判定牌`, 2800);
     const sourceCard = seatNode(src)?.querySelector(".seat-card");
-    if (!calm && sourceCard) flyToCenter(sourceCard.getBoundingClientRect());
+    if (!calm && sourceCard) flyToCenter(tableRect(sourceCard));
     nextCombat(fromAI ? 1100 : 1500);
     return;
   }
@@ -1415,8 +1464,8 @@ function animateSpecial(event) {
       return;
     }
     const played = $("played-card");
-    const anchor = played.getBoundingClientRect();
-    const hit = seatCard.getBoundingClientRect();
+    const anchor = tableRect(played);
+    const hit = tableRect(seatCard);
     cardFlight = played.animate([
       { transform: "none", opacity: 1 },
       { transform: `translate(${hit.left + hit.width / 2 - anchor.left - anchor.width / 2}px, ${hit.top + hit.height / 2 - anchor.top - anchor.height / 2}px) scale(.3)`, opacity: .1 }
@@ -1464,7 +1513,7 @@ function applyHpDeltas() {
 function spawnDamageFloat(seat, amount) {
   const seatCard = seatNode(seat)?.querySelector(".seat-card");
   if (seatCard) {
-    const rect = seatCard.getBoundingClientRect();
+    const rect = tableRect(seatCard);
     const float = element("span", "damage-float", `-${amount}`);
     float.style.left = `${rect.left + rect.width / 2}px`;
     float.style.top = `${rect.top + rect.height * 0.28}px`;
@@ -1514,7 +1563,13 @@ function renderTable() {
     if (room.canQuestion) note = "选择质疑翻牌，或让声明生效。";
     else {
       note = hasResponse ? "选择可用的响应牌或技能，也可以直接结算。" : "没有可用响应，请直接结算。";
-      if (room.pendingKind === "nullify") note = "可使用无懈可击抵消此锦囊，也可以允许其生效。";
+      if (room.pendingKind === "nullify") {
+        const trick = cards.get(room.pendingDeclared)?.name ?? "锦囊";
+        note = room.pendingTrickBlocked
+          ? `「${trick}」对 ${seatName(room.pendingAimSeat)} 暂时无效，可使用无懈可击恢复结算。`
+          : `可使用无懈可击抵消「${trick}」对 ${seatName(room.pendingAimSeat)} 的效果。`;
+      }
+      if (room.pendingKind === "area-pick") note = `从 ${seatName(room.pendingAimSeat)} 的手牌区、装备区或判定区选一张牌。`;
       if (room.pendingKind === "yijue") note = "点击一张手牌展示，颜色决定接下来的结算。";
       if (room.pendingKind === "yijue-heal") note = "选择是否令对方回复 1 点体力。";
       if (room.pendingKind === "fanjian") note = "可以展示手牌并弃置同花色牌，也可以保留牌并失去 1 点体力。";
@@ -1609,9 +1664,10 @@ function renderHand() {
     const button = element("button", `hand-card ${typeClass(info)} ${info.id}`);
     button.type = "button";
     button.dataset.cardId = c.id;
-    button.disabled = busy || room.you.dead || (!discarding && !selectedSkill && !c.playable) ||
+    button.disabled = busy || room.you.dead || (discarding && c.discardExempt) || (!discarding && !selectedSkill && !c.playable) ||
       (selectedSkill?.id === "hulao-recast" && info.type !== "weapon");
     let badge = typeShort[info.type] ?? "";
+    if (discarding && c.discardExempt) badge = "洛神 · 不计入";
     if (room.responding && c.playable) badge = room.pendingKind === "dying" ? (room.pendingAimSeat === mySeat() ? "自救" : "救援") : room.pendingKind === "nullify" ? "无懈" : "应对";
     button.append(...buildCardFace(info, { suit: c.suit, rank: c.rank, badge }));
     button.title = `${info.name}：${info.text}`;
@@ -1635,14 +1691,14 @@ function renderHand() {
           const collateral = c.kind === "collateral";
           beginTarget({ type: "card", cardId: c.id, targetCount: collateral ? 2 : slashTargets,
             minTargets: slashTargets > 1 ? 1 : undefined, eligibleTargets: c.eligibleTargets,
-            collateral: Boolean(room.threeVThree || room.hulao) && collateral }, "any", info.name);
+            collateral }, "any", info.name);
           return;
         }
         if (room.threeVThree && !room.responding && directedCards.has(c.kind)) {
-          chooseAreaDirection("play", { cardId: c.id }, info.name, button.getBoundingClientRect());
+          chooseAreaDirection("play", { cardId: c.id }, info.name, tableRect(button));
           return;
         }
-        action("play", { cardId: c.id }, button.getBoundingClientRect());
+        action("play", { cardId: c.id }, tableRect(button));
         return;
       }
       if (selectedCards.has(c.id)) selectedCards.delete(c.id);
@@ -1754,10 +1810,10 @@ function renderMatch() {
   $("normal-draw").disabled = busy;
   $("end-turn").hidden = !active || room.canDraw || discarding || Boolean(selectedSkill) || Boolean(targeting);
   $("end-turn").disabled = busy;
-  $("accept-hit").hidden = !responding || ["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick"].includes(room.pendingKind);
+  $("accept-hit").hidden = !responding || ["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick", "area-pick"].includes(room.pendingKind);
   $("accept-hit").disabled = busy;
   const acceptLabels = {
-    guhuo: "不质疑", nullify: "允许生效", dying: room.pendingAimSeat === mySeat() ? "放弃自救" : "不救",
+    guhuo: "不质疑", nullify: "不出无懈", dying: room.pendingAimSeat === mySeat() ? "放弃自救" : "不救",
     grace: "自动选择", double_sword: "让对方摸牌", tiaoxin: "让对手弃牌", luanwu: "失去 1 点体力",
     collateral: "交出武器", fenwei: "不发动奋威", "yijue-heal": "不令其回复", fanjian: "失去 1 点体力",
     "liyu-take": "不发动利驭", qingjian: "不发动清俭", gongxin: "结束查看", fangzhu: "不发动放逐", jieming: "不发动节命",
@@ -2071,6 +2127,20 @@ function renderAdmin() {
   else renderAdminUsers();
 }
 
+function renderTableViewport() {
+  const root = document.documentElement;
+  const onTable = !$("match").hidden;
+  const canTurn = onTable && phonePortrait.matches;
+  const turned = canTurn && landscapeRequested;
+  const compact = onTable && (shortLandscape.matches || turned);
+  if (compact && !root.classList.contains("table-landscape")) setLogOpen(false);
+  root.classList.toggle("table-mobile", canTurn || compact);
+  root.classList.toggle("table-landscape", compact);
+  root.classList.toggle("table-rotated", turned);
+  $("landscape-toggle").hidden = !canTurn;
+  $("landscape-toggle").textContent = turned ? "退出横屏" : "横屏对战";
+}
+
 function render() {
   if (!room || room.phase === "waiting" || room.phase === "choosing") hpCache.clear();
   if (!profile) {
@@ -2087,6 +2157,7 @@ function render() {
   $("lobby").hidden = !profile;
   $("pre-game").hidden = !preGame || overlay;
   $("match").hidden = !room || preGame || overlay;
+  renderTableViewport();
   $("settings").hidden = !settingsOpen;
   $("admin").hidden = !adminOpen;
   $("open-settings").hidden = !profile || overlay;
@@ -2109,6 +2180,7 @@ function render() {
   else if (choosing) {
     $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao);
     $("arena").classList.toggle("three-v-three", Boolean(room.threeVThree));
+    $("arena").classList.toggle("two-v-two", Boolean(room.twoVTwo));
     $("arena").classList.toggle("hulao", Boolean(room.hulao));
     $("arena").classList.toggle("hulao-finale", false);
     renderChoosing();
@@ -2116,6 +2188,7 @@ function render() {
   else if (room) {
     $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao);
     $("arena").classList.toggle("three-v-three", Boolean(room.threeVThree));
+    $("arena").classList.toggle("two-v-two", Boolean(room.twoVTwo));
     $("arena").classList.toggle("hulao", Boolean(room.hulao));
     $("arena").classList.toggle("hulao-finale", room.hulao?.stage === 2);
     renderMatch();
@@ -2164,7 +2237,7 @@ function renderSettings() {
   const debugEnabled = room ? Boolean(room.debugEnabled) : debugOnCreate;
   $("toggle-debug").textContent = debugEnabled ? "关闭调试模式" : "打开调试模式";
   $("toggle-debug").disabled = busy || Boolean(room && (!room.isHost || room.closed));
-  let status = debugEnabled ? "调试按钮显示在牌桌顶部。" : "开启后可从牌桌操作调试。";
+  let status = debugEnabled ? "调试按钮显示在顶栏。" : "开启后可从顶栏操作调试。";
   if (!room) status = debugEnabled ? "下次建房时自动开启。" : "开启后对下一次建房生效。";
   else if (room.closed) status = "房间已关闭。";
   else if (!room.isHost) status = debugEnabled ? "本房间已开启调试，由房主操作。" : "房主可以开启调试模式。";
@@ -2492,6 +2565,30 @@ $("join-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void submit(`${roomsPath}/join`, { code: $("join-code").value }, (data) => setRoom(data.room));
 });
+shortLandscape.addEventListener("change", renderTableViewport);
+phonePortrait.addEventListener("change", renderTableViewport);
+$("landscape-toggle").addEventListener("click", () => {
+  landscapeRequested = !landscapeRequested;
+  hideHeroTip();
+  renderTableViewport();
+});
+$("hand").addEventListener("touchstart", (event) => {
+  rotatedHandTouch = null;
+  const hand = event.currentTarget;
+  if (!document.documentElement.classList.contains("table-rotated") ||
+      event.touches.length !== 1 || hand.scrollWidth <= hand.clientWidth) return;
+  const touch = event.touches[0];
+  rotatedHandTouch = { x: touch.clientX, y: touch.clientY, left: hand.scrollLeft };
+}, { passive: true });
+$("hand").addEventListener("touchmove", (event) => {
+  if (!rotatedHandTouch || event.touches.length !== 1 || !event.cancelable) return;
+  const touch = event.touches[0];
+  // 页内横屏时，沿屏幕纵轴的手势对应牌桌上的横向滑动。
+  const dx = rotatedHandTouch.y - touch.clientY;
+  if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(touch.clientX - rotatedHandTouch.x)) return;
+  event.preventDefault();
+  event.currentTarget.scrollLeft = rotatedHandTouch.left + dx;
+}, { passive: false });
 $("copy-code").addEventListener("click", () => void copyInvite(room.code, "已复制房间号。"));
 $("copy-link").addEventListener("click", () => {
   const url = new URL("/", location.origin);

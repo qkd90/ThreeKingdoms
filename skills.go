@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 )
 
 const zaoxianFieldThreshold = 3
@@ -77,6 +78,12 @@ func (g *room) advancePending() {
 	for len(g.PendingQueue) > 0 {
 		next := g.PendingQueue[0]
 		g.PendingQueue = g.PendingQueue[1:]
+		if next.Kind == "trick-check" {
+			if g.alive(next.Aim) && g.startNullify(next.Source, next.Aim, next.Declared) {
+				return
+			}
+			continue
+		}
 		if next.Kind == "effect" {
 			g.Pending = false
 			if g.alive(next.Target) {
@@ -158,7 +165,7 @@ func (g *room) advancePending() {
 			}
 			continue
 		}
-		if !g.alive(next.Target) {
+		if !g.alive(next.Target) || next.Kind == "area-pick" && (!g.alive(next.Aim) || g.areaCardCount(next.Aim) == 0) {
 			continue
 		}
 		g.setPending(next)
@@ -193,6 +200,8 @@ func (g *room) resetPending() {
 	g.PendingCard = nil
 	g.PendingDeclared = ""
 	g.PendingNullCount = 0
+	g.PendingNullPasses = 0
+	g.PendingNullJudge = false
 }
 
 func (g *room) takeSlot(seat int, c card) bool {
@@ -232,9 +241,39 @@ func (g *room) equipCard(seat int, c card) {
 	}
 }
 
-func (g *room) startNullify(source, target, aim int, kind string) {
+func (g *room) startNullify(source, aim int, kind string) bool {
 	g.PendingNullCount = 0
+	g.PendingNullPasses = 0
+	g.PendingNullJudge = false
+	first := aim
+	if aim == source {
+		first = g.nextSeat(aim)
+	}
+	target := g.nextNullifier(first)
+	if target < 0 {
+		return false
+	}
 	g.setPending(pendingState{Kind: "nullify", Source: source, Target: target, Aim: aim, Declared: kind})
+	return true
+}
+
+func (g *room) nextNullifier(seat int) int {
+	for range g.seatCount() {
+		if g.PendingNullPasses&(1<<seat) == 0 && g.canNullify(seat) {
+			return seat
+		}
+		seat = g.nextSeat(seat)
+	}
+	return -1
+}
+
+func (g *room) continueNullify(seat int) {
+	g.PendingNullPasses |= 1 << seat
+	if target := g.nextNullifier(g.nextSeat(seat)); target >= 0 {
+		g.PendingTarget = target
+		return
+	}
+	g.resolveNullify()
 }
 
 func (g *room) canNullify(seat int) bool {
@@ -254,12 +293,7 @@ func (g *room) canNullify(seat int) bool {
 }
 
 func (g *room) startTrick(source, target int, kind string) {
-	nullifier := target
-	if nullifier == source {
-		nullifier = g.defaultEnemy(source)
-	}
-	if nullifier >= 0 && g.alive(nullifier) && g.canNullify(nullifier) {
-		g.startNullify(source, nullifier, target, kind)
+	if g.startNullify(source, target, kind) {
 		return
 	}
 	g.applyTrickEffect(source, target, kind)
@@ -289,9 +323,7 @@ func (g *room) startAreaTrick(source int, kind string, victims []int) {
 		if !g.alive(t) {
 			continue
 		}
-		if t != source && !g.sameTeam(t, source) && g.canNullify(t) {
-			specs = append(specs, pendingState{Kind: "nullify", Source: source, Target: t, Aim: t, Declared: kind})
-		}
+		specs = append(specs, pendingState{Kind: "trick-check", Source: source, Target: t, Aim: t, Declared: kind})
 		switch kind {
 		case "savage_assault":
 			specs = append(specs, pendingState{Kind: "savage", Source: damageSource, Target: t, Aim: t, Damage: 1, Guard: 1, DamageCard: g.LastDamageCard, Followup: true})
@@ -321,13 +353,33 @@ func (g *room) resolveNullify() {
 	aim := g.PendingAim
 	src := g.PendingSource
 	delayedCard := g.PendingCard
+	judging := g.PendingNullJudge
 	g.PendingCard = nil
 	canceled := count%2 == 1
 	hasFollowup := len(g.PendingQueue) > 0 && g.PendingQueue[0].Followup && g.PendingQueue[0].Target == aim
 	g.PendingNullCount = 0
+	g.PendingNullPasses = 0
+	g.PendingNullJudge = false
+	if canceled {
+		g.record("「" + cardByID(kind).Name + "」被无懈可击抵消")
+	}
+	if judging && delayedCard != nil {
+		g.Pending = false
+		if !canceled {
+			g.resolveDelayed(aim, *delayedCard, kind)
+		} else if kind == "lightning" {
+			g.passLightning(aim, *delayedCard)
+		} else {
+			g.discardPublic(*delayedCard)
+		}
+		if !g.Pending {
+			g.advancePending()
+		}
+		return
+	}
+	// 兼容已经进入旧版放置无懈窗口的延时锦囊。
 	if !canceled && isDelayedKind(kind) && delayedCard != nil {
-		g.Players[aim].Delayed = append(g.Players[aim].Delayed, *delayedCard)
-		g.record(fmt.Sprintf("%s 的判定区置入了「%s」", g.Players[aim].Name, cardByID(kind).Name))
+		g.placeDelayed(aim, *delayedCard, kind)
 	}
 	if canceled {
 		if delayedCard != nil {
@@ -336,7 +388,6 @@ func (g *room) resolveNullify() {
 		if hasFollowup {
 			g.PendingQueue = g.PendingQueue[1:]
 		}
-		g.record("「" + cardByID(kind).Name + "」被无懈可击抵消")
 		if len(g.PendingQueue) > 0 {
 			g.advancePending()
 		} else {
@@ -380,10 +431,8 @@ func (g *room) startAmazingGrace(source int, reverse bool) {
 		if !g.alive(target) {
 			continue
 		}
-		if target != source && !g.sameTeam(target, source) && g.canNullify(target) {
-			specs = append(specs, pendingState{Kind: "nullify", Source: source, Target: target, Aim: target, Declared: "amazing_grace"})
-		}
 		if len(g.GracePool) > 0 {
+			specs = append(specs, pendingState{Kind: "trick-check", Source: source, Target: target, Aim: target, Declared: "amazing_grace"})
 			specs = append(specs, pendingState{Kind: "grace", Source: source, Target: target, Aim: target, Declared: "amazing_grace", Followup: true})
 		}
 	}
@@ -454,10 +503,16 @@ func (g *room) applyTrickEffect(source, target int, kind string) {
 		g.setPending(pendingState{Kind: "duel", Source: source, Target: target, Aim: target, Declared: "duel", Guard: guard, Damage: 1})
 		g.onDuel(source)
 		g.onDuel(target)
-	case "snatch":
-		g.stealArea(source, target)
-	case "dismantlement":
-		g.dismantleArea(source, target)
+	case "snatch", "dismantlement":
+		if !g.alive(source) || !g.alive(target) {
+			return
+		}
+		options := g.areaPickActions(target)
+		if len(options) == 1 {
+			g.resolveAreaPick(source, target, kind, options[0].Choice)
+		} else if len(options) > 1 {
+			g.setPending(pendingState{Kind: "area-pick", Source: source, Target: source, Aim: target, Declared: kind})
+		}
 	case "iron_chain":
 		p := &g.Players[target]
 		p.Chained = !p.Chained
@@ -478,18 +533,20 @@ func (g *room) applyTrickEffect(source, target int, kind string) {
 		g.startPending("collateral", source, target, 0)
 		g.PendingDeclared = "collateral"
 		g.PendingAim = victim
-	case "indulgence", "supply_shortage":
-		if g.PendingCard != nil {
-			g.Players[target].Delayed = append(g.Players[target].Delayed, *g.PendingCard)
-			g.record(fmt.Sprintf("%s 的判定区置入了「%s」", g.Players[target].Name, cardByID(g.PendingCard.Kind).Name))
-			g.PendingCard = nil
-		}
 	case "god_salvation":
 		if p := &g.Players[target]; p.HP < p.MaxHP && !p.Dead {
 			g.heal(target, 1)
 			g.record(fmt.Sprintf("%s 因桃园结义回复 1 点体力", p.Name))
 		}
 	}
+}
+
+func (g *room) placeDelayed(seat int, c card, kind string) {
+	if c.Kind != kind {
+		c.DelayedAs = kind
+	}
+	g.Players[seat].Delayed = append(g.Players[seat].Delayed, c)
+	g.record(fmt.Sprintf("%s 的判定区置入了「%s」", g.Players[seat].Name, cardByID(kind).Name))
 }
 
 func (g *room) startAttack(source, target int, used *card, extra ...int) {
@@ -797,43 +854,6 @@ func (g *room) chaosTargets(seat int) []int {
 	return targets
 }
 
-// halberdFollowups 方天画戟：杀为最后手牌时可多选择两个目标。
-func (g *room) halberdFollowups(source, primary int) {
-	p := &g.Players[source]
-	if p.Weapon == nil || p.Weapon.Kind != "halberd" || len(p.Hand) != 0 || !g.alive(source) {
-		return
-	}
-	var specs []pendingState
-	for i := range g.seatCount() {
-		if len(specs) == 2 {
-			break
-		}
-		if i == source || i == primary || !g.alive(i) {
-			continue
-		}
-		if g.distance(source, i) > g.attackRange(source) {
-			continue
-		}
-		if g.hasSkill(i, "kongcheng") && len(g.Players[i].Hand) == 0 {
-			continue
-		}
-		if g.slashProhibited(source, i) {
-			continue
-		}
-		specs = append(specs, pendingState{Kind: "strike", Source: source, Target: i, Aim: i, Damage: 1, Guard: 1})
-	}
-	if len(specs) == 0 {
-		return
-	}
-	g.record("「方天画戟」额外指定了目标")
-	if g.Pending {
-		g.PendingQueue = append(g.PendingQueue, specs...)
-		return
-	}
-	g.PendingQueue = specs
-	g.advancePending()
-}
-
 func (g *room) damage(source, target, amount int, kind string) {
 	g.dealDamage(source, target, amount, kind, true)
 	if !g.Pending && len(g.PendingQueue) > 0 {
@@ -863,9 +883,9 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 		g.setPending(pendingState{Kind: "tianxiang", Source: source, Target: target, Aim: target, Damage: amount, Declared: kind, Propagated: propagated})
 		return
 	}
-	// 寒冰剑：目标有牌时防止伤害，改为弃置其两张牌
+	// 目标只剩一点体力时，保留杀的伤害。
 	if kind == "strike" && source >= 0 && g.alive(source) {
-		if w := g.Players[source].Weapon; w != nil && w.Kind == "ice_sword" && g.areaCardCount(target) > 0 {
+		if w := g.Players[source].Weapon; w != nil && w.Kind == "ice_sword" && p.HP > 1 && len(p.Hand)+len(p.equipment()) >= 2 {
 			for range 2 {
 				if !g.randomDiscard(source, target) {
 					break
@@ -979,7 +999,7 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 		if g.hasSkill(target, "xinsheng") {
 			g.addIncarnations(target, 1)
 		}
-		if point == 0 && g.hasSkill(target, "fankui") && source >= 0 && source != target && g.alive(source) {
+		if (g.hasSkill(target, "fankui_jie") || point == 0 && g.hasSkill(target, "fankui")) && source >= 0 && source != target && g.alive(source) {
 			if g.steal(target, source) {
 				g.record(fmt.Sprintf("%s 发动「反馈」，获得 %s 一张牌", p.Name, g.Players[source].Name))
 			}
@@ -1020,10 +1040,10 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 			}
 		}
 		if point == 0 && g.hasSkill(target, "jianxiong_jie") {
+			gotDamageCard := damageCard != nil && g.removeDiscard(*damageCard)
 			g.draw(target, 1)
 			g.record(p.Name + " 发动「奸雄」，摸一张牌")
-			if damageCard != nil && slices.ContainsFunc(g.Discard, func(c card) bool { return c.ID == damageCard.ID }) {
-				g.removeDiscard(*damageCard)
+			if gotDamageCard {
 				g.receiveCards(target, *damageCard)
 				g.record(fmt.Sprintf("%s 发动「奸雄」，获得「%s」", p.Name, cardByID(damageCard.Kind).Name))
 			}
@@ -1225,7 +1245,7 @@ func (g *room) checkDeath(source, target int) {
 		p.LimitedSkills = append(p.LimitedSkills, "niepan")
 		g.Discard = append(g.Discard, p.Hand...)
 		g.Discard = append(g.Discard, p.equipment()...)
-		g.Discard = append(g.Discard, p.Delayed...)
+		g.discardPublic(p.Delayed...)
 		g.Discard = append(g.Discard, p.Buqu...)
 		p.Hand, p.Buqu, p.Delayed = nil, nil, nil
 		p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus = nil, nil, nil, nil
@@ -1253,14 +1273,12 @@ func (g *room) eliminate(source, target int) {
 	cards := make([]card, 0, len(p.Hand)+len(p.equipment()))
 	cards = append(cards, p.Hand...)
 	cards = append(cards, p.equipment()...)
-	g.Discard = append(g.Discard, p.Delayed...)
+	g.discardPublic(p.Delayed...)
 	p.Hand, p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus, p.Delayed = nil, nil, nil, nil, nil, nil
 	p.Dead = true
-	if g.Hulao != nil {
-		g.Discard = append(g.Discard, p.Fields...)
-		g.Discard = append(g.Discard, p.Buqu...)
-		p.Fields, p.Buqu = nil, nil
-	}
+	g.discardPublic(p.Fields...)
+	g.discardPublic(p.Buqu...)
+	p.Fields, p.Buqu = nil, nil
 	g.record(fmt.Sprintf("%s 阵亡", p.Name))
 	for seat := range g.seatCount() {
 		if len(cards) > 0 && g.alive(seat) && g.hasSkill(seat, "xingshang") {
@@ -1375,30 +1393,40 @@ func (g *room) removeAreaCard(seat int, c card) bool {
 	return false
 }
 
-// stealArea 顺手牵羊：获得对方手牌、装备区或判定区的一张牌。
-func (g *room) stealArea(source, target int) bool {
-	c, ok := g.areaCard(target)
-	if !ok {
-		return false
+func (g *room) areaPickActions(target int) []skillAction {
+	p := &g.Players[target]
+	var options []skillAction
+	if len(p.Hand) > 0 {
+		options = append(options, skillAction{ID: "area-pick", Choice: "hand", Name: "手牌 · 随机一张"})
 	}
-	g.removeAreaCard(target, c)
-	g.receiveCards(source, c)
-	g.record(fmt.Sprintf("%s 获得 %s 的一张牌", g.Players[source].Name, g.Players[target].Name))
-	g.onCardLost(target, c)
-	return true
+	for _, c := range p.equipment() {
+		options = append(options, skillAction{ID: "area-pick", Choice: strconv.Itoa(c.ID), Name: "装备区 · " + cardByID(c.Kind).Name})
+	}
+	for _, c := range p.Delayed {
+		options = append(options, skillAction{ID: "area-pick", Choice: strconv.Itoa(c.ID), Name: "判定区 · " + cardByID(c.delayedKind()).Name})
+	}
+	return options
 }
 
-// dismantleArea 过河拆桥：弃置对方手牌、装备区或判定区的一张牌。
-func (g *room) dismantleArea(source, target int) bool {
-	c, ok := g.areaCard(target)
-	if !ok {
-		return false
+func (g *room) resolveAreaPick(source, target int, kind, choice string) {
+	p := &g.Players[target]
+	var c card
+	if choice == "hand" {
+		c = p.Hand[rand.IntN(len(p.Hand))]
+	} else {
+		cards := append(p.equipment(), p.Delayed...)
+		index := slices.IndexFunc(cards, func(candidate card) bool { return strconv.Itoa(candidate.ID) == choice })
+		c = cards[index]
 	}
 	g.removeAreaCard(target, c)
-	g.discardPublic(c)
-	g.record(fmt.Sprintf("%s 弃置了 %s 的一张牌「%s」", g.Players[source].Name, g.Players[target].Name, cardByID(c.Kind).Name))
+	if kind == "snatch" {
+		g.receiveCards(source, c)
+		g.record(fmt.Sprintf("%s 获得 %s 的一张牌", g.Players[source].Name, p.Name))
+	} else {
+		g.discardPublic(c)
+		g.record(fmt.Sprintf("%s 弃置了 %s 的一张牌「%s」", g.Players[source].Name, p.Name, cardByID(c.delayedKind()).Name))
+	}
 	g.onCardLost(target, c)
-	return true
 }
 
 func (g *room) removeCard(seat int, c card) bool {
@@ -1656,25 +1684,22 @@ func (g *room) resolveGuhuo(source, target int, c card, declared string, reveale
 	case "peach":
 		g.heal(source, 1)
 	case "ex_nihilo":
-		g.draw(source, 2)
-	case "snatch":
-		g.stealArea(source, target)
-	case "duel":
-		g.startPending("duel", source, target, 1)
-		g.PendingDeclared = "duel"
-		g.onDuel(source)
-		g.onDuel(target)
+		g.startTrick(source, source, declared)
+	case "snatch", "duel":
+		g.LastDamageCard = &c
+		g.startTrick(source, target, declared)
 	}
 }
 
-func (g *room) removeDiscard(c card) {
-	delete(g.PublicDiscards, c.ID)
+func (g *room) removeDiscard(c card) bool {
 	for i := len(g.Discard) - 1; i >= 0; i-- {
 		if g.Discard[i].ID == c.ID {
 			g.Discard = slices.Delete(g.Discard, i, i+1)
-			return
+			delete(g.PublicDiscards, c.ID)
+			return true
 		}
 	}
+	return false
 }
 
 func (g *room) awaken(seat int) {
@@ -1705,9 +1730,13 @@ func (g *room) awaken(seat int) {
 		g.checkDeath(-1, seat)
 	}
 	g.awakenQinxue(seat)
-	if g.hasSkill(seat, "tishen") && !slices.Contains(p.LimitedSkills, "tishen") && p.TishenHP > 0 && p.HP < p.TishenHP {
+	tishenHP := min(p.TishenHP, p.MaxHP)
+	if g.hasSkill(seat, "tishen_jie") {
+		tishenHP = p.MaxHP
+	}
+	if (g.hasSkill(seat, "tishen") || g.hasSkill(seat, "tishen_jie")) && !slices.Contains(p.LimitedSkills, "tishen") && tishenHP > 0 && p.HP < tishenHP {
 		p.LimitedSkills = append(p.LimitedSkills, "tishen")
-		diff := p.TishenHP - p.HP
+		diff := tishenHP - p.HP
 		g.heal(seat, diff)
 		g.draw(seat, diff)
 		g.record(fmt.Sprintf("%s 发动限定技「替身」，回复 %d 点体力并摸 %d 张牌", p.Name, diff, diff))
@@ -1760,7 +1789,7 @@ func (g *room) luoshen(seat int) {
 		}
 		if g.isBlack(seat, judged) {
 			if g.hasSkill(seat, "luoshen_jie") {
-				g.Players[seat].LuoshenFree = true
+				g.Players[seat].LuoshenCards = append(g.Players[seat].LuoshenCards, judged.ID)
 			}
 			g.receiveCards(seat, judged)
 			g.record(g.Players[seat].Name + " 发动「洛神」，获得黑色判定牌")
