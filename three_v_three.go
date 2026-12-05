@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"time"
@@ -15,7 +14,8 @@ const (
 	// 每次行动权最多由本方两名成员连续行动，随后交出行动权。
 	threeVThreeRightTurns = 2
 
-	startThree = "start-3v3"
+	startThree    = "start-3v3"
+	moveThreeSeat = "move-seat"
 )
 
 // 席位编号按阵营分组，牌桌方向按顺时针的环形座次计算。
@@ -53,6 +53,54 @@ func threeVThreeOrder(start int, reverse bool) [seatLimit]int {
 	return order
 }
 
+func (g *room) assignThreeLobbyAvatars() {
+	if g.ThreeVThree == nil || g.Phase != waiting {
+		return
+	}
+	// 先保留已分配的头像，再为新入席玩家和旧存档补齐头像。
+	var used [seatLimit + 1]bool
+	for i := range g.Players {
+		p := &g.Players[i]
+		if p.ID == 0 {
+			continue
+		}
+		avatar := p.LobbyAvatar
+		if avatar < 1 || avatar > seatLimit || used[avatar] {
+			p.LobbyAvatar = 0
+			continue
+		}
+		used[avatar] = true
+	}
+	next := 1
+	for i := range g.Players {
+		p := &g.Players[i]
+		if p.ID == 0 || p.LobbyAvatar != 0 {
+			continue
+		}
+		for used[next] {
+			next++
+		}
+		p.LobbyAvatar = next
+		next++
+	}
+}
+
+func (g *room) moveThreeVThreeSeat(seat, target int) error {
+	if g.ThreeVThree == nil || g.Phase != waiting || g.Players[seat].ID <= 0 {
+		return requestError{http.StatusConflict, "只能在 3v3 等待房间换座"}
+	}
+	if target < 0 || target >= g.seatCount() {
+		return requestError{http.StatusBadRequest, "请选择有效的空席"}
+	}
+	if g.Players[target].ID != 0 {
+		return requestError{http.StatusConflict, "该席位已被占用，请选择其他空席"}
+	}
+	g.OwnerID = g.ownerID()
+	g.Players[target], g.Players[seat] = g.Players[seat], player{}
+	g.record(fmt.Sprintf("%s 换到%s %d 号位", g.Players[target].Name, threeVThreeTeamNames[g.teamIndex(target)], target%threeVThreeTeamSize+1))
+	return nil
+}
+
 func (g *room) startThreeVThree(seat int) error {
 	if g.ThreeVThree == nil || g.Phase != waiting {
 		return requestError{http.StatusConflict, "当前无法开始 3v3 对战"}
@@ -69,11 +117,6 @@ func (g *room) startThreeVThree(seat int) error {
 		return requestError{http.StatusConflict, fmt.Sprintf("3v3 选将至少需要启用 %d 名武将", g.seatCount())}
 	}
 	g.OwnerID = g.ownerID()
-	for _, base := range []int{0, threeVThreeTeamSize} {
-		rand.Shuffle(threeVThreeTeamSize, func(i, j int) {
-			g.Players[base+i], g.Players[base+j] = g.Players[base+j], g.Players[base+i]
-		})
-	}
 	g.Phase = choosing
 	g.ThreeVThree = &threeVThree{}
 	g.dealChoices()
