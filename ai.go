@@ -286,10 +286,11 @@ func (t aiTactics) slashValue(used *card, target, damage int) float64 {
 	return value
 }
 
-func (t aiTactics) areaValue(kind string, black bool, reverse bool) float64 {
+// areaValue 估算群体锦囊的收益。clockwise 为 true 时按顺时针（座位号递减）的结算顺序计算。
+func (t aiTactics) areaValue(kind string, black bool, clockwise bool) float64 {
 	g, seat := t.game, t.seat
 	value, eligible := 0.0, 0
-	order := threeVThreeOrder(seat, reverse)
+	order := threeVThreeOrder(seat, clockwise)
 	for offset := range g.seatCount() {
 		target := offset
 		if kind == "amazing_grace" {
@@ -458,7 +459,8 @@ func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 			black := g.isBlack(seat, c)
 			consider(m, t.areaValue(c.Kind, black, false)-1)
 			if g.ThreeVThree != nil && c.Kind != "amazing_grace" {
-				m.Direction = "counterclockwise"
+				// 逆时针是默认方向，再比较改选顺时针（座位号递减）的收益。
+				m.Direction = "clockwise"
 				consider(m, t.areaValue(c.Kind, black, true)-1)
 			}
 		case "slash", "fire_slash", "thunder_slash", "duel", "snatch", "dismantlement", "indulgence", "supply_shortage", "collateral":

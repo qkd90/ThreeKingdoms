@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 )
 
 // 每种难度轮换整个将池，让每名可选武将都在模式的每个合法席位打完一局。
@@ -23,7 +22,7 @@ func TestFullModeSimulation(t *testing.T) {
 					deck = slices.DeleteFunc(slices.Clone(deck), func(entry deckEntry) bool { return entry.kind == "lightning" })
 				}
 				steps, completed := 0, 0
-				var wins [3]int
+				var wins [2]int
 				failures := map[string]int{}
 				examples := map[string]string{}
 				for trial := range pool {
@@ -42,16 +41,12 @@ func TestFullModeSimulation(t *testing.T) {
 						continue
 					}
 					completed++
-					if g.Winner < 0 {
-						wins[2]++
-					} else {
-						wins[g.teamIndex(g.Winner)]++
-					}
+					wins[g.teamIndex(g.Winner)]++
 				}
 				for reason, count := range failures {
 					t.Errorf("%s (%d 局): %s", reason, count, examples[reason])
 				}
-				t.Logf("打完 %d/%d 局，%d 步，双方胜局/平局 %v", completed, len(pool), steps, wins)
+				t.Logf("打完 %d/%d 局，%d 步，双方胜局 %v", completed, len(pool), steps, wins)
 			})
 		}
 	}
@@ -139,17 +134,6 @@ func simulateMatch(g *room, pool []string, deck []deckEntry, trial, difficulty i
 				return steps, problem, "读回后 " + detail
 			}
 		}
-		// 用默认每步两秒推进虚拟时间，复用正式比赛的 40 分钟与加时判定。
-		if g.ThreeVThree != nil && steps >= 1200 {
-			now := time.Now()
-			if steps == 1200 {
-				g.ThreeVThree.OvertimeAt = now.UnixMilli()
-			}
-			if g.threeVThreeExpired(now.Add(time.Duration(steps-1200) * 2 * time.Second)) {
-				g.finishThreeVThreeOnTime()
-				continue
-			}
-		}
 		seat := g.Turn
 		if g.Pending {
 			seat = g.PendingTarget
@@ -181,7 +165,7 @@ func simulationStateError(g *room, deck []deckEntry) string {
 		if g.Pending || len(g.PendingQueue) != 0 || g.PendingCard != nil {
 			return "已结束但仍有待响应结算"
 		}
-		if g.Winner >= g.seatCount() || g.Winner < -1 || g.Winner == -1 && (g.ThreeVThree == nil || !g.ThreeVThree.TimedOut) {
+		if g.Winner < 0 || g.Winner >= g.seatCount() {
 			return "胜负结果不合法"
 		}
 	} else if g.Phase != playing || g.Pending && !g.alive(g.PendingTarget) &&

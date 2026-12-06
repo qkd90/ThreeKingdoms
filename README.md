@@ -10,7 +10,7 @@
 go run ./cmd/package-image
 ```
 
-当前版本打包后生成 `dist/jiangguan-v2.32.tar`，镜像名为 `jiangguan:v2.32`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+当前版本打包后生成 `dist/jiangguan-v2.35.tar`，镜像名为 `jiangguan:v2.35`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
@@ -20,7 +20,7 @@ go run ./cmd/package-image
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 ```
 
-脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.32`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
+脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.35`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
 
 局域网访问地址是 `http://<极空间局域网 IP>:28647`。
 
@@ -41,7 +41,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v2.32 .
+docker build --platform linux/amd64 -t jiangguan:v2.35 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -62,7 +62,7 @@ docker compose -p jiangguan-duel up -d
 
 每个模式都有卡片式等待房间，按阵营入座，不指定位次。房主点「开始」后掷骰定先手并随机交叉分座，随后进入牌桌，候选武将显示在中央，周围各席显示选将进度和座位号。所有模式都由一号位开始，按座位号顺时针行动。[房间与选将](wiki/总规则.md#房间与选将) · [座位与行动顺序](wiki/总规则.md#座位与行动顺序)
 
-牌桌会依次展示摸牌、出牌、响应和伤害。中央公开牌面显示花色与点数，群体锦囊先标出目标席位，再逐席显示结算。[牌桌动作与节奏](wiki/总规则.md#牌桌动作与节奏)
+牌桌会依次展示摸牌、出牌、响应和伤害。中央提示使用武将名，同批公开牌一起摊开并显示花色和点数。群体锦囊先标出目标席位，再逐席显示结算。[牌桌动作与节奏](wiki/总规则.md#牌桌动作与节奏)
 
 各模式优先完成濒死救援，再处理遗计等受伤后的技能。五谷丰登从出牌者开始按席号递增选牌，末席后回到首席。[伤害与濒死](wiki/总规则.md#伤害与濒死) · [攻击距离与响应](wiki/总规则.md#攻击距离与响应)
 
@@ -79,7 +79,7 @@ docker compose -p jiangguan-duel up -d
 | [1v1 单人对弈](wiki/玩法/1v1.md#与电脑对弈) | 单独挑战电脑，开局掷骰决定谁先出。 |
 | [1v1 好友对战](wiki/玩法/1v1.md) | 创建房间并凭房间号邀友。 |
 | [2v2 组队](wiki/玩法/2v2.md) | 与好友迎战两台电脑，四席交叉入座后由房主开始选将。 |
-| [3v3 组队](wiki/玩法/3v3.md) | 六席入座后由房主开始，掷骰定先手并随机交叉入座，按座位号顺时针行动。击败对方全队获胜。 |
+| [3v3 组队](wiki/玩法/3v3.md) | 六席入座后由房主开始，掷骰定先手并随机交叉入座，按座位号顺时针行动。不限时，击败对方全队获胜。 |
 | [虎牢关](wiki/玩法/虎牢关.md) | 邀友或带电脑队友组成三席联军，在两阶段挑战中击败吕布。 |
 
 武将名单：

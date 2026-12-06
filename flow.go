@@ -25,7 +25,13 @@ func (g *room) applyPending(seat int, action move) error {
 		g.resolveQuestion(seat)
 		return nil
 	}
-	if action.Action == "accept" {
+	if action.Action == "accept" || action.Action == "skip-trick-nullify" {
+		if action.Action == "skip-trick-nullify" {
+			if g.PendingKind != "nullify" || !isGroupTrick(g.PendingDeclared) {
+				return requestError{http.StatusConflict, "当前无法跳过本轮无懈询问"}
+			}
+			g.GroupNullPasses |= 1 << seat
+		}
 		if g.PendingKind == promptKind {
 			return g.declinePrompt(seat)
 		}
@@ -1203,12 +1209,18 @@ func (g *room) announceSkill(seat int, id string) {
 
 func (g *room) recordCombat(event combatEvent, revealed ...card) {
 	const eventLimit = 96
-	if len(revealed) > 0 {
-		c := revealed[0]
-		event.Suit, event.Rank = c.suit(), c.rank()
-		if event.Source >= 0 && event.Source < g.seatCount() {
-			event.Suit = g.effectiveSuit(event.Source, c)
+	group := event.Type == "pool" || event.Type == "reveal" && event.Card == ""
+	for _, c := range revealed {
+		suit := c.suit()
+		if event.Type != "pool" && event.Skill != "chengxiang" && event.Source >= 0 && event.Source < g.seatCount() {
+			suit = g.effectiveSuit(event.Source, c)
 		}
+		if !group {
+			event.Suit, event.Rank = suit, c.rank()
+			break
+		}
+		// 同一批公开牌随一个事件保存，只广播可见的牌面。
+		event.Cards = append(event.Cards, combatCardFace{Kind: c.Kind, Suit: suit, Rank: c.rank()})
 	}
 	event.DurationMS = 1850
 	switch event.Type {
@@ -1228,6 +1240,10 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 		event.DurationMS = 1050
 	case "turn", "effect", "blocked", "damage", "loss", "heal", "defeat", "pass":
 		event.DurationMS = 1100
+	}
+	if len(event.Cards) > 0 {
+		event.Count = len(event.Cards)
+		event.DurationMS = min(5500, 2200+event.Count*180)
 	}
 	event.Targets = slices.Clone(event.Targets)
 	g.combatPaceMS += event.DurationMS

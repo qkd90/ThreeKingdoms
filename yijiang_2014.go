@@ -591,9 +591,7 @@ func init() {
 		p := &g.Players[a.Seat]
 		p.mark("bingyi-phase", g.PhaseNumber+1)
 		g.announceSkill(a.Seat, "bingyi")
-		for _, c := range p.Hand {
-			g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Skill: "bingyi"})
-		}
+		g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Skill: "bingyi", Detail: "展示全部手牌"}, p.Hand...)
 		color := g.colorOf(a.Seat, p.Hand[0])
 		if slices.ContainsFunc(p.Hand, func(c card) bool { return g.colorOf(a.Seat, c) != color }) {
 			return

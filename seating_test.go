@@ -226,13 +226,14 @@ func TestRematchKeepsTeamsAndReseats(t *testing.T) {
 	}
 }
 
-func TestSeatRingIsClockwiseAndSkipsTheDead(t *testing.T) {
+// TestSeatRingRunsCounterClockwiseAndSkipsTheDead 座位号沿逆时针（行动顺序）递增：下家即座位号加一。
+func TestSeatRingRunsCounterClockwiseAndSkipsTheDead(t *testing.T) {
 	for _, mode := range []string{"friend", "team", "3v3"} {
 		g := seatedLobby(mode)
 		n := g.seatCount()
 		for seat := range n {
 			if g.nextSeat(seat) != (seat+1)%n {
-				t.Fatalf("%s: %d 号位之后应轮到 %d 号位", mode, seat+1, (seat+1)%n+1)
+				t.Fatalf("%s: %d 号位的下家应是 %d 号位", mode, seat+1, (seat+1)%n+1)
 			}
 		}
 		// 相邻距离 1，对座取较短一侧。

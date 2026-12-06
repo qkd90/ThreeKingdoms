@@ -444,10 +444,10 @@ func init() {
 				break
 			}
 			pool = append(pool, c)
-			g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Skill: a.Key})
 		}
 		if len(pool) > 0 {
 			g.announceSkill(a.Seat, a.Key)
+			g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Skill: a.Key, Detail: "展示牌堆顶的牌"}, pool...)
 			g.askPrompt(promptSpec{Key: "chengxiang-pick", Name: "称象", Text: "选择点数之和不超过 13 的牌", Seat: a.Seat,
 				Source: a.Seat, Pool: pool, PoolOwned: true, MaxCards: len(pool), Skip: true})
 		}

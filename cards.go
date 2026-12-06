@@ -24,7 +24,7 @@ var cards = []cardInfo{
 	{ID: "slash", Name: "杀", Type: typeBasic, Text: "出牌阶段，对你攻击范围内的一名其他角色使用，你对该角色造成 1 点伤害。"},
 	{ID: "fire_slash", Name: "火杀", Type: typeBasic, Text: "出牌阶段，对你攻击范围内的一名其他角色使用，你对该角色造成 1 点火焰伤害。"},
 	{ID: "thunder_slash", Name: "雷杀", Type: typeBasic, Text: "出牌阶段，对你攻击范围内的一名其他角色使用，你对该角色造成 1 点雷电伤害。"},
-	{ID: "analeptic", Name: "酒", Type: typeBasic, Text: "出牌阶段，对你使用，令你本回合使用的下一张【杀】造成的伤害 +1；当一名角色处于濒死状态时，对该角色使用，令其回复 1 点体力。"},
+	{ID: "analeptic", Name: "酒", Type: typeBasic, Text: "出牌阶段每回合限一次，对自己使用，令本回合下一张【杀】造成的伤害 +1。濒死时可对濒死角色使用，回复 1 点体力。"},
 	{ID: "jink", Name: "闪", Type: typeBasic, Text: "以你为目标的【杀】生效前，对此【杀】使用，抵消此【杀】。"},
 	{ID: "peach", Name: "桃", Type: typeBasic, Text: "出牌阶段，对已受伤的你使用，令你回复 1 点体力；当一名角色处于濒死状态时，对该角色使用，令其回复 1 点体力。"},
 	{ID: "duel", Name: "决斗", Type: typeTrick, Text: "出牌阶段，对一名其他角色使用，由该角色开始，你与其轮流打出一张【杀】，然后首先未打出【杀】的角色受到另一名角色造成的 1 点伤害。"},
@@ -185,6 +185,14 @@ func isTrickKind(kind string) bool {
 	switch kind {
 	case "duel", "ex_nihilo", "snatch", "dismantlement", "collateral", "nullification",
 		"amazing_grace", "god_salvation", "savage_assault", "archery_attack", "fire_attack", "iron_chain":
+		return true
+	}
+	return false
+}
+
+func isGroupTrick(kind string) bool {
+	switch kind {
+	case "savage_assault", "archery_attack", "god_salvation", "amazing_grace":
 		return true
 	}
 	return false

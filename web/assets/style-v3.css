@@ -119,13 +119,6 @@
 }
 .combat-slash[class*="fx-"]::before, .combat-slash.fx-slash::after, .combat-glyph { animation-delay: var(--fx-delay, 0ms); }
 
-@media (min-width: 900px) {
-  html:not(.table-landscape) .arena.three-v-three .combat-callout {
-    align-self: center; max-width: min(28vw, 430px);
-    translate: calc(50% + var(--played-width) / 2 + 16px) 0;
-  }
-}
-
 @media (max-width: 900px) {
   .self-zone { grid-template-columns: minmax(52px, .72fr) minmax(0, 1.28fr); gap: 4px; }
   .self-skills .skill-btn { font-size: 11px; padding: 3px 5px; min-height: 24px; }

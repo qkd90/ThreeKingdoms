@@ -45,6 +45,35 @@ func TestYijiangChengxiangAfterRescueAndReload(t *testing.T) {
 	}
 }
 
+func TestYijiangShifeiResumesDodgeAfterZongxuan(t *testing.T) {
+	g := teamRoom("caocao", "guotufengji", "yufan", "zhangfei")
+	slash := testCard("slash", spade, 7)
+	g.Players[0].Hand = []card{slash}
+	g.Players[2].Hand = []card{testCard("jink", diamond, 2), testCard("peach", heart, 3)}
+	g.Deck = []card{testCard("slash", club, 8)}
+	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
+	testApply(t, &g, 1, move{Action: "skill", Skill: "shifei"})
+	testApply(t, &g, 1, move{Action: "skill", Skill: promptKind, Target: 2})
+	testApply(t, &g, 1, move{Action: "skill", Skill: "area-pick", Choice: "hand:1"})
+	if g.Prompt == nil || g.Prompt.Key != "zongxuan" || g.Prompt.Seat != 2 || len(g.Prompt.Pool) != 1 {
+		t.Fatal("饰非弃置虞翻的牌后应询问纵玄")
+	}
+	discarded := g.Prompt.Pool[0]
+	data, err := json.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g = room{}
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	normalizeRoom(&g)
+	testApply(t, &g, 2, move{Action: "skill", Skill: promptKind, CardIDs: []int{discarded.ID}})
+	if g.Pending || g.Players[1].HP != g.Players[1].MaxHP || !slices.Equal(g.Deck, []card{discarded}) {
+		t.Fatal("纵玄将该牌置顶后，饰非应按一张闪完成原来的杀响应")
+	}
+}
+
 func TestYijiangFenchengUsesPreviousSeatActualDiscard(t *testing.T) {
 	g := teamRoom("liru", "zhaoyun", "guanyu", "zhangfei")
 	first, second := testCard("jink", heart, 2), testCard("slash", spade, 6)
@@ -353,10 +382,33 @@ func TestYijiangQiceAndZhiyu(t *testing.T) {
 	g.Deck = []card{testCard("jink", heart, 3)}
 	g.Players[1].Hand = []card{testCard("slash", club, 7)}
 	g.damage(1, 0, 1, "skill")
+	start := len(g.CombatEvents)
+	if slices.ContainsFunc(g.view(1).CombatEvents, func(event combatEvent) bool { return len(event.Cards) > 0 }) {
+		t.Fatal("公开手牌前，对手不应收到整手牌面")
+	}
 	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
 	testApply(t, &g, 1, move{Action: "skill", Skill: promptKind, CardIDs: []int{g.Players[1].Hand[0].ID}})
 	if len(g.Players[1].Hand) != 0 || len(g.Players[0].Hand) != 3 {
 		t.Fatal("智愚须先摸牌，再按全手牌颜色要求伤害来源弃一张手牌")
+	}
+	want := []combatCardFace{{Kind: "peach", Suit: diamond, Rank: 12}, {Kind: "slash", Suit: heart, Rank: 7}, {Kind: "jink", Suit: heart, Rank: 3}}
+	for seat := range g.seatCount() {
+		drawn, reveals := false, 0
+		for _, event := range g.view(seat).CombatEvents[start:] {
+			if event.Type == "draw" && event.Target == seat {
+				drawn = true
+			}
+			if event.Type != "reveal" || event.Skill != "zhiyu" {
+				continue
+			}
+			reveals++
+			if !drawn || event.Source != seat || !slices.Equal(event.Cards, want) || event.Count != len(want) {
+				t.Fatalf("席位 %d 应在摸牌后看到同一批完整牌面，收到 %+v", seat, event)
+			}
+		}
+		if reveals != 1 {
+			t.Fatalf("席位 %d 应收到一次整手亮牌，收到 %d 次", seat, reveals)
+		}
 	}
 }
 

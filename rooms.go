@@ -289,27 +289,6 @@ func (s *server) currentRoom(w http.ResponseWriter, r *http.Request, account use
 	if err != nil {
 		return err
 	}
-	if game != nil && game.threeVThreeExpired(time.Now()) {
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		game, seat, err = findMembership(ctx, tx, account)
-		if err != nil {
-			return err
-		}
-		if game != nil && game.threeVThreeExpired(time.Now()) {
-			game.matchTrace = new([]matchEvent)
-			game.finishThreeVThreeOnTime()
-			if err := game.save(ctx, tx, matchCommand{Action: "timeout", Seat: -1}); err != nil {
-				return err
-			}
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
 	var response roomResponse
 	if game != nil {
 		etag := fmt.Sprintf(`"%s-%d-%d"`, game.Code, game.Revision, seat)
@@ -504,18 +483,6 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 	game, seat, err := findMembership(ctx, tx, account)
 	if err != nil {
 		return err
-	}
-	if game != nil && game.Code == action.Code && game.threeVThreeExpired(time.Now()) {
-		game.matchTrace = new([]matchEvent)
-		game.finishThreeVThreeOnTime()
-		if err := game.save(ctx, tx, matchCommand{Action: "timeout", Seat: -1}); err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		writeJSON(w, http.StatusOK, roomResponse{Room: game.view(seat)})
-		return nil
 	}
 	aiStep := action.Action == "advance-ai"
 	botSeat := -1

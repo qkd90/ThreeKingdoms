@@ -92,7 +92,7 @@ body {
 
 .table-landscape .arena .arena-field {
   grid-template-columns: var(--table-rail) minmax(0, 1fr) var(--table-rail);
-  grid-template-rows: minmax(min-content, 1fr) auto;
+  grid-template-rows: auto minmax(min-content, 1fr);
   gap: 6px;
   padding: 6px var(--table-gutter) 3px;
   align-items: center;
@@ -146,30 +146,27 @@ body {
 }
 .table-landscape .round-badge-card { display: none; }
 .table-landscape .round-badge-round { font-size: 13px; }
-.table-landscape .arena .center-stage { grid-area: 1 / 3; padding: 0; }
-.table-landscape .table-core { gap: 3px; }
-.table-landscape .played-caption {
-  max-width: var(--table-rail);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  padding: 0 3px; overflow: hidden;
+.table-landscape .arena .center-stage { grid-area: 2 / 1 / 3 / -1; padding: 0; gap: 3px; }
+.table-landscape .arena .center-stage .played-cards {
+  max-width: 100%; gap: 5px;
 }
 .table-landscape .arena .combat-callout {
-  grid-area: 2 / 1 / 3 / -1; min-height: 20px; max-width: min(92%, 600px); padding: 2px 8px; font-size: 11px;
+  min-height: 20px; max-width: min(92%, 600px); padding: 2px 8px; font-size: 11px;
 }
-.table-landscape .arena .combat-callout:not(.show) { display: none; }
 
 .table-landscape .arena.three-v-three {
   --three-seat-width: min(var(--rival-width), calc((var(--table-width) - var(--table-rail) - 44px) / 4));
   --three-seat-gap: 4px;
   grid-template-rows: minmax(min-content, 1fr) auto;
 }
-.table-landscape .arena.three-v-three .arena-field { grid-area: 1 / 1; grid-template-rows: auto minmax(min-content, 1fr) auto; }
+.table-landscape .arena.three-v-three .arena-field { grid-area: 1 / 1; }
 .table-landscape .arena.three-v-three .seats { grid-area: 1 / 1 / 3 / 3; align-self: stretch; padding: 0; }
 .table-landscape .arena.three-v-three .seats .seat-card { height: clamp(40px, calc(var(--table-space-height) * .145), 76px); }
 .table-landscape .arena.three-v-three .seats .seat-pos-1 { margin-block: 1px; }
 .table-landscape .arena.three-v-three .round-badge { grid-area: 1 / 3; align-self: start; }
-.table-landscape .arena.three-v-three .center-stage { grid-area: 2 / 3; }
-.table-landscape .arena.three-v-three .combat-callout { grid-row: 3; }
+.table-landscape .arena.three-v-three .center-stage {
+  grid-area: 2 / 2 / 3 / -1; padding-inline-start: max(0px, calc(var(--three-seat-width) - var(--table-rail)));
+}
 .table-landscape .arena.three-v-three .hand-dock { grid-area: 2 / 1; }
 
 .table-landscape .hand-dock {

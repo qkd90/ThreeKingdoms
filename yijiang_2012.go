@@ -54,11 +54,13 @@ func init() {
 			p := &g.Players[a.Seat]
 			g.announceSkill(a.Seat, "zhiyu")
 			g.draw(a.Seat, 1)
+			if len(p.Hand) > 0 {
+				g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Skill: "zhiyu", Detail: "展示全部手牌"}, p.Hand...)
+			}
 			shown := make([]string, 0, len(p.Hand))
 			for _, c := range p.Hand {
 				suit := g.effectiveSuit(a.Seat, c)
 				shown = append(shown, suitName(suit)+rankName(c.rank())+"【"+cardByID(c.Kind).Name+"】")
-				g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Card: c.Kind, Skill: "zhiyu", Suit: suit, Rank: c.rank()})
 			}
 			g.record(p.Name + " 因「智愚」展示手牌：" + strings.Join(shown, "、"))
 			if len(p.Hand) == 0 || !g.alive(a.Aim) || len(g.Players[a.Aim].Hand) == 0 {

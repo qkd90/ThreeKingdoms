@@ -269,6 +269,72 @@ func TestNullifyCanUseAndCounterFromOtherSeats(t *testing.T) {
 	}
 }
 
+func TestGroupNullifySkipLastsOnlyForThisCard(t *testing.T) {
+	g := teamRoom("caoren", "zhangfei", "caoren", "zhangfei")
+	savage, nextSavage := testCard("savage_assault", spade, 7), testCard("savage_assault", club, 7)
+	kept := testCard("nullification", spade, 11)
+	used, later := testCard("nullification", club, 12), testCard("nullification", heart, 13)
+	g.Players[0].Hand = []card{savage, nextSavage}
+	g.Players[1].Hand = []card{kept}
+	g.Players[2].Hand = []card{used, later}
+	testApply(t, &g, 0, move{Action: "play", CardID: savage.ID})
+	if !g.view(1).CanSkipGroupNullify || g.view(2).CanSkipGroupNullify {
+		t.Fatal("跳过按钮只应显示给当前被询问的玩家")
+	}
+	if err := g.apply(2, move{Action: "skip-trick-nullify"}); err == nil {
+		t.Fatal("未被询问的玩家不能代替当前响应者放弃无懈")
+	}
+	testApply(t, &g, 1, move{Action: "skip-trick-nullify"})
+	state, err := json.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored room
+	if err := json.Unmarshal(state, &restored); err != nil {
+		t.Fatal(err)
+	}
+	normalizeRoom(&restored)
+	if restored.PendingKind != "nullify" || restored.PendingTarget != 2 || restored.PendingAim != 1 {
+		t.Fatalf("另一名玩家重连后仍可响应当前目标: %+v", restored.currentSpec())
+	}
+	if restored.view(1).CanSkipGroupNullify || !restored.view(2).CanSkipGroupNullify {
+		t.Fatal("放弃后应轮到其他玩家选择是否跳过")
+	}
+	testApply(t, &restored, 2, move{Action: "play", CardID: used.ID})
+	if restored.PendingKind != "nullify" || restored.PendingTarget != 2 || restored.PendingAim != 2 {
+		t.Fatalf("应跳过已选择本轮放弃的玩家，直接询问下一目标: %+v", restored.currentSpec())
+	}
+	testApply(t, &restored, 2, move{Action: "accept"})
+	testApply(t, &restored, 2, move{Action: "accept"})
+	if restored.PendingKind != "nullify" || restored.PendingTarget != 2 || restored.PendingAim != 3 {
+		t.Fatalf("只放弃一次的玩家应继续收到询问: %+v", restored.currentSpec())
+	}
+	testApply(t, &restored, 2, move{Action: "accept"})
+	testApply(t, &restored, 3, move{Action: "accept"})
+	if restored.Pending || !slices.Equal(restored.Players[1].Hand, []card{kept}) || restored.Players[1].HP != 4 {
+		t.Fatal("选择本轮不使用无懈不应消耗手牌，另一玩家仍能抵消当前目标")
+	}
+	testApply(t, &restored, 0, move{Action: "play", CardID: nextSavage.ID})
+	if restored.PendingKind != "nullify" || restored.PendingTarget != 1 || restored.PendingAim != 1 {
+		t.Fatalf("同回合再使用一张同名锦囊时，应重新询问已放弃的玩家: %+v", restored.currentSpec())
+	}
+}
+
+func TestSingleTargetTrickRejectsGroupNullifySkip(t *testing.T) {
+	g := testRoom("caoren", "zhangfei")
+	duel, guard := testCard("duel", spade, 1), testCard("nullification", club, 12)
+	g.Players[0].Hand, g.Players[1].Hand = []card{duel}, []card{guard}
+	testApply(t, &g, 0, move{Action: "play", CardID: duel.ID, Target: 1})
+	if err := g.apply(1, move{Action: "skip-trick-nullify"}); err == nil || g.view(1).CanSkipGroupNullify ||
+		g.PendingKind != "nullify" || g.PendingTarget != 1 {
+		t.Fatal("单体锦囊应保留原无懈询问")
+	}
+	testApply(t, &g, 1, move{Action: "play", CardID: guard.ID})
+	if g.Pending || g.Players[1].HP != g.Players[1].MaxHP {
+		t.Fatal("无效操作后仍应能用无懈抵消决斗")
+	}
+}
+
 func TestDelayedNullifyAtJudgment(t *testing.T) {
 	g := teamTestRoom()
 	delay := testCard("indulgence", spade, 6)

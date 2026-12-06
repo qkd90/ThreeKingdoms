@@ -697,7 +697,7 @@ body:has(#match:not([hidden])) .notice {
 .round-badge-copy { display: grid; gap: 1px; line-height: 1.25; }
 .round-badge-round { font-family: var(--font-display); font-size: 15px; color: #f0dbaa; letter-spacing: .06em; }
 .round-badge-deck { font-size: 12px; color: #e2c7a6; font-variant-numeric: tabular-nums; }
-.round-badge :is(.three-clock, .hulao-status) { font-size: 11px; color: #bda784; }
+.round-badge :is(.three-round, .hulao-status) { font-size: 11px; color: #bda784; }
 .arena:is(.three-v-three, .hulao) .round-badge {
   position: relative; inset: auto; grid-area: 1 / 1; justify-self: end; margin: 8px var(--table-gutter) 0;
 }
@@ -725,11 +725,11 @@ body:has(#match:not([hidden])) .notice {
 
 /* 中央 */
 .center-stage {
-  grid-area: 2 / 1; display: grid; place-items: center; padding: 34px 0;
+  grid-area: 2 / 1; display: grid; grid-template-columns: minmax(0, 1fr);
+  align-content: center; justify-items: center; min-width: 0; gap: 6px; padding: 34px 0;
   z-index: 4; text-align: center; pointer-events: none;
 }
 /* 判定牌翻转 */
-.played-slot { perspective: 900px; }
 .played-card.judge-card { transform-style: preserve-3d; animation: judge-flip .62s cubic-bezier(.3,.7,.3,1) both; }
 .judge-back {
   position: absolute; inset: 0; z-index: 6; border-radius: inherit; backface-visibility: hidden; transform: rotateY(180deg);
@@ -784,25 +784,26 @@ body:has(#match:not([hidden])) .notice {
 .stack-copy span { font-size: 10px; color: #e8cba4; letter-spacing: .12em; }
 .stack-copy strong { font-size: 16px; color: #f0dbaa; font-variant-numeric: tabular-nums; }
 .stack-copy small { font-size: 10px; color: #e2c7a6; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.table-core { display: grid; justify-items: center; gap: 6px; min-width: 0; }
-.played-slot { position: relative; width: var(--played-width); aspect-ratio: 93 / 130; }
-.played-empty { position: absolute; inset: 0; border: 1px dashed #b89973; border-radius: 5px; }
-.played-card { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; border: 1px solid #5a4526; background: #151009; box-shadow: 0 0 0 1px #070503, 0 12px 28px #000c; }
-.played-card.skill-card { display: grid; place-items: center; align-content: center; gap: 6px; background: radial-gradient(circle at 50% 28%, #3a2716, #120d08 74%); border-color: #8a6f42; }
+.played-cards {
+  --shown-card-width: var(--played-width);
+  position: relative; display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: clamp(5px, .6vw, 12px); width: max-content; max-width: min(68%, 1080px); perspective: 900px;
+}
+.played-cards.spread:has(.played-card:nth-child(6)) { --shown-card-width: min(var(--played-width), clamp(48px, 7vw, 104px)); }
+.played-card {
+  position: relative; flex: 0 0 auto; width: var(--shown-card-width); aspect-ratio: 93 / 130;
+  overflow: hidden; border-radius: 4px;
+}
+.played-card.skill-card { display: grid; place-items: center; align-content: center; gap: 6px; background: radial-gradient(circle at 50% 28%, #3a2716, #120d08 74%); }
 .skill-mark { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 1px solid #c9a35c; color: #f2d795; font-family: var(--font-display); font-size: 25px; background: #1c130b; box-shadow: 0 0 18px #d8b46a33, inset 0 0 0 3px #0e0a06; }
 .skill-name { color: #f0dbaa; font-size: 12px; text-align: center; padding: 0 6px; line-height: 1.3; }
-.played-caption {
-  max-width: min(44vw, 260px); margin: 0; padding: 2px 9px; border-radius: 6px;
-  background: #0d0b08d9; border: 1px solid #4a3c2566; color: #d9c49a; font-size: 11px; line-height: 1.35; text-align: center;
-  overflow-wrap: anywhere;
-}
 .combat-callout {
-  grid-area: 2 / 1; align-self: start; justify-self: center; z-index: 13;
   width: max-content; max-width: min(76%, 660px); margin: 0; padding: 4px 12px; text-align: center;
   color: #ffe8bd; font-size: clamp(12px, 1.15vw, 17px); line-height: 1.3; overflow-wrap: anywhere;
   border: 1px solid #ae814aa3; border-radius: 6px; background: #1c130ef5; box-shadow: 0 4px 16px #110a0777;
   opacity: 0; transition: opacity .22s; pointer-events: none;
 }
+.combat-callout:empty { display: none; }
 .combat-callout.show { opacity: 1; }
 .combat-callout-detail { display: block; max-width: 54ch; margin-inline: auto; color: #f0d1a2; font-size: .86em; }
 
@@ -885,10 +886,12 @@ body:has(#match:not([hidden])) .notice {
 .card-suit { font-size: 13px; font-weight: 700; }
 .card-suit.red { color: #a72e22; }
 .card-rank { font-size: 11px; font-weight: 800; }
+.played-card .card-art { background: transparent; }
+.played-card .card-art::after { content: none; }
 .played-card .card-art img { object-fit: contain; }
-.played-card .card-corner { min-width: clamp(19px, calc(var(--played-width) * .22), 29px); gap: 0; padding: 2px 4px; }
-.played-card .card-suit { font-size: clamp(12px, calc(var(--played-width) * .15), 19px); }
-.played-card .card-rank { font-size: clamp(11px, calc(var(--played-width) * .124), 16px); }
+.played-card .card-corner { min-width: clamp(16px, calc(var(--shown-card-width) * .22), 29px); gap: 0; padding: 2px 3px; }
+.played-card .card-suit { font-size: clamp(10px, calc(var(--shown-card-width) * .15), 19px); }
+.played-card .card-rank { font-size: clamp(9px, calc(var(--shown-card-width) * .124), 16px); }
 .card-cost { position: absolute; z-index: 3; top: 6px; right: 6px; padding: 1px 6px; border-radius: 999px; font-size: 8.5px; font-weight: 700; color: #f3dc9e; background: #3a150ed9; border: 1px solid #c9a35c; box-shadow: 0 2px 6px #000a; }
 .card-bottom {
   position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 36%; padding: 0 7px 5px;
@@ -904,12 +907,11 @@ body:has(#match:not([hidden])) .notice {
   text-align: center; text-wrap: balance; text-shadow: 0 1px 3px #000;
 }
 .card-text { font-size: 7.5px; line-height: 1.3; color: #bfab85; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.hand-card::after, .played-card::after { content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit; box-shadow: inset 0 0 0 1px #f4e8cc26; pointer-events: none; }
-.hand-card.t-basic, .played-card.t-basic { border-color: #365c4e; }
-.hand-card.t-trick, .played-card.t-trick { border-color: #4f4066; }
-.hand-card.t-delayed, .played-card.t-delayed { border-color: #6a3d5c; }
-.hand-card.t-weapon, .hand-card.t-armor, .hand-card.t-horseplus, .hand-card.t-horseminus,
-.played-card.t-weapon, .played-card.t-armor, .played-card.t-horseplus, .played-card.t-horseminus { border-color: #7c5a24; }
+.hand-card::after { content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit; box-shadow: inset 0 0 0 1px #f4e8cc26; pointer-events: none; }
+.hand-card.t-basic { border-color: #365c4e; }
+.hand-card.t-trick { border-color: #4f4066; }
+.hand-card.t-delayed { border-color: #6a3d5c; }
+.hand-card.t-weapon, .hand-card.t-armor, .hand-card.t-horseplus, .hand-card.t-horseminus { border-color: #7c5a24; }
 .delayed-chip { border-color: #8a5a7c; color: #e7c6dd; }
 
 /* 目标选择 */
@@ -956,8 +958,10 @@ body:has(#match:not([hidden])) .notice {
   animation: combat-ray .85s var(--fx-delay, 0ms) both;
 }
 .combat-card-back, .played-card.declared-card {
-  border: 1px solid #dcb978; border-radius: 5px;
   background: repeating-linear-gradient(42deg, #ad7a492e 0 1px, transparent 1px 6px), radial-gradient(ellipse at top, #543126, #211510 85%);
+}
+.combat-card-back {
+  border: 1px solid #dcb978; border-radius: 5px;
   box-shadow: 0 2px 9px #0009, inset 0 0 0 3px #29190f, inset 0 0 0 4px #bb8c5b80;
 }
 .played-card.declared-card { display: grid; place-items: center; }
@@ -1142,13 +1146,13 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
     position: relative; inset: auto; grid-area: 2 / 1;
     justify-self: start; align-self: start; margin: 7px 0 0 var(--table-gutter);
   }
-  .center-stage, .combat-callout { grid-row: 3; }
+  .center-stage { grid-row: 3; }
 }
 @media (max-height: 700px) {
   .center-stage { padding-block: 10px 28px; }
 }
 
-.three-clock { font-size: 11px; color: #f2d795; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.three-round { font-size: 11px; color: #f2d795; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .seat-tag.warm { background: #693b2e; color: #fff0dd; }
 .seat-tag.cool { background: #2d4b58; color: #e3f1f5; }
 /* 左上角的敌我标记，3v3 用它代替身份标签 */
@@ -1239,9 +1243,12 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   .arena.two-v-two .seats .seat-gear { position: absolute; top: 32%; left: calc(100% + 6px); }
   .arena.two-v-two .seats .ally .seat-gear { right: calc(100% + 6px); left: auto; }
 }
-.arena:is(.three-v-three, .hulao) :is(.center-stage, .combat-callout) { grid-row: 3; }
+.arena:is(.three-v-three, .hulao) .center-stage { grid-row: 3; }
 .arena:is(.three-v-three, .hulao) .center-stage { padding-block: 14px 18px; }
 .arena.three-v-three .center-stage { padding-block: 5px 7px; }
+.arena.three-v-three .played-cards.spread {
+  max-width: min(68%, 1080px, calc(100% - 2 * (var(--three-seat-width) + var(--table-gutter) + 8px)));
+}
 .arena.three-v-three .action-head { line-height: 1.3; }
 .arena:is(.three-v-three, .hulao) .table-piles { grid-area: 3 / 1; position: relative; inset: auto; justify-self: start; align-self: center; margin-left: var(--table-gutter); }
 /* 左侧留给座位，牌堆在右侧。 */
@@ -1258,6 +1265,11 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
 @media (min-width: 901px) {
   .arena.three-v-three .round-badge { position: absolute; inset: 8px var(--table-gutter) auto auto; margin: 0; }
 }
+@media (min-width: 761px) {
+  .arena.two-v-two .played-cards.spread {
+    max-width: min(68%, 1080px, max(var(--shown-card-width), calc(100% - 2 * (var(--table-gutter) + var(--log-width) + var(--rival-width) + 22px))));
+  }
+}
 @media (min-width: 901px) and (min-height: 730px) {
   .arena.three-v-three .seats .seat-pos-1 {
     position: absolute; inset: clamp(34px, 6svh, 56px) auto auto 0; margin: 0;
@@ -1266,6 +1278,9 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   .arena.three-v-three .self-zone { margin-block-start: -32px; }
 }
 @media (max-width: 760px) {
+  .played-cards.spread, .played-cards.spread:has(.played-card:nth-child(6)) {
+    --shown-card-width: min(var(--played-width), clamp(44px, 12vw, 70px));
+  }
   .arena.two-v-two { --log-width: min(var(--self-width), 42vw); }
   html:not(.table-landscape) .arena.two-v-two .round-badge {
     position: relative; inset: auto; grid-area: 1 / 1; justify-self: start;

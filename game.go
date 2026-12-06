@@ -74,21 +74,28 @@ func (c card) physical() card {
 }
 
 type combatEvent struct {
-	ID         int    `json:"id"`
-	Type       string `json:"type,omitempty"`
-	Source     int    `json:"source"`
-	Target     int    `json:"target"`
-	Targets    []int  `json:"targets,omitempty"`
-	Card       string `json:"card,omitempty"`
-	Suit       string `json:"suit,omitempty"`
-	Rank       int    `json:"rank,omitempty"`
-	Skill      string `json:"skill,omitempty"`
-	Response   bool   `json:"response,omitempty"`
-	Against    string `json:"against,omitempty"`
-	Count      int    `json:"count,omitempty"`
-	HP         *int   `json:"hp,omitempty"`
-	Detail     string `json:"detail,omitempty"`
-	DurationMS int    `json:"durationMs,omitempty"`
+	ID         int              `json:"id"`
+	Type       string           `json:"type,omitempty"`
+	Source     int              `json:"source"`
+	Target     int              `json:"target"`
+	Targets    []int            `json:"targets,omitempty"`
+	Card       string           `json:"card,omitempty"`
+	Cards      []combatCardFace `json:"cards,omitempty"`
+	Suit       string           `json:"suit,omitempty"`
+	Rank       int              `json:"rank,omitempty"`
+	Skill      string           `json:"skill,omitempty"`
+	Response   bool             `json:"response,omitempty"`
+	Against    string           `json:"against,omitempty"`
+	Count      int              `json:"count,omitempty"`
+	HP         *int             `json:"hp,omitempty"`
+	Detail     string           `json:"detail,omitempty"`
+	DurationMS int              `json:"durationMs,omitempty"`
+}
+
+type combatCardFace struct {
+	Kind string `json:"kind"`
+	Suit string `json:"suit"`
+	Rank int    `json:"rank"`
 }
 
 type player struct {
@@ -256,6 +263,7 @@ type pendingState struct {
 	ArmorTried    bool  `json:",omitempty"`
 	Followup      bool
 	Nature        string      `json:",omitempty"`
+	ShifeiDodge   bool        `json:",omitempty"`
 	SlashDrunk    bool        `json:",omitempty"`
 	Adjacent      bool        `json:",omitempty"`
 	DamagePoint   int         `json:",omitempty"`
@@ -302,6 +310,7 @@ type room struct {
 	PendingDeclared   string
 	PendingNullCount  int
 	PendingNullPasses uint8          `json:",omitempty"`
+	GroupNullPasses   uint8          `json:",omitempty"`
 	PendingNullJudge  bool           `json:",omitempty"`
 	PendingNullCaster int            `json:",omitempty"`
 	PendingNullPlayed *card          `json:",omitempty"`
@@ -596,7 +605,7 @@ func (g *room) teamAlive(seat int) bool {
 	return false
 }
 
-// nextSeat 座位号顺时针递增，末位之后回到一号位。所有模式共用。
+// nextSeat 下家的座位：座位号沿逆时针（行动顺序）递增，末位之后回到一号位。所有模式共用。
 func (g *room) nextSeat(seat int) int {
 	return (seat + 1) % g.seatCount()
 }
@@ -653,7 +662,7 @@ func (g *room) victorySeat(defeated int) int {
 			return i
 		}
 	}
-	// 限时裁定等场合对方可能已无人存活，退回对方阵营里座位号最小的席位。
+	// 对方无人存活时，使用对方阵营里座位号最小的席位代表结算结果。
 	for i := range g.seatCount() {
 		if !g.sameTeam(i, defeated) {
 			return i
@@ -1277,20 +1286,32 @@ func (g *room) playCard(seat int, action move) error {
 		return requestError{http.StatusBadRequest, "这张牌不在你的手牌中"}
 	}
 	original := self.Hand[index]
+	played := g.effectiveCard(seat, original)
 	if !g.canPlay(seat, original) {
+		if played.Kind == "analeptic" {
+			if reason := g.wineBlockReason(seat); reason != "" {
+				return requestError{http.StatusConflict, reason}
+			}
+		}
 		return requestError{http.StatusConflict, "当前不能使用这张牌"}
 	}
-	played := g.effectiveCard(seat, original)
 	return g.playEffectiveCard(seat, action, played, []card{original})
 }
 
 // playEffectiveCard 校验声明后的牌及目标，再统一支付实体牌并推进结算。
 func (g *room) playEffectiveCard(seat int, action move, played card, payment []card) error {
 	self := &g.Players[seat]
+	if played.Kind == "analeptic" {
+		if reason := g.wineBlockReason(seat); reason != "" {
+			return requestError{http.StatusConflict, reason}
+		}
+	}
 	if g.ThreeVThree != nil && action.Direction != "" && action.Direction != "clockwise" && action.Direction != "counterclockwise" {
 		return requestError{http.StatusBadRequest, "请选择有效的结算方向"}
 	}
-	reverse := action.Direction == "counterclockwise"
+	// 结算方向沿用官方规则集的用语：逆时针即行动顺序（座位号递增），不选或选逆时针都按此结算；
+	// 选顺时针则从使用者的上家起按座位号递减结算。
+	clockwise := action.Direction == "clockwise"
 	info := cardByID(played.Kind)
 	target := seat
 	requested, targets := action.Target, action.Targets
@@ -1371,7 +1392,7 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 	actualTargets := []int{target}
 	switch played.Kind {
 	case "savage_assault", "archery_attack", "god_salvation", "amazing_grace":
-		actualTargets = g.areaVictims(seat, played.Kind, g.isBlack(seat, played), reverse)
+		actualTargets = g.areaVictims(seat, played.Kind, g.isBlack(seat, played), clockwise)
 	case "iron_chain":
 		actualTargets = chainTargets
 	default:
@@ -1681,6 +1702,17 @@ func (g *room) canSupplyShortage(seat, target int) bool {
 	return true
 }
 
+func (g *room) wineBlockReason(seat int) string {
+	p := &g.Players[seat]
+	if p.Counters["caishi-self"] == g.TurnNumber+1 {
+		return "才识回复体力后，本回合不能对自己使用牌"
+	}
+	if p.Drunk || p.Counters["used:analeptic"] == g.TurnNumber+1 {
+		return "本回合已使用过酒"
+	}
+	return ""
+}
+
 func (g *room) playableAs(seat int, c card) string {
 	c = g.effectiveCard(seat, c)
 	p := &g.Players[seat]
@@ -1726,7 +1758,7 @@ func (g *room) playableAs(seat int, c card) string {
 				return c.Kind
 			}
 		case c.Kind == "analeptic":
-			if !g.Players[seat].Drunk {
+			if g.wineBlockReason(seat) == "" {
 				return "analeptic"
 			}
 		case c.Kind == "peach":
@@ -2042,6 +2074,7 @@ type handView struct {
 	Suit            string `json:"suit"`
 	Rank            int    `json:"rank"`
 	Playable        bool   `json:"playable"`
+	BlockedReason   string `json:"blockedReason,omitempty"`
 	EligibleTargets []int  `json:"eligibleTargets,omitempty"`
 	MaxTargets      int    `json:"maxTargets,omitempty"`
 	ExtraTarget     *int   `json:"extraTarget,omitempty"`
@@ -2095,6 +2128,7 @@ type roomView struct {
 	PendingDeclared     string         `json:"pendingDeclared,omitempty"`
 	PendingName         string         `json:"pendingName,omitempty"`
 	PendingTrickBlocked bool           `json:"pendingTrickBlocked,omitempty"`
+	CanSkipGroupNullify bool           `json:"canSkipGroupNullify,omitempty"`
 	PendingDamage       int            `json:"pendingDamage,omitempty"`
 	PendingGuards       int            `json:"pendingGuards,omitempty"`
 	PendingTargets      []int          `json:"pendingTargets,omitempty"`
@@ -2299,6 +2333,7 @@ func (g *room) view(seat int) *roomView {
 		case "nullify":
 			v.PendingName = "无懈可击"
 			v.PendingTrickBlocked = g.PendingNullCount%2 == 1
+			v.CanSkipGroupNullify = v.Responding && isGroupTrick(g.PendingDeclared)
 		case "dying":
 			v.PendingName = "濒死求桃"
 		case promptKind:
@@ -2360,6 +2395,9 @@ func (g *room) view(seat int) *roomView {
 			DiscardExempt: g.discardExempt(seat, c.ID)}
 		c = g.effectiveCard(seat, c)
 		h.Kind = c.Kind
+		if !h.Playable && yourTurn && !v.CanDraw && c.Kind == "analeptic" {
+			h.BlockedReason = g.wineBlockReason(seat)
+		}
 		if h.Playable && !g.Pending {
 			switch c.Kind {
 			case "slash", "fire_slash", "thunder_slash", "snatch", "dismantlement", "duel", "collateral", "indulgence", "supply_shortage", "fire_attack":

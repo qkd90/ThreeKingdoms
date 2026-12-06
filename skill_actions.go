@@ -629,10 +629,10 @@ func (g *room) skillActions(seat int) []skillAction {
 			actions = append(actions, action)
 		}
 	}
-	if g.hasSkill(seat, "jiuchi") && !p.Drunk && slices.ContainsFunc(p.Hand, func(c card) bool { return g.effectiveSuit(seat, c) == spade }) {
+	if g.hasSkill(seat, "jiuchi") && g.wineBlockReason(seat) == "" && slices.ContainsFunc(p.Hand, func(c card) bool { return g.effectiveSuit(seat, c) == spade }) {
 		add("jiuchi", "", 1, "")
 	}
-	if g.hasSkill(seat, "jiushi") && !p.FaceDown && !p.Drunk {
+	if g.hasSkill(seat, "jiushi") && !p.FaceDown && g.wineBlockReason(seat) == "" {
 		add("jiushi", "", 0, "")
 	}
 	if g.hasSkill(seat, "qimou") && !slices.Contains(p.LimitedSkills, "qimou") {
@@ -1246,7 +1246,7 @@ func (g *room) useSkill(seat int, action move) error {
 		}
 	case "luanji":
 		event.Type, event.Card = "area", "archery_attack"
-		event.Targets = g.areaVictims(seat, event.Card, g.isBlack(seat, selected[0]), action.Direction == "counterclockwise")
+		event.Targets = g.areaVictims(seat, event.Card, g.isBlack(seat, selected[0]), action.Direction == "clockwise")
 	case "luanwu":
 		for i := range g.seatCount() {
 			if i != seat && g.alive(i) {
@@ -1683,6 +1683,7 @@ func (g *room) useSkill(seat int, action move) error {
 		g.placeDelayed(target, selected[0], "supply_shortage")
 	case "jiuchi":
 		p.Drunk = true
+		p.mark("used:analeptic", g.TurnNumber+1)
 		g.record(p.Name + " 使用了酒，本回合下一张杀伤害 +1")
 	case "qimou":
 		lost, err := strconv.Atoi(choice)
@@ -1697,6 +1698,7 @@ func (g *room) useSkill(seat int, action move) error {
 	case "jiushi":
 		p.FaceDown = true
 		p.Drunk = true
+		p.mark("used:analeptic", g.TurnNumber+1)
 		g.record(p.Name + " 发动「酒诗」，翻至背面并视为使用一张【酒】")
 	case "luanwu":
 		p.LimitedSkills = append(p.LimitedSkills, "luanwu")
@@ -2005,6 +2007,9 @@ func (g *room) useSkill(seat int, action move) error {
 			for _, c := range p.Hand {
 				shown = append(shown, fmt.Sprintf("%s%s「%s」", suitName(g.effectiveSuit(seat, c)), rankName(c.rank()), cardByID(c.Kind).Name))
 			}
+			if len(p.Hand) > 0 {
+				g.recordCombat(combatEvent{Type: "reveal", Source: seat, Target: seat, Skill: "fanjian", Detail: "展示全部手牌"}, p.Hand...)
+			}
 			for _, c := range append(slices.Clone(p.Hand), p.equipment()...) {
 				if g.effectiveSuit(seat, c) == g.PendingDeclared {
 					discard = append(discard, c)
@@ -2106,14 +2111,15 @@ func (g *room) useSkill(seat int, action move) error {
 	return nil
 }
 
-// areaVictims 计算群体锦囊的合法目标。
-func (g *room) areaVictims(source int, kind string, black, reverse bool) []int {
+// areaVictims 计算群体锦囊的合法目标。clockwise 为 true 时沿顺时针（座位号递减）结算，
+// 否则沿逆时针（行动顺序）。五谷丰登固定按座位号递增。
+func (g *room) areaVictims(source int, kind string, black, clockwise bool) []int {
 	victims := make([]int, 0, seatLimit)
-	order := threeVThreeOrder(source, reverse)
+	order := threeVThreeOrder(source, clockwise)
 	if g.ThreeVThree != nil && kind != "amazing_grace" {
-		direction := "顺时针"
-		if reverse {
-			direction = "逆时针"
+		direction := "逆时针"
+		if clockwise {
+			direction = "顺时针"
 		}
 		g.record(g.Players[source].Name + " 选择「" + cardByID(kind).Name + "」" + direction + "结算")
 	}

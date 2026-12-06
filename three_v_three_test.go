@@ -174,8 +174,8 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 		state = act(account, move{Action: "choose", Role: get(account).Choices[0]}, http.StatusOK)
 	}
 	state = act(0, move{Action: "choose", Role: get(0).Choices[0]}, http.StatusOK)
-	if state.Phase != playing || state.ThreeVThree.Round != 1 || state.ThreeVThree.DeadlineAt <= state.ThreeVThree.OvertimeAt {
-		t.Fatalf("六席锁定后应开战并启动计时，状态为 %+v", state.ThreeVThree)
+	if state.Phase != playing || state.ThreeVThree.Round != 1 {
+		t.Fatalf("六席锁定后应进入第一轮，状态为 %+v", state.ThreeVThree)
 	}
 	for _, seat := range state.Seats {
 		if seat.MaxHP != roleByID(seat.Role).HP {
@@ -194,8 +194,9 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after := get(0); after.Revision != state.Revision || after.ThreeVThree.DeadlineAt != state.ThreeVThree.DeadlineAt {
-		t.Fatal("重新打开数据库后应恢复牌局和截止时间")
+	if after := get(0); after.Phase != playing || after.Revision != state.Revision ||
+		after.ThreeVThree.Round != state.ThreeVThree.Round || after.TurnNumber != state.TurnNumber {
+		t.Fatal("重新打开数据库后应恢复对局、轮次和回合")
 	}
 	state = act(3, move{Action: "surrender"}, http.StatusOK)
 	if state.Phase != finished || state.Winner != "暖方" || !get(2).Won || get(4).Won || !get(0).Won || get(5).Won {
@@ -293,7 +294,7 @@ func TestThreeVThreeTurnOrderAndExtraTurn(t *testing.T) {
 			t.Fatalf("应轮到 %d，当前 %d", want, g.Turn)
 		}
 	}
-	// 按座位号顺时针行动：0 → 1 → 2 → 3 → 4 → 5，额外回合结束后回到原来的下一个席位。
+	// 按座位号逆时针（行动顺序）行动：0 → 1 → 2 → 3 → 4 → 5，额外回合结束后回到原来的下一个席位。
 	g.ExtraTurnTarget = 5
 	end(4)
 	end(1)
@@ -326,7 +327,8 @@ func TestThreeVThreeDirectedTrickAndRescue(t *testing.T) {
 	g.Players[5].HP, g.Players[3].HP = 1, 1
 	g.Players[1].Hand = []card{{ID: 2, Kind: "peach"}}
 	g.Deck = []card{{ID: 3, Kind: "slash"}, {ID: 4, Kind: "jink"}, {ID: 5, Kind: "slash"}}
-	if err := g.apply(0, move{Action: "play", CardID: 1, Direction: "counterclockwise"}); err != nil {
+	// 顺时针从使用者的上家起按座位号递减，依次是 5、4、3、2、1。
+	if err := g.apply(0, move{Action: "play", CardID: 1, Direction: "clockwise"}); err != nil {
 		t.Fatal(err)
 	}
 	accept := func(seat int, kind string) {
@@ -338,9 +340,9 @@ func TestThreeVThreeDirectedTrickAndRescue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 逆时针依次是 5、4、3、2、1，濒死救援同样从当前回合角色起沿逆时针询问。
+	// 濒死救援沿逆时针（行动顺序），从当前回合角色起依次是 0、1、2、3、4、5。
 	accept(5, "archery")
-	for _, seat := range []int{0, 5, 4, 3, 2, 1} {
+	for _, seat := range []int{0, 1, 2, 3, 4, 5} {
 		accept(seat, "dying")
 	}
 	if !g.Players[5].Dead || len(g.Players[0].Hand) != 3 || g.Phase != playing {
@@ -348,20 +350,60 @@ func TestThreeVThreeDirectedTrickAndRescue(t *testing.T) {
 	}
 	accept(4, "archery")
 	accept(3, "archery")
-	for _, seat := range []int{0, 4, 3, 2} {
-		accept(seat, "dying")
-	}
+	// 持桃的 1 号位排在当前回合角色之后，沿行动顺序轮到时救回 3 号位。
+	accept(0, "dying")
 	if err := g.apply(1, move{Action: "play", CardID: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if g.Players[3].HP != 1 || g.Players[3].Dead {
-		t.Fatal("逆时针轮到最后一名角色时仍可用桃救回")
+		t.Fatal("沿逆时针轮到持桃的角色时应用桃救回")
 	}
 	accept(2, "archery")
 	accept(1, "archery")
 	g.damage(0, 3, 1, "skill")
 	if !g.Players[3].Dead || g.Phase != playing {
 		t.Fatal("敌方仍有存活成员时对局应继续")
+	}
+}
+
+// 沿用官方规则集的用语，逆时针即行动顺序：出牌和结算都按座位号递增进行，
+// 3v3 的改判、连环传导和濒死救援从当前回合角色起沿此顺序询问。
+func TestThreeVThreeSettlementRunsCounterClockwise(t *testing.T) {
+	// 群体锦囊默认沿逆时针结算，显式选逆时针的结果相同。
+	for _, direction := range []string{"", "counterclockwise"} {
+		g := threeVThreeBattle()
+		g.Players[0].Hand = []card{{ID: 1, Kind: "archery_attack"}}
+		testApply(t, g, 0, move{Action: "play", CardID: 1, Direction: direction})
+		if event := g.view(0).CombatEvents[0]; !slices.Equal(event.Targets, []int{1, 2, 3, 4, 5}) || g.PendingTarget != 1 {
+			t.Fatalf("方向 %q 应沿逆时针从下家起结算: %+v，待响应 %d", direction, event, g.PendingTarget)
+		}
+	}
+	// 连环传导从当前回合角色的下家起按座位号递增。
+	g := threeVThreeBattle()
+	g.Turn = 2
+	for i := range g.seatCount() {
+		g.Players[i].Chained = true
+	}
+	g.damage(0, 2, 1, "fire")
+	var hurt []int
+	for _, event := range g.CombatEvents {
+		if event.Type == "damage" {
+			hurt = append(hurt, event.Target)
+		}
+	}
+	if !slices.Equal(hurt, []int{2, 3, 4, 5, 0, 1}) {
+		t.Fatalf("连环传导应沿逆时针进行: %v", hurt)
+	}
+	// 改判沿行动顺序询问，当前回合角色的下家先于上家发动鬼才。
+	g = threeVThreeBattle()
+	g.Turn = 2
+	g.Players[4].Role, g.Players[0].Role = "simayi", "simayi"
+	g.Players[4].Hand = []card{{ID: 41, Kind: "jink", Suit: heart, Rank: 5}}
+	g.Players[0].Hand = []card{{ID: 1, Kind: "jink", Suit: heart, Rank: 6}}
+	g.Deck = []card{{ID: 9, Kind: "slash", Suit: spade, Rank: 9}}
+	judged, ok := g.judge(2, "red")
+	if !ok || judged.ID != 41 || len(g.Players[0].Hand) != 1 || len(g.Players[4].Hand) != 0 {
+		t.Fatalf("4 号位应先于 1 号位改判: %+v", judged)
 	}
 }
 
@@ -372,11 +414,12 @@ func TestCombatAreaUsesActualTargetsAndResolutionOrder(t *testing.T) {
 	g.Players[3].Hand = []card{{ID: 3, Kind: "slash"}}
 	g.Players[2].Dead = true
 	g.Players[4].Role = "zhurong"
-	testApply(t, g, 0, move{Action: "play", CardID: 1, Direction: "counterclockwise"})
+	// 顺时针从使用者的上家起按座位号递减：5、4（阵亡）、3、2（阵亡）、1。
+	testApply(t, g, 0, move{Action: "play", CardID: 1, Direction: "clockwise"})
 	for _, seat := range []int{0, 5, 3} {
 		event := g.view(seat).CombatEvents[0]
 		if event.Type != "area" || event.Card != "savage_assault" || event.Source != 0 || !slices.Equal(event.Targets, []int{5, 3, 1}) {
-			t.Fatalf("席位 %d 应看到相同的合法目标和逆时针顺序: %+v", seat, event)
+			t.Fatalf("席位 %d 应看到相同的合法目标和顺时针顺序: %+v", seat, event)
 		}
 	}
 	testApply(t, g, 5, move{Action: "play", CardID: 2})
@@ -522,81 +565,12 @@ func TestThreeVThreeIgnoresLegacyDeadline(t *testing.T) {
 	}
 }
 
-func TestThreeVThreeTimeoutRules(t *testing.T) {
-	t.Run("存活人数优先", func(t *testing.T) {
-		g := threeVThreeBattle()
-		g.Players[5].Dead = true
-		for _, i := range []int{0, 2, 4} {
-			g.Players[i].HP = 1
-		}
-		g.finishThreeVThreeOnTime()
-		if g.Winner != 0 {
-			t.Fatal("暖方存活人数更多，应获胜")
-		}
-	})
-	t.Run("同人数比较体力损失", func(t *testing.T) {
-		g := threeVThreeBattle()
-		g.Players[0].HP--
-		g.finishThreeVThreeOnTime()
-		if g.Winner != 1 {
-			t.Fatal("冷方损失体力更少，应获胜")
-		}
-	})
-	t.Run("到时后在当前轮结束时裁定", func(t *testing.T) {
-		g := threeVThreeBattle()
-		g.Turn, g.ThreeVThree.OvertimeAt = 2, time.Now().Add(-time.Second).UnixMilli()
-		if g.threeVThreeExpired(time.Now()) {
-			t.Fatal("应允许在加时内完成当前轮")
-		}
-		if err := g.apply(g.Turn, move{Action: "end"}); err != nil {
-			t.Fatal(err)
-		}
-		if g.Phase != playing || g.Turn != 3 || g.ThreeVThree.Round != 1 {
-			t.Fatalf("轮中到时应继续本轮，当前轮到 %d，第 %d 轮", g.Turn, g.ThreeVThree.Round)
-		}
-		g.Turn = 5
-		if err := g.apply(g.Turn, move{Action: "end"}); err != nil {
-			t.Fatal(err)
-		}
-		if view := g.view(0); view.Phase != finished || !view.ThreeVThree.TimedOut || view.WinnerTeam != nil || view.Won {
-			t.Fatal("轮末同分应判平局，所有玩家均无获胜标记")
-		}
-	})
-	t.Run("满五分钟加时后读取即结算", func(t *testing.T) {
-		g := threeVThreeBattle()
-		g.Code, g.Version, g.Revision = "ABC234", roomVersion, 8
-		g.ThreeVThree.OvertimeAt = time.Now().Add(-threeVThreeOvertime - time.Second).UnixMilli()
-		g.Players[0].HP--
-		db, err := openDatabase(t.Context(), t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer db.Close()
-		data, err := json.Marshal(g)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.ExecContext(t.Context(), `INSERT INTO users(id, name, login_name, salt, password_hash)
-			VALUES (1, '玩家', 'player', x'00', x'00');
-			INSERT INTO rooms(code, state) VALUES ('ABC234', ?);
-			INSERT INTO room_seats VALUES (1, 'ABC234', 0);`, data); err != nil {
-			t.Fatal(err)
-		}
-		account := user{ID: 1}
-		req := httptest.NewRequest(http.MethodGet, "/api/room", nil)
-		req.Header.Set("If-None-Match", `"ABC234-8-0"`)
-		res := httptest.NewRecorder()
-		if err := (&server{db: db}).currentRoom(res, req, account); err != nil {
-			t.Fatal(err)
-		}
-		if res.Code != http.StatusOK || res.Header().Get("ETag") != `"ABC234-9-0"` {
-			t.Fatal("超时后读取应返回新的版本")
-		}
-		stored, _, err := findMembership(t.Context(), db, account)
-		if err != nil || stored == nil || stored.Phase != finished || stored.Winner != 1 || !stored.ThreeVThree.TimedOut {
-			t.Fatal("加时结束应保存限时裁定结果", err)
-		}
-	})
+func TestThreeVThreeKeepsLegacyTimeoutResult(t *testing.T) {
+	g := threeVThreeBattle()
+	g.Phase, g.Winner, g.ThreeVThree.TimedOut = finished, -1, true
+	if view := g.view(0); !view.ThreeVThree.TimedOut || view.WinnerTeam != nil || view.Won {
+		t.Fatal("旧版已经结算的平局应可正常查看")
+	}
 }
 
 func TestUpgradeRoomSeatsPreservesExistingMembership(t *testing.T) {

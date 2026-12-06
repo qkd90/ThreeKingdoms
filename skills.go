@@ -96,6 +96,16 @@ func (g *room) advancePending() {
 	for len(g.PendingQueue) > 0 {
 		next := g.PendingQueue[0]
 		g.PendingQueue = g.PendingQueue[1:]
+		if next.ShifeiDodge {
+			if g.alive(next.Target) {
+				g.setPending(next)
+				g.announceSkill(next.Target, "shifei")
+				g.recordCombat(combatEvent{Source: next.Target, Target: next.Source, Card: "jink", Suit: "none", Skill: "shifei", Response: true})
+				g.finishDodge(next.Target)
+				return
+			}
+			continue
+		}
 		if next.Kind == "skill-prompt" && next.SkillPrompt != nil {
 			spec := *next.SkillPrompt
 			g.Pending = false
@@ -424,6 +434,7 @@ func (g *room) resetPending() {
 	g.PendingDeclared = ""
 	g.PendingNullCount = 0
 	g.PendingNullPasses = 0
+	g.GroupNullPasses = 0
 	g.PendingNullJudge = false
 	g.PendingNullCaster, g.PendingNullPlayed = 0, nil
 }
@@ -477,7 +488,7 @@ func (g *room) startNullify(source, aim int, kind string) bool {
 	if aim == source {
 		first = g.nextSeat(aim)
 	}
-	target := g.nextNullifier(first)
+	target := g.nextNullifier(first, kind)
 	if target < 0 {
 		return false
 	}
@@ -485,9 +496,13 @@ func (g *room) startNullify(source, aim int, kind string) bool {
 	return true
 }
 
-func (g *room) nextNullifier(seat int) int {
+func (g *room) nextNullifier(seat int, kind string) int {
+	passes := g.PendingNullPasses
+	if isGroupTrick(kind) {
+		passes |= g.GroupNullPasses
+	}
 	for range g.seatCount() {
-		if g.PendingNullPasses&(1<<seat) == 0 && g.canNullify(seat) {
+		if passes&(1<<seat) == 0 && g.canNullify(seat) {
 			return seat
 		}
 		seat = g.nextSeat(seat)
@@ -497,7 +512,7 @@ func (g *room) nextNullifier(seat int) int {
 
 func (g *room) continueNullify(seat int) {
 	g.PendingNullPasses |= 1 << seat
-	if target := g.nextNullifier(g.nextSeat(seat)); target >= 0 {
+	if target := g.nextNullifier(g.nextSeat(seat), g.PendingDeclared); target >= 0 {
 		g.PendingTarget = target
 		return
 	}
@@ -545,6 +560,9 @@ func (g *room) startTrick(source, target int, kind string, continued ...bool) {
 }
 
 func (g *room) startAreaTrick(source int, kind string, victims []int) {
+	if isGroupTrick(kind) {
+		g.GroupNullPasses = 0
+	}
 	var specs []pendingState
 	if len(victims) > 1 {
 		for target := range g.seatCount() {
@@ -664,6 +682,7 @@ func (g *room) resolveNullify() {
 
 // startAmazingGrace 按从出牌者起的席号顺序安排目标的无懈与选牌。
 func (g *room) startAmazingGrace(source int, victims []int) {
+	g.GroupNullPasses = 0
 	g.GracePool = nil
 	// 亮牌前合洗剩余牌和弃牌，剩在旧牌堆里的牌也会参与随机排序。
 	if len(g.Deck) < len(victims) {
@@ -678,7 +697,7 @@ func (g *room) startAmazingGrace(source int, victims []int) {
 	}
 	g.record(fmt.Sprintf("%s 亮出 %d 张牌", g.Players[source].Name, len(g.GracePool)))
 	if len(g.GracePool) > 0 {
-		g.recordCombat(combatEvent{Type: "pool", Source: source, Target: source, Card: "amazing_grace", Count: len(g.GracePool)})
+		g.recordCombat(combatEvent{Type: "pool", Source: source, Target: source, Card: "amazing_grace"}, g.GracePool...)
 	}
 	specs := make([]pendingState, 0, len(victims)*2)
 	if len(victims) > 1 && len(g.GracePool) > 0 {
@@ -1388,7 +1407,8 @@ func (g *room) applyDamage(step pendingState) {
 		g.record(p.Name + " 因属性伤害解除了连环状态")
 		if !propagated {
 			var chain []pendingState
-			order := threeVThreeOrder(g.Turn, true)
+			// 连环传导沿逆时针（行动顺序），3v3 从当前回合角色起询问。
+			order := threeVThreeOrder(g.Turn, false)
 			for offset := range g.seatCount() {
 				i := offset
 				if g.ThreeVThree != nil {
@@ -1788,7 +1808,8 @@ func (g *room) startDying(source, target int, after []pendingState) {
 		rest = append([]pendingState{g.currentSpec()}, rest...)
 	}
 	var specs []pendingState
-	order := threeVThreeOrder(g.Turn, true)
+	// 救援沿逆时针（行动顺序）询问：先濒死者，3v3 从当前回合角色起。
+	order := threeVThreeOrder(g.Turn, false)
 	for i := range g.seatCount() {
 		seat := (target + i) % g.seatCount()
 		if g.ThreeVThree != nil {
@@ -2151,6 +2172,10 @@ func (g *room) pickAreaCard(source int, choice string) error {
 
 func (g *room) resolveAreaPick(source, target int, kind string, c card, fromHand bool) {
 	p := &g.Players[target]
+	if kind == "shifei" && len(g.PendingQueue) > 0 {
+		// 纵玄等技能由弃牌触发，先结算这些技能，再将原响应视为打出闪。
+		g.PendingQueue[0].ShifeiDodge = true
+	}
 	if kind == "buyi" {
 		g.revealBuyi(source, target, c)
 		return
@@ -2210,14 +2235,6 @@ func (g *room) resolveAreaPick(source, target int, kind string, c card, fromHand
 	if kind == "duliang" {
 		g.askPrompt(promptSpec{Key: "duliang", Name: "督粮", Text: "选择令该角色现在看牌或下回合多摸", Seat: source,
 			Source: source, Aim: target, Options: []string{"查看并获得基本牌", "下回合多摸一张"}})
-	}
-	if kind == "shifei" && len(g.PendingQueue) > 0 {
-		g.announceSkill(source, "shifei")
-		saved := g.PendingQueue[0]
-		g.PendingQueue = g.PendingQueue[1:]
-		g.setPending(saved)
-		g.recordCombat(combatEvent{Source: source, Target: saved.Source, Card: "jink", Suit: "none", Skill: "shifei", Response: true})
-		g.finishDodge(source)
 	}
 	if kind == "zhenjun" {
 		remaining, nonEquipment := g.PendingDamage-1, g.PendingGuard
@@ -2410,7 +2427,8 @@ func (g *room) judge(seat int, want string) (card, bool) {
 	if !ok {
 		return card{}, false
 	}
-	order := threeVThreeOrder(g.Turn, true)
+	// 改判沿逆时针（行动顺序）询问，3v3 从当前回合角色起。
+	order := threeVThreeOrder(g.Turn, false)
 	for offset := range g.seatCount() {
 		i := offset
 		if g.ThreeVThree != nil {

@@ -231,9 +231,9 @@ func (g *room) yijiang2015Active(seat, target int, id string, selected []card) {
 		}
 	case "huaiyi":
 		p.UsedSkills = append(p.UsedSkills, id)
+		g.recordCombat(combatEvent{Type: "reveal", Source: seat, Target: seat, Skill: id, Detail: "展示全部手牌"}, p.Hand...)
 		var options []string
 		for _, c := range p.Hand {
-			g.recordCombat(combatEvent{Type: "reveal", Source: seat, Target: seat, Skill: id, Card: c.Kind, Suit: c.suit(), Rank: c.rank()})
 			color := g.colorOf(seat, c)
 			if !slices.Contains(options, color) {
 				options = append(options, color)

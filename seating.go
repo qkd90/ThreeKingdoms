@@ -5,7 +5,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"time"
 )
 
 var teamNames = [...]string{"暖方", "冷方"}
@@ -31,17 +30,7 @@ func (g *room) seatOf(id int64) int {
 	return slices.IndexFunc(g.Players[:g.seatCount()], func(p player) bool { return p.ID == id })
 }
 
-// teamSeat 返回阵营里座位号最小的席位，用作胜负记录里的代表席位。
-func (g *room) teamSeat(team int) int {
-	for i := range g.seatCount() {
-		if g.teamIndex(i) == team {
-			return i
-		}
-	}
-	return -1
-}
-
-// seatMembers 开局分座，分座后席位下标加一即座位号，行动顺序从一号位起顺时针递增。
+// seatMembers 开局分座，分座后席位下标加一即座位号，座位号沿逆时针（行动顺序）递增，从一号位开始行动。
 // 两方各掷一次骰子，点数大的一方坐单号位并先出，平点重掷；先出牌有优势，
 // 由掷骰决定归属。各方成员在己方席位内随机排列。虎牢关的吕布固定守末席，
 // 按官方规则由联军一号位先行动，因此不掷骰，只打乱联军的座位。
@@ -100,19 +89,10 @@ func rollDice() [2]int {
 	return [2]int{rand.IntN(6) + 1, rand.IntN(6) + 1}
 }
 
-// closeThreeVThreeRound 行动回到本轮起点时进入下一轮。常规时间已到，则在当前轮结束时裁定。
+// closeThreeVThreeRound 行动跨过末席、回到较小的席位号时进入下一轮。
 func (g *room) closeThreeVThreeRound(seat int) {
-	m := g.ThreeVThree
-	if next := g.nextAliveSeat(seat); next < 0 || next > seat {
-		return
-	}
-	m.Round++
-	now := g.DebugPausedAt
-	if now == 0 {
-		now = time.Now().UnixMilli()
-	}
-	if m.OvertimeAt != 0 && now >= m.OvertimeAt {
-		g.finishThreeVThreeOnTime()
+	if next := g.nextAliveSeat(seat); next >= 0 && next <= seat {
+		g.ThreeVThree.Round++
 	}
 }
 

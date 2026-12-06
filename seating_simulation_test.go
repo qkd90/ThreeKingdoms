@@ -8,7 +8,7 @@ import (
 )
 
 // seatRulePool 选用标准包武将，精确核对行动顺序：标准包没有额外回合，也没有跳过整个回合的技能，
-// 因此每次交接都应轮到顺时针的下一名存活角色。
+// 因此每次交接都应轮到下一名存活角色，即沿逆时针（行动顺序）按座位号递增。
 var seatRulePool = func() []string {
 	var pool []string
 	for _, role := range roles {
@@ -119,9 +119,39 @@ func expectedTurn(g *room, mode string, before simTurn) int {
 	return g.nextAliveSeat(before.seat)
 }
 
+// areaProblem 核对群体锦囊的结算方向。结算和出牌一样沿逆时针即座位号递增：五谷丰登和 3v3 的群体锦囊
+// 从出牌者所在席位起算，3v3 另可选顺时针；其余模式的南蛮入侵、万箭齐发和桃园结义从一号位起算。
+func areaProblem(g *room, event combatEvent, mode string) string {
+	switch event.Card {
+	case "savage_assault", "archery_attack", "god_salvation", "amazing_grace":
+	default:
+		return ""
+	}
+	n := g.seatCount()
+	start := 0
+	if event.Card == "amazing_grace" || mode == "3v3" {
+		start = event.Source
+	}
+	// 沿该方向走过一圈，留下事件里出现的席位，顺序应与事件完全一致。
+	keep := func(step int) []int {
+		var kept []int
+		for offset := range n {
+			if seat := ((start+step*offset)%n + n) % n; slices.Contains(event.Targets, seat) {
+				kept = append(kept, seat)
+			}
+		}
+		return kept
+	}
+	if slices.Equal(keep(1), event.Targets) || mode == "3v3" && event.Card != "amazing_grace" && slices.Equal(keep(-1), event.Targets) {
+		return ""
+	}
+	return fmt.Sprintf("%d 号位使用「%s」的结算顺序为 %v", event.Source+1, event.Card, event.Targets)
+}
+
 // simOutcome 是一局模拟的结果。FirstWon 为 1 表示先手方获胜，0 表示落败，-1 表示平局或未能打完。
 type simOutcome struct {
 	FirstWon  int
+	AreaCards int    // 已核对结算方向的群体锦囊次数
 	Problem   string // 未能打完的原因
 	Violation bool   // 原因是否违反座位规则；其余中断与座位无关，单独列出
 }
@@ -169,16 +199,16 @@ func simulateSeatingGame(mode string, trial, difficulty int) (out simOutcome) {
 	if problem := seatRuleProblem(g, lobby); problem != "" {
 		return fail(true, "开战后违规: %s", problem)
 	}
-	first, wraps := g.First, 0
+	first, wraps, areaCards := g.First, 0, 0
 	for steps := 0; steps < 9000; steps++ {
 		if g.Phase == finished {
 			switch {
 			case g.Winner < 0:
-				return simOutcome{FirstWon: -1}
+				return simOutcome{FirstWon: -1, AreaCards: areaCards}
 			case g.teamIndex(g.Winner) == first:
-				return simOutcome{FirstWon: 1}
+				return simOutcome{FirstWon: 1, AreaCards: areaCards}
 			default:
-				return simOutcome{}
+				return simOutcome{AreaCards: areaCards}
 			}
 		}
 		if problem := seatRuleProblem(g, lobby); problem != "" {
@@ -214,8 +244,19 @@ func simulateSeatingGame(mode string, trial, difficulty int) (out simOutcome) {
 		if !g.alive(seat) {
 			return fail(true, "第 %d 步等待已阵亡的 %d 号位行动", steps, seat+1)
 		}
+		// 只看这一步新产生的牌桌事件，核对群体锦囊的结算方向。
+		g.CombatEvents = nil
 		if err := g.stepAI(seat, difficulty); err != nil {
 			return fail(false, "电脑动作被拒绝: %v", err)
+		}
+		for _, event := range g.CombatEvents {
+			if event.Type != "area" {
+				continue
+			}
+			if problem := areaProblem(g, event, mode); problem != "" {
+				return fail(true, "第 %d 步结算方向违规: %s，应沿逆时针", steps, problem)
+			}
+			areaCards++
 		}
 		if g.TurnNumber == before.number || g.Phase != playing {
 			continue
@@ -241,7 +282,8 @@ func simulateSeatingGame(mode string, trial, difficulty int) (out simOutcome) {
 }
 
 // TestSeatingRuleSimulation 每个模式按正式开局流程打若干净局，核对掷骰、交叉入座、
-// 一号位先出、按座位号顺时针交接和距离规则。与座位无关的对局中断单独列出，不计为规则违规。
+// 一号位先出、沿逆时针（座位号递增）交接、群体锦囊的结算方向和距离规则。
+// 与座位无关的对局中断单独列出，不计为规则违规。
 func TestSeatingRuleSimulation(t *testing.T) {
 	if testing.Short() {
 		t.Skip("座位与行动顺序的全局模拟")
@@ -251,6 +293,7 @@ func TestSeatingRuleSimulation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			var violations, interrupted [][2]string
 			var dice, result [3]int
+			areaCards := 0
 			for trial := range games {
 				outcome := simulateSeatingGame(mode, trial, aiStandard+trial%3)
 				if outcome.Problem != "" {
@@ -263,6 +306,7 @@ func TestSeatingRuleSimulation(t *testing.T) {
 					continue
 				}
 				result[outcome.FirstWon+1]++
+				areaCards += outcome.AreaCards
 			}
 			// 另外重复开局，统计掷骰让哪一方先出。
 			for range 400 {
@@ -279,8 +323,8 @@ func TestSeatingRuleSimulation(t *testing.T) {
 				t.Logf("%s 第 %s 局未能打完（与座位规则无关）: %s", mode, v[0], v[1])
 			}
 			// result 的下标是 FirstWon+1：0 平局、1 先手方落败、2 先手方获胜。
-			t.Logf("%s：打完 %d/%d 局，规则违规 %d 处；先手方胜 %d、负 %d、平 %d；重复开局 400 次，暖方先出 %d 次、冷方先出 %d 次",
-				mode, result[0]+result[1]+result[2], games, len(violations), result[2], result[1], result[0], dice[0], dice[1])
+			t.Logf("%s：打完 %d/%d 局，规则违规 %d 处，核对群体锦囊结算 %d 次；先手方胜 %d、负 %d、平 %d；重复开局 400 次，暖方先出 %d 次、冷方先出 %d 次",
+				mode, result[0]+result[1]+result[2], games, len(violations), areaCards, result[2], result[1], result[0], dice[0], dice[1])
 		})
 	}
 }

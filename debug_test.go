@@ -23,7 +23,7 @@ func TestRoomDebugControls(t *testing.T) {
 	owner, guest := user{ID: 1}, user{ID: 2}
 	state := room{
 		Version: roomVersion, Code: "ABC234", Revision: 1, Phase: playing, OwnerID: owner.ID, Turn: 2, TurnNumber: 2,
-		ThreeVThree: &threeVThree{Round: 1, OvertimeAt: time.Now().Add(time.Minute).UnixMilli()},
+		ThreeVThree: &threeVThree{Round: 1},
 		Players: [seatLimit]player{
 			{ID: guest.ID, Name: "客人", Role: "guanyu", HP: 4, MaxHP: 4},
 			{ID: computerID, Role: "xiahoudun", HP: 4, MaxHP: 4},
@@ -173,38 +173,30 @@ func TestRoomDebugControls(t *testing.T) {
 	}
 }
 
-func TestPausedDebugThreeVThreeRoundKeepsClock(t *testing.T) {
+func TestPausedDebugThreeVThreeCanAdvanceRound(t *testing.T) {
 	pausedAt := time.Now().Add(-time.Hour)
 	state := room{Phase: playing, Turn: 5, DebugEnabled: true, DebugPausedAt: pausedAt.UnixMilli(),
-		ThreeVThree: &threeVThree{Round: 1, OvertimeAt: pausedAt.Add(time.Minute).UnixMilli()}}
+		ThreeVThree: &threeVThree{Round: 1}}
 	for i := range state.Players {
 		state.Players[i] = player{ID: int64(i + 1), Role: "zhangfei", HP: 4, MaxHP: 4}
 	}
-	// 末位结束后回到一号位即进入下一轮，暂停期间按暂停时刻判断是否到时。
-	if seat := state.nextTurnSeat(5); seat != 0 || state.Phase != playing || state.ThreeVThree.Round != 2 {
-		t.Fatal("暂停期间手动进入下一轮不应消耗剩余的 3v3 时间")
+	if seat := state.nextTurnSeat(5); seat != 0 || state.Phase != playing || state.ThreeVThree.Round != 2 ||
+		state.DebugPausedAt != pausedAt.UnixMilli() {
+		t.Fatal("调试中手动交接回合应计入下一轮并保持暂停")
 	}
 }
 
-func TestDebugPauseKeepsThreeVThreeTime(t *testing.T) {
+func TestDebugDisableResumesThreeVThree(t *testing.T) {
 	start := time.Unix(1800000000, 0)
 	state := room{Phase: playing, DebugEnabled: true, OwnerID: 1,
-		Players: [seatLimit]player{{ID: 1}}, ThreeVThree: &threeVThree{OvertimeAt: start.Add(30 * time.Second).UnixMilli()}}
+		Players: [seatLimit]player{{ID: 1}}, ThreeVThree: &threeVThree{Round: 1}}
 	if err := state.applyDebug(0, move{Action: "debug-pause"}, start, aiStandard); err != nil {
 		t.Fatal(err)
 	}
-	resume := start.Add(time.Hour)
-	if state.threeVThreeExpired(resume) {
-		t.Fatal("3v3 暂停期间不能因为超时结算")
-	}
-	if err := state.applyDebug(0, move{Action: "debug-disable"}, resume, aiStandard); err != nil {
+	if err := state.applyDebug(0, move{Action: "debug-disable"}, start.Add(time.Hour), aiStandard); err != nil {
 		t.Fatal(err)
 	}
-	if state.DebugEnabled || state.DebugPausedAt != 0 || state.ThreeVThree.OvertimeAt != resume.Add(30*time.Second).UnixMilli() {
-		t.Fatal("关闭调试模式时应恢复原有的剩余时间")
-	}
-	deadline := resume.Add(30*time.Second + threeVThreeOvertime)
-	if state.threeVThreeExpired(deadline.Add(-time.Millisecond)) || !state.threeVThreeExpired(deadline) {
-		t.Fatal("恢复后应按延后的最终时限结算")
+	if state.DebugEnabled || state.DebugPausedAt != 0 || state.Phase != playing || state.ThreeVThree.Round != 1 {
+		t.Fatal("关闭调试模式后应恢复当前轮")
 	}
 }

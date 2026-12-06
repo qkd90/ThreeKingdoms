@@ -575,9 +575,7 @@ func init() {
 			}
 		}
 		p.HuiminTargets = seats
-		for _, c := range p.Huimin {
-			g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Skill: "huimin"})
-		}
+		g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: a.Seat, Skill: "huimin", Detail: "展示选中的手牌"}, p.Huimin...)
 		g.askHuiminPick(a.Seat)
 	}})
 	registerPrompt("huimin-pick", promptHandler{Resolve: func(g *room, a promptAnswer) {

@@ -67,10 +67,6 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		g.record("房主已暂停对局")
 	case "debug-resume", "debug-disable":
 		if g.DebugPausedAt != 0 {
-			if m := g.ThreeVThree; m != nil && m.OvertimeAt != 0 {
-				// 暂停期间不计入常规时长或加时。
-				m.OvertimeAt += max(0, now.UnixMilli()-g.DebugPausedAt)
-			}
 			g.DebugPausedAt = 0
 			g.record("房主已继续对局")
 		}
