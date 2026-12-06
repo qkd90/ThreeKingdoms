@@ -64,8 +64,8 @@ func TestAINiepanCanKeepItForWhenCardsCannotSave(t *testing.T) {
 }
 
 func TestSkillsRoleCatalog(t *testing.T) {
-	if len(roles) != 144 {
-		t.Fatalf("武将数量为 %d，期望 144", len(roles))
+	if len(roles) != 148 {
+		t.Fatalf("武将数量为 %d，期望 148", len(roles))
 	}
 	ids := make(map[string]bool, len(roles))
 	packs := make(map[string]int)
@@ -91,8 +91,8 @@ func TestSkillsRoleCatalog(t *testing.T) {
 	if packs["standard"] != 28 {
 		t.Errorf("标准包包含 %d 名武将，期望 28 名", packs["standard"])
 	}
-	if packs["jie"] != 10 || packs["sp"] != 1 {
-		t.Errorf("界限突破 %d 名、SP %d 名，期望 10 名与 1 名", packs["jie"], packs["sp"])
+	if packs["jie"] != 14 || packs["sp"] != 1 {
+		t.Errorf("界限突破 %d 名、SP %d 名，期望 14 名与 1 名", packs["jie"], packs["sp"])
 	}
 	for pack, want := range map[string]int{"wind": 9, "woods": 8, "fire": 8, "mountain": 8} {
 		if packs[pack] != want {

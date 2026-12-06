@@ -935,6 +935,8 @@ func (t aiTactics) play() move {
 						}
 					}
 				}
+			default:
+				score, _ = g.packSkillScore(t, option, selected, &m)
 			}
 			if score > bestScore {
 				best, bestScore = m, score

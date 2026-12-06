@@ -116,6 +116,24 @@ func (g *room) promptActions(seat int) []skillAction {
 	if len(options) == 0 {
 		options = []string{""}
 	}
+	p := &g.Players[seat]
+	available := p.Hand
+	if spec.Pool != nil {
+		available = spec.Pool
+	} else if spec.Equipment {
+		available = append(slices.Clone(p.Hand), p.equipment()...)
+	}
+	var cardCount, targetCount int
+	for _, c := range available {
+		if spec.AllowedCards == nil || slices.Contains(spec.AllowedCards, c.ID) {
+			cardCount++
+		}
+	}
+	for _, target := range spec.Eligible {
+		if g.alive(target) {
+			targetCount++
+		}
+	}
 	actions := make([]skillAction, 0, len(options))
 	for _, option := range options {
 		name := "发动「" + spec.Name + "」"
@@ -137,6 +155,9 @@ func (g *room) promptActions(seat int) []skillAction {
 		maxTargets, minTargets := spec.MaxTargets, spec.MinTargets
 		if n, ok := spec.OptionTargets[option]; ok {
 			maxTargets, minTargets = n, n
+		}
+		if action.Cards > cardCount || minTargets > targetCount {
+			continue
 		}
 		if maxTargets > 0 {
 			action.Aim = "eligible"

@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -46,14 +47,23 @@ func TestCombatDrawAndConvertedResponseViews(t *testing.T) {
 	g.Players[0].Hand = []card{attack}
 	testApply(t, &g, 0, move{Action: "play", CardID: attack.ID})
 	testApply(t, &g, 1, move{Action: "play", CardID: black.ID})
+	if len(g.Log) == 0 || g.Log[0] != "甄姬 从牌堆摸了 1 张牌" ||
+		!slices.Contains(g.Log, "曹操 对 甄姬 使用「杀」方块8") ||
+		!slices.Contains(g.Log, "甄姬 以「倾国」 打出 「闪」（原牌 「无中生有」黑桃7），响应「杀」（曹操）") {
+		t.Fatalf("战报应先只记摸牌张数，再展示公开的出牌和响应: %v", g.Log)
+	}
 	for seat := range 2 {
 		events := g.view(seat).CombatEvents
 		if len(events) != 3 {
 			t.Fatalf("应按顺序收到摸牌、杀和闪: %+v", events)
 		}
 		draw, play, reply := events[0], events[1], events[2]
-		if draw.Type != "draw" || draw.Count != 1 || draw.Source != -1 || draw.Target != 1^seat || draw.Card != "" || draw.Suit != "" || draw.Rank != 0 {
+		if draw.Type != "draw" || draw.Count != 1 || draw.Source != -1 || draw.Target != 1^seat ||
+			draw.Card != "" || len(draw.Cards) != 0 || draw.Suit != "" || draw.Rank != 0 {
 			t.Fatalf("摸牌应只公开实际张数及席位: %+v", draw)
+		}
+		if draw.DurationMS < 1600 {
+			t.Fatalf("应给牌堆飞牌和张数提示留出展示时间: %+v", draw)
 		}
 		if play.Card != "slash" || play.Source != 0^seat || play.Target != 1^seat || play.DurationMS <= draw.DurationMS || play.VoiceRole != "" {
 			t.Fatalf("杀应显示牌名、席位及出牌停留时间: %+v", play)
@@ -64,6 +74,40 @@ func TestCombatDrawAndConvertedResponseViews(t *testing.T) {
 		if want := []combatCardFace{{Kind: "ex_nihilo", Suit: spade, Rank: 7}}; !slices.Equal(reply.Cards, want) {
 			t.Fatalf("倾国应公开实际打出的无中生有牌面: %+v", reply)
 		}
+	}
+}
+
+func TestBattleLogUsesGeneralsForSkillsAndJudgments(t *testing.T) {
+	g := teamRoom("manchong", "jie_simayi", "sunquan", "jie_zhangliao")
+	for i := range g.seatCount() {
+		g.Players[i].ID = int64(i + 1)
+	}
+	for _, seat := range []int{1, 3} {
+		g.Players[seat].ID, g.Players[seat].Name = computerID, computerName
+	}
+	g.Phase = choosing
+	g.record("电脑已入席")
+	g.startGame()
+	attack := testCard("slash", diamond, 8)
+	g.Players[0].Hand = []card{attack, testCard("peach", heart, 3)}
+	g.Deck = []card{testCard("jink", diamond, 9)}
+	testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
+	testApply(t, &g, 1, move{Action: "accept"})
+	if _, ok := g.judge(3, "none"); !ok {
+		t.Fatal("界张辽应能完成判定")
+	}
+	log := g.view(0).Log
+	for _, line := range []string{
+		"满宠 对 界司马懿 使用「杀」方块8",
+		"界司马懿 发动「反馈」，获得 满宠 一张牌",
+		"界张辽 的判定牌为 方块9",
+	} {
+		if !slices.Contains(log, line) {
+			t.Fatalf("战报缺少 %q，实际 %v", line, log)
+		}
+	}
+	if slices.ContainsFunc(log, func(line string) bool { return strings.Contains(line, "电脑") }) {
+		t.Fatalf("两名同名电脑应各用自己的武将名，实际 %v", log)
 	}
 }
 
@@ -1048,6 +1092,9 @@ func TestSnatchChoosesOneFaceDownCardAfterReload(t *testing.T) {
 	if event.Type != "give" || event.Card != "" || event.Suit != "" || event.Rank != 0 {
 		t.Fatalf("顺走的手牌不应在公开战报中亮牌: %+v", event)
 	}
+	if !slices.Contains(reloaded.Log, "曹操 获得 张辽 的 1 张牌（「顺手牵羊」）") {
+		t.Fatalf("暗取手牌的战报应只显示来源、张数和生效牌名: %v", reloaded.Log)
+	}
 }
 
 func TestCombatEventCarriesSuitAndRank(t *testing.T) {
@@ -1084,7 +1131,7 @@ func TestCombatSpearShowsTwoPeachesAsOneSlash(t *testing.T) {
 	if len(g.Players[0].Hand) != 0 || g.Players[0].HP != 2 || !slices.Equal(g.Discard, []card{first, second}) {
 		t.Fatalf("两张桃应以原牌进入弃牌堆: %+v", g.Discard)
 	}
-	if !slices.Contains(g.Log, "甲 以「丈八蛇矛」将两张手牌当「杀」使用") {
+	if !slices.Contains(g.Log, "曹操 以「丈八蛇矛」 对 许褚 使用「杀」（原牌 「桃」红桃3、「桃」方块Q）") {
 		t.Fatalf("战报应记录丈八蛇矛当杀使用: %v", g.Log)
 	}
 	want := []combatCardFace{{Kind: "peach", Suit: heart, Rank: 3}, {Kind: "peach", Suit: diamond, Rank: 12}}

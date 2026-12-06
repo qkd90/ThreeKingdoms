@@ -1,11 +1,19 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"slices"
 	"time"
 )
+
+func saveDebugPreference(ctx context.Context, tx *sql.Tx, userID int64, enabled bool) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO user_settings(user_id, ai_delay_ms, debug_enabled)
+		VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET debug_enabled = excluded.debug_enabled`, userID, defaultAIDelayMS, enabled)
+	return err
+}
 
 func (g *room) canPlayWhilePaused(seat int) bool {
 	return g.DebugEnabled && g.DebugPausedAt != 0 && g.Phase == playing && !g.Closed &&
@@ -116,7 +124,7 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		target := &g.Players[action.Target]
 		// 调试发牌只设置手牌，保留当前响应与技能结算。
 		target.Hand = append(target.Hand, dealt...)
-		g.record(fmt.Sprintf("房主给 %s 发了 %d 张调试用牌", target.Name, len(dealt)))
+		g.record(fmt.Sprintf("房主给 %s 发了 %d 张调试用牌", target.battleLogName(), len(dealt)))
 		g.recordCombat(combatEvent{Type: "deal", Source: -1, Target: action.Target, Count: len(dealt)})
 	case "debug-step-response":
 		if g.Phase != playing || g.DebugPausedAt == 0 || !g.Pending || g.aiSeat() < 0 {
@@ -153,6 +161,7 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		if p.Role == role.ID {
 			return requestError{http.StatusConflict, "当前已使用该武将"}
 		}
+		previousName := p.battleLogName()
 		g.discardPublic(p.Fields...)
 		g.discardPublic(p.Buqu...)
 		// 保留普通牌区和当前阶段，武将牌及其技能状态按新武将初始化。
@@ -166,7 +175,7 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 			g.addIncarnations(seat, 2)
 			g.changeIncarnation(seat)
 		}
-		g.record(fmt.Sprintf("%s 将自己的武将更换为 %s", p.Name, role.Name))
+		g.record(fmt.Sprintf("%s 将自己的武将更换为 %s", previousName, role.Name))
 	default:
 		return requestError{http.StatusBadRequest, "未知的调试操作"}
 	}

@@ -40,6 +40,92 @@ func TestTrustedProxyOrigin(t *testing.T) {
 	}
 }
 
+func TestRoomAutoPassStopsAtLegalRescue(t *testing.T) {
+	db, err := openDatabase(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	app := &server{db: db}
+	state := testRoom("caocao", "zhangfei")
+	state.Code, state.Revision, state.OwnerID = "TEST23", 1, 1
+	state.Players[0].ID, state.Players[1].ID, state.Players[1].HP = 1, 2, 1
+	slash, peach := testCard("slash", spade, 7), testCard("peach", heart, 3)
+	state.Players[0].Hand = []card{slash, peach}
+	state.Players[1].Hand = []card{testCard("slash", club, 8)}
+	payload, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO users(id, name, login_name, salt, password_hash) VALUES
+		(1, '甲', 'player_a', X'00', X'00'), (2, '乙', 'player_b', X'00', X'00')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO rooms(code, state) VALUES (?, ?)`, state.Code, payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO room_seats(user_id, room_code, seat) VALUES (1, ?, 0), (2, ?, 1)`, state.Code, state.Code); err != nil {
+		t.Fatal(err)
+	}
+	call := func(account int64, revision int, action move) *roomView {
+		t.Helper()
+		action.Code, action.Revision = state.Code, revision
+		body, err := json.Marshal(action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/room/action", bytes.NewReader(body))
+		res := httptest.NewRecorder()
+		serve(func(w http.ResponseWriter, r *http.Request) error { return app.roomAction(w, r, user{ID: account}) })(res, req)
+		var response roomResponse
+		if err := json.Unmarshal(res.Body.Bytes(), &response); err != nil || res.Code != http.StatusOK || response.Room == nil {
+			t.Fatalf("%s 失败: %d %s", action.Action, res.Code, res.Body.String())
+		}
+		return response.Room
+	}
+	rescue := call(1, 1, move{Action: "play", CardID: slash.ID, Target: 1})
+	if rescue.PendingKind != "dying" || rescue.PendingTargetSeat != 0 || !rescue.Responding || rescue.AutoPass ||
+		len(rescue.Hand) != 1 || rescue.Hand[0].ID != peach.ID || !rescue.Hand[0].Playable {
+		t.Fatalf("自动跳过没有闪和救援牌的对手后，应保留本席的用桃选择: %+v", rescue)
+	}
+	var skips []string
+	for _, event := range rescue.CombatEvents {
+		if event.Type == "auto-pass" && event.Source == 1 {
+			skips = append(skips, event.Against)
+		}
+	}
+	if !slices.Equal(skips, []string{"strike", "dying"}) {
+		t.Fatalf("应按顺序展示自动跳过闪和求桃: %v", skips)
+	}
+	if retry := call(2, rescue.Revision, move{Action: "advance-ai"}); retry.Revision != rescue.Revision || retry.PendingTargetSeat != 0 {
+		t.Fatal("其他席位不能替拥有可用桃的玩家选跳过")
+	}
+	if saved := call(1, rescue.Revision, move{Action: "play", CardID: peach.ID}); saved.Pending || saved.Rival.HP != 1 {
+		t.Fatal("使用桃后应结束救援并恢复目标体力")
+	}
+
+	// 旧牌局可能已经保存了一次没有合法选择的求桃响应。
+	state.Revision = 20
+	state.Players[0].Hand = nil
+	state.Players[1].HP = 0
+	state.setPending(pendingState{Kind: "dying", Source: 0, Target: 1, Aim: 1})
+	state.PendingQueue = []pendingState{{Kind: "dying", Source: 0, Target: 0, Aim: 1}}
+	payload, err = json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE rooms SET state = ? WHERE code = ?`, payload, state.Code); err != nil {
+		t.Fatal(err)
+	}
+	completed := call(1, state.Revision, move{Action: "advance-ai"})
+	if completed.Pending || completed.Phase != finished || !completed.Rival.Dead {
+		t.Fatalf("重连后应推进只能放弃的求桃响应: %+v", completed)
+	}
+	if retry := call(2, state.Revision, move{Action: "advance-ai"}); retry.Revision != completed.Revision {
+		t.Fatal("重复推进同一版本只应返回已经结算的牌局")
+	}
+}
+
 func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
 	start := func() (*httptest.Server, *sql.DB, func()) {

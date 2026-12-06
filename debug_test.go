@@ -171,6 +171,103 @@ func TestRoomDebugControls(t *testing.T) {
 	if view.Phase != waiting || !view.DebugEnabled || view.DebugEnded {
 		t.Fatal("再战应沿用房间调试设置，并清理上一局的结算标记")
 	}
+	var preference bool
+	if err := db.QueryRow(`SELECT debug_enabled FROM user_settings WHERE user_id = ?`, owner.ID).Scan(&preference); err != nil || !preference {
+		t.Fatalf("牌桌开启调试后应记录到房主账号: %v", err)
+	}
+	call(owner, move{Action: "debug-disable"}, view.Revision, 200)
+	if err := db.QueryRow(`SELECT debug_enabled FROM user_settings WHERE user_id = ?`, owner.ID).Scan(&preference); err != nil || preference {
+		t.Fatalf("牌桌关闭调试后应更新房主账号: %v", err)
+	}
+}
+
+func TestDebugPreferenceFollowsAccount(t *testing.T) {
+	host, _ := startAdminServer(t, "")
+	owner, guest := adminClient(t, host), adminClient(t, host)
+	ownerLogin := map[string]string{"name": "test-debug-host", "password": "local-debug-test-pass"}
+	guestLogin := map[string]string{"name": "test-debug-guest", "password": "local-debug-test-pass"}
+	call := func(client *http.Client, method, path string, body any, want int) map[string]any {
+		t.Helper()
+		status, result := adminCall(t, client, host, method, path, body)
+		if status != want {
+			t.Fatalf("%s %s 返回 %d，预期 %d: %v", method, path, status, want, result)
+		}
+		return result
+	}
+	assertDebug := func(body map[string]any, key string, want bool) map[string]any {
+		t.Helper()
+		item, ok := body[key].(map[string]any)
+		if !ok || (item["debugEnabled"] == true) != want {
+			t.Fatalf("%s 的调试开关应为 %v: %v", key, want, item)
+		}
+		return item
+	}
+	call(owner, "POST", "/api/register", ownerLogin, 201)
+	call(guest, "POST", "/api/register", guestLogin, 201)
+	created := call(owner, "POST", "/api/room", map[string]string{"mode": "friend"}, 201)
+	owned := assertDebug(created, "room", false)
+	call(guest, "POST", "/api/room/join", map[string]any{"code": owned["code"]}, 200)
+	guestSettings := call(guest, "POST", "/api/settings", map[string]bool{"debugEnabled": true}, 200)
+	assertDebug(guestSettings, "user", true)
+	assertDebug(guestSettings, "room", false)
+	assertDebug(call(owner, "GET", "/api/session", nil, 200), "user", false)
+	ownerSettings := call(owner, "POST", "/api/settings", map[string]bool{"debugEnabled": true}, 200)
+	assertDebug(ownerSettings, "user", true)
+	owned = assertDebug(ownerSettings, "room", true)
+	assertDebug(call(guest, "GET", "/api/room", nil, 200), "room", true)
+	updated := assertDebug(call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": 3000, "aiDifficulty": aiExpert}, 200), "user", true)
+	if updated["aiDelayMs"] != float64(3000) || updated["aiDifficulty"] != float64(aiExpert) {
+		t.Fatal("AI 设置和调试开关应各自保存")
+	}
+	call(owner, "POST", "/api/room/action", map[string]any{"action": "end-game", "code": owned["code"], "revision": owned["revision"]}, 200)
+	call(owner, "POST", "/api/logout", map[string]any{}, 204)
+	owner = adminClient(t, host)
+	assertDebug(call(owner, "POST", "/api/login", ownerLogin, 200), "user", true)
+	assertDebug(call(owner, "GET", "/api/session", nil, 200), "user", true)
+	assertDebug(call(owner, "POST", "/api/room", map[string]any{"mode": "solo", "debugEnabled": false}, 201), "room", true)
+	closed := call(owner, "POST", "/api/settings", map[string]bool{"debugEnabled": false}, 200)
+	assertDebug(closed, "user", false)
+	owned = assertDebug(closed, "room", false)
+	call(owner, "POST", "/api/room/action", map[string]any{"action": "leave", "code": owned["code"], "revision": owned["revision"]}, 200)
+	assertDebug(call(owner, "POST", "/api/room", map[string]string{"mode": "3v3"}, 201), "room", false)
+	assertDebug(call(guest, "POST", "/api/room", map[string]string{"mode": "hulao"}, 201), "room", true)
+}
+
+func TestDebugPreferenceMigratesFromOwnedRoom(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	db, err := openDatabase(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `ALTER TABLE user_settings DROP COLUMN debug_enabled;
+		INSERT INTO users(id, name, login_name, salt, password_hash) VALUES
+			(1, '房主', 'host', X'00', X'00'), (2, '房客', 'guest', X'00', X'00');
+		INSERT INTO user_settings(user_id, ai_delay_ms, ai_difficulty) VALUES (1, 3200, 3);
+		INSERT INTO rooms(code, state) VALUES ('ABC234', CAST('{"OwnerID":1,"DebugEnabled":true,"Players":[{"ID":2},{"ID":1}]}' AS BLOB));
+		INSERT INTO room_seats(user_id, room_code, seat) VALUES (1, 'ABC234', 1), (2, 'ABC234', 0);`)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = openDatabase(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var owner, guest bool
+	var delay, difficulty int
+	if err := db.QueryRowContext(ctx, `SELECT debug_enabled, ai_delay_ms, ai_difficulty,
+		COALESCE((SELECT debug_enabled FROM user_settings WHERE user_id = 2), 0)
+		FROM user_settings WHERE user_id = 1`).Scan(&owner, &delay, &difficulty, &guest); err != nil {
+		t.Fatal(err)
+	}
+	if !owner || guest || delay != 3200 || difficulty != aiHell {
+		t.Fatalf("只继承房主的调试开关，并保留现有 AI 设置: %v %v %d %d", owner, guest, delay, difficulty)
+	}
 }
 
 func TestPausedDebugThreeVThreeCanAdvanceRound(t *testing.T) {

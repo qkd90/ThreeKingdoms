@@ -77,8 +77,12 @@
   color: #ffcab0; font-size: 13px; overflow-wrap: anywhere;
 }
 .turn-actions-row, .turn-actions-sub { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
-.turn-actions-row { gap: clamp(12px, 2.2vw, 30px); }
+.turn-actions-row { gap: clamp(5px, 1vw, 14px); max-width: 100%; }
 .turn-actions-row:not(:has(button:not([hidden]))), .turn-actions-sub:not(:has(button:not([hidden]))) { display: none; }
+.action-skills {
+  justify-content: safe center; max-width: min(100%, 560px); max-height: 76px;
+  padding: 2px 3px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
 .action-btn {
   min-width: 104px; padding: 7px 22px; border-radius: 3px; font-family: var(--font-display); font-size: 15px; font-weight: 700;
   letter-spacing: .16em; cursor: pointer; border: 1px solid #a9a092; outline: 1px solid #2a241f; color: #fff5e5;
@@ -92,6 +96,7 @@
 .action-btn.primary { border-color: #b8ad9b; background: linear-gradient(180deg, #706a61 0%, #46413b 48%, #302c28 52%, #504940 100%); }
 .action-btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #80786b, #514a41); }
 .action-btn:disabled { opacity: .45; cursor: not-allowed; }
+.action-skills .skill-btn { min-width: 0; max-width: 100%; padding-inline: 10px; letter-spacing: .03em; overflow-wrap: anywhere; }
 
 /* 全幅卡面 */
 .card-art img { filter: none; }

@@ -168,6 +168,7 @@ func (g *room) noteDiscarded(seat int, cards ...card) {
 	if g.Phase != playing || len(cards) == 0 || !g.alive(seat) {
 		return
 	}
+	g.packDiscard(seat, cards)
 	pool := make([]card, 0, len(cards))
 	for _, c := range cards {
 		if slices.ContainsFunc(g.Discard, func(discarded card) bool { return discarded.ID == c.ID }) {
@@ -300,19 +301,19 @@ func init() {
 		p := &g.Players[source]
 		p.QiaoshuoReady, p.QiaoshuoLost = win, !win
 		if win {
-			g.record(p.Name + " 因「巧说」可增减下一张牌的一个目标")
+			g.record(p.battleLogName() + " 因「巧说」可增减下一张牌的一个目标")
 		} else {
-			g.record(p.Name + " 因「巧说」本回合不能使用锦囊牌")
+			g.record(p.battleLogName() + " 因「巧说」本回合不能使用锦囊牌")
 		}
 	})
 	registerPindian("zhuikong", func(g *room, source, target int, _, _ card, win bool) {
 		p := &g.Players[target]
 		if win {
 			p.SelfOnlyTurn = g.TurnNumber + 1
-			g.record(p.Name + " 因「惴恐」本回合只能对自己使用牌")
+			g.record(p.battleLogName() + " 因「惴恐」本回合只能对自己使用牌")
 		} else {
 			p.ZhuikongNear = source + 1
-			g.record(p.Name + " 因「惴恐」本回合到 " + g.Players[source].Name + " 的距离视为 1")
+			g.record(p.battleLogName() + " 因「惴恐」本回合到 " + g.battleLogName(source) + " 的距离视为 1")
 		}
 	})
 	for _, key := range []string{"qiaoshuo", "zhuikong"} {
@@ -531,7 +532,7 @@ func init() {
 			p := &g.Players[a.Seat]
 			g.flip(a.Seat)
 			g.draw(a.Seat, a.Amount)
-			g.record(p.Name + " 因「峻刑」翻面")
+			g.record(p.battleLogName() + " 因「峻刑」翻面")
 		}
 	}})
 	registerPrompt("yuce", promptHandler{Resolve: func(g *room, a promptAnswer) {

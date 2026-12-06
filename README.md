@@ -10,7 +10,7 @@
 go run ./cmd/package-image
 ```
 
-当前版本打包后生成 `dist/jiangguan-v2.47.tar`，镜像名为 `jiangguan:v2.47`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+当前版本打包后生成 `dist/jiangguan-v2.55.tar`，镜像名为 `jiangguan:v2.55`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
@@ -20,7 +20,7 @@ go run ./cmd/package-image
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 ```
 
-脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.47`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
+脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.55`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
 
 局域网访问地址是 `http://<极空间局域网 IP>:28647`。
 
@@ -28,7 +28,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 
 从极空间打开游戏，进入牌桌后横放手机，页面会自动采用横屏布局。如果内置网页保持竖屏，点击牌桌顶部的「横屏对战」，页面会旋转 90 度。点「退出横屏」可恢复竖屏。选将时点中央的立绘卡片查看技能，再用面板底部的按钮锁定武将。
 
-对局中，点武将立绘下方的装备栏查看全部装备及效果。需要用自己的装备发动技能或响应时，也从这里选牌。手牌可横向滑动，出牌和响应按钮位于桌面牌旁。[手机横屏操作](wiki/总规则.md#手机横屏)
+对局中，点武将立绘下方的四格可查看武器、防具、+1 坐骑和 −1 坐骑的牌名及效果。需要用自己的装备发动技能或响应时，也从这里选牌。手牌可横向滑动，出牌和响应按钮位于桌面牌旁。[手机横屏操作](wiki/总规则.md#手机横屏)
 
 ## 好友如何从外网加入
 
@@ -43,7 +43,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v2.47 .
+docker build --platform linux/amd64 -t jiangguan:v2.55 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -64,9 +64,9 @@ docker compose -p jiangguan-duel up -d
 
 每个模式都有卡片式等待房间，按阵营入座，不指定位次。房主点「开始」后掷骰定先手并随机交叉分座，随后进入牌桌，候选武将显示在中央，周围各席显示选将进度和座位号。所有模式都由一号位开始，出牌和结算都沿逆时针、按座位号递增进行。[房间与选将](wiki/总规则.md#房间与选将) · [座位与行动顺序](wiki/总规则.md#座位与行动顺序)
 
-牌桌会依次展示摸牌、出牌、响应和伤害。中央提示使用武将名，同批公开牌一起摊开并显示花色和点数。群体锦囊先标出目标席位，再逐席显示结算。播放技能与阵亡台词时沿用对局设置的音效开关和音量。[牌桌动作与节奏](wiki/总规则.md#牌桌动作与节奏)
+牌桌会依次展示摸牌、出牌、响应和伤害。摸牌时牌背从牌堆飞向武将，并标出实际张数。中央提示使用武将名，同批公开牌一起摊开并显示花色和点数。群体锦囊先标出目标席位，再逐席显示结算。播放技能与阵亡台词时沿用对局设置的音效开关和音量。[牌桌动作与节奏](wiki/总规则.md#牌桌动作与节奏)
 
-对战中的武将、手牌和操作按钮在一屏内可见，战报打开后固定在最右侧。[牌桌布局](wiki/总规则.md#牌桌布局)
+对战中的武将、手牌和操作按钮在一屏内可见，战报打开后固定在最右侧。战报以武将名记录出牌、技能、判定和结算。[牌桌布局](wiki/总规则.md#牌桌布局)
 
 限定技可在技能规定的时机选择是否发动，放弃时保留次数。各模式优先完成濒死救援，再处理遗计等受伤后的技能。五谷丰登从出牌者开始按席号递增选牌，末席后回到首席。[限定技与锁定技](wiki/总规则.md#限定技与锁定技) · [伤害与濒死](wiki/总规则.md#伤害与濒死) · [攻击距离与响应](wiki/总规则.md#攻击距离与响应)
 

@@ -102,7 +102,7 @@ func (g *room) shangshi(seat int) {
 	}
 	g.announceSkill(seat, "shangshi")
 	g.draw(seat, want-len(p.Hand))
-	g.record(fmt.Sprintf("%s 发动「伤逝」，将手牌摸至 %d 张", p.Name, want))
+	g.record(fmt.Sprintf("%s 发动「伤逝」，将手牌摸至 %d 张", p.battleLogName(), want))
 }
 
 /* ---------- 旋风 ---------- */
@@ -123,7 +123,7 @@ func (g *room) xuanfeng(seat int) {
 			discarded++
 		}
 	}
-	g.record(fmt.Sprintf("%s 发动「旋风」，弃置了 %d 张牌", g.Players[seat].Name, discarded))
+	g.record(fmt.Sprintf("%s 发动「旋风」，弃置了 %d 张牌", g.battleLogName(seat), discarded))
 }
 
 /* ---------- 落英 ---------- */
@@ -154,7 +154,7 @@ func (g *room) luoying(owner int, cards ...card) {
 	}
 	g.announceSkill(seat, "luoying")
 	g.receiveCards(seat, picked...)
-	g.record(fmt.Sprintf("%s 发动「落英」，获得 %d 张梅花牌", g.Players[seat].Name, len(picked)))
+	g.record(fmt.Sprintf("%s 发动「落英」，获得 %d 张梅花牌", g.battleLogName(seat), len(picked)))
 }
 
 /* ---------- 酒诗 ---------- */
@@ -167,7 +167,7 @@ func (g *room) jiushiFlip(seat int) {
 	}
 	g.announceSkill(seat, "jiushi")
 	g.flip(seat)
-	g.record(p.Name + " 发动「酒诗」，翻至正面")
+	g.record(p.battleLogName() + " 发动「酒诗」，翻至正面")
 }
 
 /* ---------- 潜袭 ---------- */
@@ -184,14 +184,14 @@ func (g *room) qianxi(seat int) {
 	g.discardCards(seat, seat, c)
 	red := g.isRed(seat, c)
 	g.luoying(seat, c)
-	g.record(fmt.Sprintf("%s 发动「潜袭」，弃置 %s%s", p.Name, suitName(c.suit()), rankName(cardRank(c))))
+	g.record(fmt.Sprintf("%s 发动「潜袭」，弃置 %s%s", p.battleLogName(), suitName(c.suit()), rankName(cardRank(c))))
 	for _, other := range g.enemies(seat) {
 		if !g.alive(other) || g.distance(seat, other) != 1 {
 			continue
 		}
 		victim := &g.Players[other]
 		victim.QianxiTurn, victim.QianxiRed = g.TurnNumber+1, red
-		g.record(fmt.Sprintf("%s 本回合不能使用或打出%s色手牌", victim.Name, map[bool]string{true: "红", false: "黑"}[red]))
+		g.record(fmt.Sprintf("%s 本回合不能使用或打出%s色手牌", victim.battleLogName(), map[bool]string{true: "红", false: "黑"}[red]))
 		break
 	}
 }
@@ -248,7 +248,7 @@ func (g *room) jiezhi(skipped int) {
 		}
 		g.announceSkill(i, "jiezhi")
 		g.draw(i, 1)
-		g.record(g.Players[i].Name + " 发动「截辎」，摸一张牌")
+		g.record(g.battleLogName(i) + " 发动「截辎」，摸一张牌")
 	}
 }
 
@@ -263,7 +263,7 @@ func (g *room) fenji(seat int) {
 		}
 		g.announceSkill(i, "fenji")
 		g.loseHP(i, 1)
-		g.record(fmt.Sprintf("%s 发动「奋激」，令 %s 摸两张牌", g.Players[i].Name, g.Players[seat].Name))
+		g.record(fmt.Sprintf("%s 发动「奋激」，令 %s 摸两张牌", g.battleLogName(i), g.battleLogName(seat)))
 		g.draw(seat, 2)
 		return
 	}
@@ -280,7 +280,7 @@ func (g *room) jieweiFlip(seat int) {
 	g.removeCard(seat, c)
 	g.discardCards(seat, seat, c)
 	g.luoying(seat, c)
-	g.record(fmt.Sprintf("%s 发动「解围」，弃置「%s」并移动场上一张牌", p.Name, cardByID(c.Kind).Name))
+	g.record(fmt.Sprintf("%s 发动「解围」，弃置「%s」并移动场上一张牌", p.battleLogName(), cardByID(c.Kind).Name))
 }
 
 /* ---------- 举荐 ---------- */
@@ -314,12 +314,12 @@ func (g *room) jujian(seat int) {
 	switch {
 	case victim.FaceDown:
 		victim.FaceDown = false
-		g.record(fmt.Sprintf("%s 发动「举荐」，%s 复原武将牌", p.Name, victim.Name))
+		g.record(fmt.Sprintf("%s 发动「举荐」，%s 复原武将牌", p.battleLogName(), victim.battleLogName()))
 	case victim.HP < victim.MaxHP:
 		g.heal(target, 1)
-		g.record(fmt.Sprintf("%s 发动「举荐」，%s 回复 1 点体力", p.Name, victim.Name))
+		g.record(fmt.Sprintf("%s 发动「举荐」，%s 回复 1 点体力", p.battleLogName(), victim.battleLogName()))
 	default:
 		g.draw(target, 2)
-		g.record(fmt.Sprintf("%s 发动「举荐」，%s 摸两张牌", p.Name, victim.Name))
+		g.record(fmt.Sprintf("%s 发动「举荐」，%s 摸两张牌", p.battleLogName(), victim.battleLogName()))
 	}
 }

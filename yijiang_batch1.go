@@ -52,6 +52,11 @@ func (g *room) enterPlayPhase(seat int) {
 	if g.afterDrawPhase(seat) {
 		return
 	}
+	if spec, ok := g.packPhaseOffer("draw-end", seat); ok {
+		g.askPrompt(spec)
+		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-play-start", Target: seat})
+		return
+	}
 	p := &g.Players[seat]
 	if g.DrawCount > 0 && g.hasSkill(seat, "tongbo") && len(p.Shu) > 0 && len(p.Hand)+len(p.equipment()) > 0 &&
 		!slices.Contains(p.UsedSkills, "draw:tongbo") {
@@ -86,6 +91,7 @@ func (g *room) enterPlayPhase(seat int) {
 				specs = append(specs, promptSpec{Key: "jigong", Name: "急攻", Text: "可先摸两张牌，本回合手牌上限改为出牌阶段造成的伤害数",
 					Seat: seat, Source: seat, Skip: true})
 			}
+			specs = append(specs, g.packPhaseOffers("play-start", seat)...)
 			if len(specs) > 0 {
 				g.startPromptChain(specs)
 				g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-play-start", Target: seat})
@@ -143,6 +149,7 @@ func (g *room) zishouPrevents(source, target int) bool {
 
 // noteUsedCard 记录本回合使用过的手牌花色与类型，供精策结算。
 func (g *room) noteUsedCard(seat int, c card) {
+	g.packCardUsed(seat, c)
 	g.Players[seat].mark("used:"+cardNameKey(c.Kind), g.TurnNumber+1)
 	if g.Turn == seat && g.Phase == playing {
 		p := &g.Players[seat]
@@ -300,6 +307,7 @@ func (g *room) afterDamagePrompts(step pendingState, source, target, amount int)
 			specs = append(specs, spec)
 		}
 	}
+	specs = append(specs, g.packDamagePrompts(step)...)
 	g.startPromptChain(specs)
 }
 
@@ -312,7 +320,7 @@ func init() {
 			p := &g.Players[a.Seat]
 			p.PojunLeft = a.Amount
 			g.announceSkill(a.Seat, "pojun")
-			g.record(fmt.Sprintf("%s 发动「破军」，可将 %s 至多 %d 张牌移出游戏", p.Name, g.Players[a.Aim].Name, a.Amount))
+			g.record(fmt.Sprintf("%s 发动「破军」，可将 %s 至多 %d 张牌移出游戏", p.battleLogName(), g.battleLogName(a.Aim), a.Amount))
 			g.continuePojun(a.Seat, a.Aim)
 		},
 	})
@@ -341,14 +349,14 @@ func init() {
 				g.draw(a.Seat, 1)
 				p.NoSlash = true
 				p.JiangchiTurn = g.TurnNumber
-				g.record(p.Name + " 发动「将驰」，摸一张牌，本回合不能使用或打出【杀】")
+				g.record(p.battleLogName() + " 发动「将驰」，摸一张牌，本回合不能使用或打出【杀】")
 			} else {
 				g.removeCard(a.Seat, a.Cards[0])
 				g.discardCards(a.Seat, a.Seat, a.Cards[0])
 				g.onCardLost(a.Seat, a.Cards[0])
 				p.ExtraSlash++
 				p.SlashNoDistance = true
-				g.record(p.Name + " 发动「将驰」，弃一张牌，本回合【杀】次数 +1 且无距离限制")
+				g.record(p.battleLogName() + " 发动「将驰」，弃一张牌，本回合【杀】次数 +1 且无距离限制")
 			}
 			g.enterPlayPhase(a.Seat)
 		},
@@ -380,7 +388,7 @@ func init() {
 				p.ZishouTurn = g.TurnNumber
 				g.DrawCount += a.Amount
 				g.announceSkill(a.Seat, "zishou")
-				g.record(fmt.Sprintf("%s 发动「自守」，多摸 %d 张牌并防止本回合对其他角色造成的伤害", p.Name, a.Amount))
+				g.record(fmt.Sprintf("%s 发动「自守」，多摸 %d 张牌并防止本回合对其他角色造成的伤害", p.battleLogName(), a.Amount))
 			}
 			g.continueDrawPhase(a.Seat)
 		},
@@ -404,7 +412,7 @@ func init() {
 				return
 			}
 			g.announceSkill(a.Seat, "jingce")
-			g.record(fmt.Sprintf("%s 发动「精策」，摸 %d 张牌", g.Players[a.Seat].Name, a.Amount))
+			g.record(fmt.Sprintf("%s 发动「精策」，摸 %d 张牌", g.battleLogName(a.Seat), a.Amount))
 			g.draw(a.Seat, a.Amount)
 		},
 	})
@@ -417,7 +425,7 @@ func init() {
 			}
 			g.announceSkill(a.Seat, "quanji")
 			g.draw(a.Seat, 1)
-			g.record(g.Players[a.Seat].Name + " 发动「权计」，摸一张牌")
+			g.record(g.battleLogName(a.Seat) + " 发动「权计」，摸一张牌")
 			if len(g.Players[a.Seat].Hand) == 0 {
 				g.quanjiNext(a.Seat)
 				return
@@ -433,7 +441,7 @@ func init() {
 			c := a.Cards[0]
 			g.removeCard(a.Seat, c)
 			p.Fields = append(p.Fields, c)
-			g.record(fmt.Sprintf("%s 将一张手牌置于武将牌上，称为「权」（共 %d 张）", p.Name, len(p.Fields)))
+			g.record(fmt.Sprintf("%s 将一张手牌置于武将牌上，称为「权」（共 %d 张）", p.battleLogName(), len(p.Fields)))
 			g.quanjiNext(a.Seat)
 		},
 	})
@@ -450,7 +458,7 @@ func init() {
 			}
 			p.MaxHP--
 			p.HP = min(p.HP, p.MaxHP)
-			g.record(p.Name + " 发动觉醒技「自立」，减少 1 点体力上限并获得「排异」")
+			g.record(p.battleLogName() + " 发动觉醒技「自立」，减少 1 点体力上限并获得「排异」")
 			g.checkDeath(-1, a.Seat)
 		},
 	})
@@ -476,11 +484,11 @@ func init() {
 			g.Players[a.Seat].YaomingTurn = g.TurnNumber
 			g.announceSkill(a.Seat, "yaoming")
 			if a.Option == "弃牌" {
-				g.record(fmt.Sprintf("%s 发动「邀名」，弃置 %s 的一张手牌", g.Players[a.Seat].Name, g.Players[target].Name))
+				g.record(fmt.Sprintf("%s 发动「邀名」，弃置 %s 的一张手牌", g.battleLogName(a.Seat), g.battleLogName(target)))
 				g.randomDiscard(a.Seat, target)
 				return
 			}
-			g.record(fmt.Sprintf("%s 发动「邀名」，令 %s 摸一张牌", g.Players[a.Seat].Name, g.Players[target].Name))
+			g.record(fmt.Sprintf("%s 发动「邀名」，令 %s 摸一张牌", g.battleLogName(a.Seat), g.battleLogName(target)))
 			g.draw(target, 1)
 		},
 	})

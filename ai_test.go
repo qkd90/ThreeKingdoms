@@ -10,6 +10,40 @@ import (
 	"testing"
 )
 
+func TestAIBeigeConsidersAttackerAndVictimTeams(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		source, target int
+		invoke         bool
+	}{
+		{"队友杀敌", 0, 1, false},
+		{"敌方杀队友", 1, 0, true},
+		{"敌方内斗", 1, 3, false},
+		{"己方内斗", 0, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := teamRoom("manchong", "zhangfei", "caiwenji", "jie_zhangliao")
+			owner := &g.Players[2]
+			owner.ID, owner.Name = computerID, "电脑队友"
+			peach := testCard("peach", heart, 3)
+			cost := testCard("slash", diamond, 7)
+			judge := testCard("jink", spade, 2)
+			owner.Hand = []card{peach, cost}
+			g.Deck = []card{judge}
+
+			g.dealDamage(tc.source, tc.target, 1, "strike", true)
+			invoked := slices.Contains(g.Log, "蔡文姬 发动「悲歌」")
+			if tc.invoke {
+				if !invoked || !g.Players[tc.source].FaceDown || !slices.Equal(owner.Hand, []card{peach}) || len(g.Deck) != 0 {
+					t.Fatalf("悲歌应优先保留桃，并以黑桃判定令伤害来源翻面，战报 %v", g.Log)
+				}
+			} else if invoked || g.Players[tc.source].FaceDown || !slices.Equal(owner.Hand, []card{peach, cost}) || !slices.Equal(g.Deck, []card{judge}) {
+				t.Fatalf("本次伤害应跳过悲歌，无须弃牌或判定，战报 %v", g.Log)
+			}
+		})
+	}
+}
+
 func TestAIStandardChoosesBothCollateralTargets(t *testing.T) {
 	g := threeVThreeBattle()
 	g.Players[0].Hand = []card{testCard("collateral", club, 12)}
@@ -138,6 +172,18 @@ func TestAIFocusesSupportWhenChoosingAnAttack(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAIWushengSkipsWhenEveryEnemyHasKongcheng(t *testing.T) {
+	g := testRoom("guanyu", "zhugeliang")
+	material := testCard("jink", diamond, 2)
+	g.Players[0].Hand = []card{material}
+	if err := g.stepAI(0, aiStandard); err != nil {
+		t.Fatal(err)
+	}
+	if g.Turn != 1 || len(g.Players[0].Hand) != 1 || g.Players[0].Hand[0] != material {
+		t.Fatal("没有合法敌方目标时，电脑应保留方块牌并结束回合")
 	}
 }
 

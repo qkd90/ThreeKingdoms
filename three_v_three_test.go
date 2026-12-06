@@ -177,8 +177,17 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	if state.Phase != playing || state.ThreeVThree.Round != 1 {
 		t.Fatalf("六席锁定后应进入第一轮，状态为 %+v", state.ThreeVThree)
 	}
+	kingdoms := map[string]bool{}
 	for _, seat := range state.Seats {
-		if seat.MaxHP != roleByID(seat.Role).HP {
+		kingdoms[roleByID(seat.Role).Kingdom] = true
+	}
+	for _, seat := range state.Seats {
+		// 宗祚按场上势力数增加体力上限，属于武将技能而不是 3v3 的席位加成。
+		expected := roleByID(seat.Role).HP
+		if slices.ContainsFunc(roleByID(seat.Role).Skills, func(skill skillInfo) bool { return skill.ID == "zongzuo" }) {
+			expected += len(kingdoms)
+		}
+		if seat.MaxHP != expected {
 			t.Fatalf("3v3 所有席位平等，不应有额外体力: %+v", seat)
 		}
 	}

@@ -191,7 +191,7 @@ func init() {
 			if cardByID(kind).Name == a.Option {
 				p := &g.Players[a.Source]
 				p.JiaozhaoCard, p.JiaozhaoKind = a.CardID, kind
-				g.record(fmt.Sprintf("%s 为「矫诏」声明【%s】", g.Players[a.Seat].Name, a.Option))
+				g.record(fmt.Sprintf("%s 为「矫诏」声明【%s】", g.battleLogName(a.Seat), a.Option))
 				break
 			}
 		}
@@ -272,7 +272,7 @@ func init() {
 			g.removeCard(a.Seat, raw)
 			g.discardPublic(raw)
 			g.onCardLost(a.Seat, raw)
-			g.recordCombat(combatEvent{Source: a.Seat, Target: a.Targets[0], Skill: a.Tag, Card: c.Kind, Suit: c.suit(), Rank: c.rank()})
+			g.recordCombat(combatEvent{Source: a.Seat, Target: a.Targets[0], Skill: a.Tag, Card: c.Kind, Suit: c.suit(), Rank: c.rank()}, raw)
 			g.startAttack(a.Seat, a.Targets[0], &c)
 		}
 	}})

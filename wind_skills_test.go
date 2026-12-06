@@ -2,7 +2,6 @@ package main
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -156,7 +155,7 @@ func TestIronChainCardTogglesChainState(t *testing.T) {
 	if g.Players[1].Chained || g.Players[3].Chained {
 		t.Fatal("未指定的角色不应进入连环状态")
 	}
-	if !slices.ContainsFunc(g.Log, func(line string) bool { return strings.Contains(line, "对 甲、丙 使用「铁索连环」黑桃J") }) {
+	if !slices.Contains(g.Log, "曹操 对 曹操、司马懿 使用「铁索连环」黑桃J") {
 		t.Fatalf("战报应记录实体牌及两名目标: %v", g.Log)
 	}
 	chain = testCard("iron_chain", club, 12)
@@ -211,7 +210,7 @@ func TestIronChainRecastDrawsWithoutUsingTrick(t *testing.T) {
 		events[0].Rank != 12 || events[1].Type != "draw" || events[1].Count != 1 || events[1].Card != "" {
 		t.Fatalf("战斗事件应依次展示重铸牌面和摸牌张数: %+v", events)
 	}
-	if !slices.Contains(g.Log, "甲 重铸了「铁索连环」黑桃Q") {
+	if !slices.Contains(g.Log, "黄月英 重铸了「铁索连环」黑桃Q") {
 		t.Fatalf("战报应记录重铸牌面: %v", g.Log)
 	}
 	if err := g.apply(0, action); err == nil {

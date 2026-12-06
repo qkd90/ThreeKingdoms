@@ -17,7 +17,7 @@ func (g *room) exileCard(owner, by int, c card) bool {
 		return false
 	}
 	g.Exiled = append(g.Exiled, exiledCard{Card: c, Owner: owner, By: by})
-	g.record(fmt.Sprintf("%s 的「%s」被移出游戏", g.Players[owner].Name, cardByID(c.delayedKind()).Name))
+	g.record(fmt.Sprintf("%s 的「%s」被移出游戏", g.battleLogName(owner), cardByID(c.delayedKind()).Name))
 	g.recordCombat(combatEvent{Type: "move", Source: by, Target: owner, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Count: 1, Detail: "移出游戏"})
 	g.onCardLost(owner, c)
 	return true
@@ -34,7 +34,7 @@ func (g *room) returnExiled(by int) {
 			continue
 		}
 		g.receiveCards(entry.Owner, entry.Card)
-		g.record(fmt.Sprintf("%s 收回被移出游戏的「%s」", g.Players[entry.Owner].Name, cardByID(entry.Card.Kind).Name))
+		g.record(fmt.Sprintf("%s 收回被移出游戏的「%s」", g.battleLogName(entry.Owner), cardByID(entry.Card.Kind).Name))
 	}
 	g.Exiled = kept
 }

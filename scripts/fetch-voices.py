@@ -61,9 +61,13 @@ def mp3_seconds(data):
 
 
 def skill_names():
-    """skillCatalog：技能 ID → 技能名。"""
-    generals = (ROOT / "generals.go").read_text(encoding="utf-8")
-    return dict(re.findall(r'^\s*"?([a-z_0-9]+)"?\s*:\s*\{\s*ID:\s*"?[a-z_0-9]+"?,\s*Name:\s*"([^"]+)"', generals, re.MULTILINE))
+    """skillCatalog：技能 ID → 技能名，含各武将包用 registerPackSkills 登记的技能。"""
+    names = {}
+    pattern = r'^\s*"?([a-z_0-9]+)"?\s*:\s*\{\s*ID:\s*"?[a-z_0-9]+"?,\s*Name:\s*"([^"]+)"'
+    for path in sorted(ROOT.glob("*.go")):
+        for skill_id, skill_name in re.findall(pattern, path.read_text(encoding="utf-8"), re.MULTILINE):
+            names.setdefault(skill_id, skill_name)
+    return names
 
 
 def roster(names):
@@ -79,6 +83,14 @@ def roster(names):
         if entry is None:
             raise RuntimeError(f"一将成名名册里的 {m.group(1)} 没有技能")
         roles[m.group(1)] = (m.group(1), m.group(2), "yijiang", re.findall(r'"([a-z_0-9]+)"', entry.group(1)))
+    # 界限突破、SP 等后续武将包写在各自的批次文件里，包名是字面量或 packJie / packSP 常量。
+    pattern = r'general\("([a-z_0-9]+)",\s*"([^"]+)",\s*(?:"([a-z_]+)"|(packJie|packSP)),\s*"(?:wei|shu|wu|qun)",\s*"(?:male|female)",\s*\d+((?:,\s*"[a-z_0-9]+")+)\)'
+    for path in sorted(ROOT.glob("*.go")):
+        if path.name in ("generals.go", "yijiang_roster.go"):
+            continue
+        for m in re.finditer(pattern, path.read_text(encoding="utf-8")):
+            pack = m.group(3) or {"packJie": "jie", "packSP": "sp"}[m.group(4)]
+            roles[m.group(1)] = (m.group(1), m.group(2), pack, re.findall(r'"([a-z_0-9]+)"', m.group(5)))
     return [(role_id, name, pack, [(skill_id, names[skill_id]) for skill_id in ids]) for role_id, name, pack, ids in roles.values()]
 
 

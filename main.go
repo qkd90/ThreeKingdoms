@@ -150,7 +150,8 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 		CREATE TABLE IF NOT EXISTS user_settings (
 			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 			ai_delay_ms INTEGER NOT NULL,
-			ai_difficulty INTEGER NOT NULL DEFAULT 1 CHECK (ai_difficulty BETWEEN 1 AND 3)
+			ai_difficulty INTEGER NOT NULL DEFAULT 1 CHECK (ai_difficulty BETWEEN 1 AND 3),
+			debug_enabled INTEGER NOT NULL DEFAULT 0 CHECK (debug_enabled IN (0, 1))
 		);
 		CREATE TABLE IF NOT EXISTS user_skins (
 			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -221,15 +222,33 @@ func upgradeUserSettings(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	var hasDifficulty bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM pragma_table_info('user_settings') WHERE name = 'ai_difficulty'
-	)`).Scan(&hasDifficulty); err != nil {
+	var hasDifficulty, hasDebug bool
+	if err := tx.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM pragma_table_info('user_settings') WHERE name = 'ai_difficulty'),
+		EXISTS (SELECT 1 FROM pragma_table_info('user_settings') WHERE name = 'debug_enabled')`).Scan(&hasDifficulty, &hasDebug); err != nil {
 		return err
 	}
 	if !hasDifficulty {
 		if _, err := tx.ExecContext(ctx, `ALTER TABLE user_settings ADD COLUMN
 			ai_difficulty INTEGER NOT NULL DEFAULT 1 CHECK (ai_difficulty BETWEEN 1 AND 3)`); err != nil {
+			return err
+		}
+	}
+	if !hasDebug {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE user_settings ADD COLUMN
+			debug_enabled INTEGER NOT NULL DEFAULT 0 CHECK (debug_enabled IN (0, 1))`); err != nil {
+			return err
+		}
+		// 迁移前已打开调试的房间沿用原开关，只有仍在房内的房主继承为账号设置。
+		if _, err := tx.ExecContext(ctx, `WITH memberships AS (
+			SELECT s.user_id, CASE WHEN json_valid(CAST(r.state AS TEXT)) THEN CAST(r.state AS TEXT) ELSE '{}' END AS state
+			FROM room_seats s JOIN rooms r ON r.code = s.room_code
+		)
+		INSERT INTO user_settings(user_id, ai_delay_ms, debug_enabled)
+		SELECT user_id, ?, 1 FROM memberships
+		WHERE json_extract(state, '$.DebugEnabled') = 1 AND COALESCE(json_extract(state, '$.Closed'), 0) = 0
+			AND user_id = COALESCE(NULLIF(json_extract(state, '$.OwnerID'), 0), json_extract(state, '$.Players[0].ID'))
+		ON CONFLICT(user_id) DO UPDATE SET debug_enabled = 1`, defaultAIDelayMS); err != nil {
 			return err
 		}
 	}

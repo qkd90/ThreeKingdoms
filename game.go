@@ -374,6 +374,7 @@ type move struct {
 	adjustedTargets []int
 	sourceOverride  *int
 	preUseChecked   bool
+	autoPass        bool
 	Code            string   `json:"code"`
 	Revision        int      `json:"revision"`
 	Action          string   `json:"action"`
@@ -723,6 +724,7 @@ func (g *room) distance(from, to int) int {
 	if g.hasSkill(from, "qianju") {
 		d -= max(0, g.Players[from].MaxHP-g.Players[from].HP)
 	}
+	d += g.packDistance(from, to)
 	if g.Players[from].HorseMinus != nil {
 		d--
 	}
@@ -739,6 +741,9 @@ func (g *room) distance(from, to int) int {
 }
 
 func (g *room) attackRange(seat int) int {
+	if value, ok := g.packAttackRange(seat); ok {
+		return value
+	}
 	if g.Players[seat].GongqiTurn == g.TurnNumber+1 {
 		return seatLimit
 	}
@@ -747,6 +752,8 @@ func (g *room) attackRange(seat int) int {
 
 // startGame 洗牌并发起手牌，随后由一号位开始第一个回合。
 func (g *room) startGame() {
+	// 牌桌战报从起手发牌开始，入席和选将仍保存在对局步骤中。
+	g.Log = nil
 	g.Deck = nil
 	g.PublicDiscards = nil
 	g.PublicPasses = nil
@@ -765,6 +772,7 @@ func (g *room) startGame() {
 		g.draw(i, count)
 	}
 	g.Phase = playing
+	g.packGameStart()
 	for _, seat := range g.livingTargets(func(i int) bool { return g.hasSkill(i, "zongzuo") }) {
 		count := g.kingdomCount()
 		g.Players[seat].MaxHP += count
@@ -1245,8 +1253,8 @@ func (g *room) applyAction(seat int, action move) error {
 		g.clearPending()
 		g.Phase, g.Surrendered = finished, true
 		g.Winner = g.victorySeat(seat)
-		g.record(fmt.Sprintf("%s 认输", self.Name))
-		g.record(fmt.Sprintf("%s 所在的队伍获胜", g.Players[g.Winner].Name))
+		g.record(fmt.Sprintf("%s 认输", self.battleLogName()))
+		g.record(fmt.Sprintf("%s 所在的队伍获胜", g.battleLogName(g.Winner)))
 		return nil
 	}
 	if g.Phase != playing {
@@ -1296,12 +1304,11 @@ func (g *room) playCard(seat int, action move) error {
 		if !g.canRecast(seat, original) {
 			return requestError{http.StatusConflict, "当前不能重铸这张牌"}
 		}
-		if len(action.Targets) != 0 {
+		if len(action.Targets) != 0 || action.Target != 0 {
 			return requestError{http.StatusBadRequest, "重铸铁索连环时不指定目标"}
 		}
 		self.Hand = slices.Delete(self.Hand, index, index+1)
 		g.discardPublic(original)
-		g.record(fmt.Sprintf("%s 重铸了「%s」%s%s", self.Name, cardByID(original.Kind).Name, suitName(original.suit()), rankName(original.rank())))
 		g.recordCombat(combatEvent{Type: "discard", Source: seat, Target: seat, Detail: "重铸"}, original)
 		g.afterHandLost(seat)
 		g.draw(seat, 1)
@@ -1333,7 +1340,6 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 	// 结算方向沿用官方规则集的用语：逆时针即行动顺序（座位号递增），不选或选逆时针都按此结算；
 	// 选顺时针则从使用者的上家起按座位号递减结算。
 	clockwise := action.Direction == "clockwise"
-	info := cardByID(played.Kind)
 	target := seat
 	requested, targets := action.Target, action.Targets
 	chooseTargets := g.ThreeVThree != nil || g.Hulao != nil || len(targets) > 0
@@ -1489,15 +1495,6 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 		self.mark("used-on-other", 1)
 	}
 	event := combatEvent{Source: source, Target: target, Card: played.Kind, Suit: g.effectiveSuit(seat, played), Rank: played.rank(), Skill: played.ConvertedBy}
-	if played.Kind == "iron_chain" {
-		names := make([]string, 0, len(actualTargets))
-		for _, aim := range actualTargets {
-			names = append(names, g.Players[aim].Name)
-		}
-		g.record(fmt.Sprintf("%s 对 %s 使用「%s」%s%s", g.Players[source].Name, strings.Join(names, "、"), info.Name, suitName(event.Suit), rankName(event.Rank)))
-	} else {
-		g.record(fmt.Sprintf("%s 使用「%s」", self.Name, info.Name))
-	}
 	if played.OriginalKind == "analeptic" {
 		event.Skill = "jinjiu"
 	}
@@ -1550,7 +1547,7 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 		g.discardPublic(payment...)
 		for _, receiver := range actualTargets {
 			g.Players[receiver].Drunk = true
-			g.record(g.Players[receiver].Name + " 使用了酒，本回合下一张杀伤害 +1")
+			g.record(g.battleLogName(receiver) + " 使用了酒，本回合下一张杀伤害 +1")
 		}
 	case played.Kind == "iron_chain":
 		g.onTrickUsed(source, played.Kind)
@@ -1559,7 +1556,6 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 		g.startAreaTrick(source, "iron_chain", actualTargets)
 	default:
 		if isEquipKind(played.Kind) {
-			g.record(self.Name + " 装备了「" + info.Name + "」")
 			g.equipCard(seat, played)
 		} else if isDelayedKind(played.Kind) {
 			g.placeDelayed(target, played, played.Kind)
@@ -1619,7 +1615,7 @@ func (g *room) slashTargetLimit(seat int, kind string) int {
 	if kind == "fire_slash" && g.hasSkill(seat, "lihuo") {
 		limit++
 	}
-	return limit
+	return limit + g.packSlashTargets(seat, kind)
 }
 
 // cardTarget 校验出牌目标并处理不合法目标。
@@ -1629,7 +1625,7 @@ func (g *room) cardTarget(seat int, played card, requested int) (int, error) {
 		valid := make([]int, 0, 3)
 		for i := range g.seatCount() {
 			if i == seat || !g.alive(i) || g.Players[seat].SelfOnlyTurn == g.TurnNumber+1 ||
-				(g.Players[i].Counters["juexiang-shield"] > 0 && g.isClub(seat, played)) || (blackTrick && g.hasSkill(i, "weimu")) || !pred(i) {
+				(g.Players[i].Counters["juexiang-shield"] > 0 && g.isClub(seat, played)) || (blackTrick && g.hasSkill(i, "weimu")) || !pred(i) || g.packTargetBlocked(seat, played, i) {
 				continue
 			}
 			valid = append(valid, i)
@@ -1652,13 +1648,13 @@ func (g *room) cardTarget(seat int, played card, requested int) (int, error) {
 	case isSlashKind(played.Kind):
 		p := &g.Players[seat]
 		ignoreRange := g.Turn == seat && p.TianyiWon || p.Zhaxiang && g.hasSkill(seat, "zhaxiang") && g.isRed(seat, played) ||
-			(g.hasSkill(seat, "wusheng") && g.effectiveSuit(seat, played) == diamond) || p.SlashNoDistance
+			(g.hasSkill(seat, "wusheng") && g.effectiveSuit(seat, played) == diamond) || p.SlashNoDistance || g.packCardNoRange(seat, played)
 		return resolve(others(func(other int) bool {
 			xianzhen := g.xianzhenAgainst(seat, other)
 			if g.Turn == seat && !g.Pending && !g.canStrike(seat) && !xianzhen {
 				return false
 			}
-			if !ignoreRange && !xianzhen && g.distance(seat, other) > g.attackRange(seat) {
+			if inRange, ruled := g.packSlashRange(seat, played, other); !ignoreRange && !xianzhen && (!ruled && g.distance(seat, other) > g.attackRange(seat) || ruled && !inRange) {
 				return false
 			}
 			if g.hasSkill(other, "kongcheng") && len(g.Players[other].Hand) == 0 {
@@ -1674,10 +1670,12 @@ func (g *room) cardTarget(seat int, played card, requested int) (int, error) {
 		return resolve(others(func(other int) bool { return len(g.Players[other].Hand) > 0 }), "当前没有有手牌的目标")
 	case played.Kind == "iron_chain":
 		valid := make([]int, 0, 3)
+		self := &g.Players[seat]
 		for i := range g.seatCount() {
-			if g.alive(i) && (i != seat || g.Players[seat].Counters["caishi-self"] != g.TurnNumber+1) &&
-				(i == seat || g.Players[seat].SelfOnlyTurn != g.TurnNumber+1 && !(g.Players[i].Counters["juexiang-shield"] > 0 && g.isClub(seat, played))) &&
-				!(blackTrick && g.hasSkill(i, "weimu")) {
+			blockedSelf := i == seat && self.Counters["caishi-self"] == g.TurnNumber+1
+			blockedOther := i != seat && (self.SelfOnlyTurn == g.TurnNumber+1 ||
+				g.Players[i].Counters["juexiang-shield"] > 0 && g.isClub(seat, played))
+			if g.alive(i) && !blockedSelf && !blockedOther && !(blackTrick && g.hasSkill(i, "weimu")) && !g.packTargetBlocked(seat, played, i) {
 				valid = append(valid, i)
 			}
 		}
@@ -1705,7 +1703,7 @@ func (g *room) canSnatch(seat, target int) bool {
 	if g.areaCardCount(target) == 0 {
 		return false
 	}
-	if !g.hasSkill(seat, "qicai") && !g.xianzhenAgainst(seat, target) && g.distance(seat, target) > 1 {
+	if !g.hasSkill(seat, "qicai") && !g.xianzhenAgainst(seat, target) && !g.packCardNoRange(seat, card{Kind: "snatch"}) && g.distance(seat, target) > 1 {
 		return false
 	}
 	return true
@@ -1726,7 +1724,7 @@ func (g *room) canSupplyShortage(seat, target int) bool {
 	if g.hasSkill(target, "qianxun") || g.hasSkill(target, "weimu") || g.Players[target].hasDelayed("supply_shortage") {
 		return false
 	}
-	if !g.hasSkill(seat, "qicai") && !g.xianzhenAgainst(seat, target) && !(g.hasSkill(seat, "duanliang") && len(g.Players[target].Hand) >= len(g.Players[seat].Hand)) &&
+	if !g.hasSkill(seat, "qicai") && !g.xianzhenAgainst(seat, target) && !(g.hasSkill(seat, "duanliang") && len(g.Players[target].Hand) >= len(g.Players[seat].Hand)) && !g.packCardNoRange(seat, card{Kind: "supply_shortage"}) &&
 		g.distance(seat, target) > 1 {
 		return false
 	}
@@ -1738,7 +1736,10 @@ func (g *room) wineBlockReason(seat int) string {
 	if p.Counters["caishi-self"] == g.TurnNumber+1 {
 		return "才识回复体力后，本回合不能对自己使用牌"
 	}
-	if p.Drunk || p.Counters["used:analeptic"] == g.TurnNumber+1 {
+	if reason := g.packWineBlocked(seat); reason != "" {
+		return reason
+	}
+	if p.Drunk || p.Counters["used:analeptic"] == g.TurnNumber+1 && !g.packWineUnlimited(seat) {
 		return "本回合已使用过酒"
 	}
 	return ""
@@ -1781,6 +1782,9 @@ func (g *room) playableAs(seat int, c card) string {
 	}
 	if g.Players[seat].YijueTurn == g.TurnNumber+1 {
 		return ""
+	}
+	if kind := g.packPlayableAs(false, seat, c); kind != "" {
+		return kind
 	}
 	if !g.Pending {
 		switch {
@@ -1859,7 +1863,7 @@ func (g *room) playableAs(seat int, c card) string {
 	case "double_sword":
 		return "discard"
 	}
-	return ""
+	return g.packPlayableAs(true, seat, c)
 }
 
 func (g *room) canRespondWithEquipment(seat int, c card) bool {
@@ -1918,6 +1922,9 @@ func (g *room) canStrike(seat int) bool {
 	if g.hasSkill(seat, "paoxiao") || g.hasSkill(seat, "paoxiao_jie") || (p.Weapon != nil && p.Weapon.Kind == "crossbow") {
 		return true
 	}
+	if g.packUnlimitedSlash(seat) {
+		return true
+	}
 	return p.SlashUsed < 1+p.ExtraSlash
 }
 
@@ -1942,6 +1949,7 @@ func (g *room) handLimitFor(seat int) int {
 	if g.hasSkill(seat, "bizhuan") {
 		limit += len(p.Shu)
 	}
+	limit += g.packHandLimit(seat)
 	if g.Turn == seat {
 		if p.Counters["jigong"] == g.TurnNumber+1 {
 			return max(0, p.Counters["phase-damage"])
@@ -1977,7 +1985,7 @@ func (g *room) discardExempt(seat, cardID int) bool {
 			}
 		}
 	}
-	return false
+	return g.packDiscardExempt(seat, cardID)
 }
 
 func cardSuit(c card) string { return c.suit() }
@@ -2164,6 +2172,7 @@ type roomView struct {
 	PendingName         string         `json:"pendingName,omitempty"`
 	PendingTrickBlocked bool           `json:"pendingTrickBlocked,omitempty"`
 	CanSkipGroupNullify bool           `json:"canSkipGroupNullify,omitempty"`
+	AutoPass            bool           `json:"autoPass,omitempty"`
 	PendingDamage       int            `json:"pendingDamage,omitempty"`
 	PendingGuards       int            `json:"pendingGuards,omitempty"`
 	PendingTargets      []int          `json:"pendingTargets,omitempty"`
@@ -2276,7 +2285,11 @@ func (g *room) view(seat int) *roomView {
 		slices.SortFunc(v.DebugCards, func(a, b pileCardView) int { return a.ID - b.ID })
 		v.DebugCanStep = paused && g.Pending && g.aiSeat() >= 0
 	}
-	if g.timedAISeat() >= 0 {
+	if g.canAutoPassResponse() {
+		wait := int64(0)
+		v.AIWaitMS = &wait
+		v.AutoPass = responding
+	} else if g.timedAISeat() >= 0 {
 		wait := max(0, g.AINextAt-time.Now().UnixMilli())
 		v.AIWaitMS = &wait
 	}

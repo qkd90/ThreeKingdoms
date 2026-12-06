@@ -81,11 +81,10 @@ body {
   --seat-art-height: clamp(58px, calc(var(--table-space-height) * .29), 125px);
   --rival-width: clamp(82px, calc(var(--table-content-width) * .157), 138px);
   --your-width: var(--rival-width);
-  --self-width: calc(var(--your-width) + 64px);
   --hand-card-width: clamp(40px, calc(var(--table-space-height) * .174), 76px);
   --played-width: clamp(36px, calc(var(--table-space-height) * .18), 82px);
   --log-width: clamp(108px, calc(var(--table-content-width) * .18), 166px);
-  --table-sidebar: max(var(--self-width), var(--field-log-space));
+  --table-sidebar: max(var(--your-width), var(--field-log-space));
   min-width: 0;
 }
 
@@ -103,6 +102,7 @@ body {
 .table-landscape .arena-field:has(.turn-actions :is(.turn-actions-row, .turn-actions-sub) button:not([hidden]) ~ button:not([hidden])) {
   --table-actions-height: 69px;
 }
+.table-landscape .arena-field:has(.grace-pick:not([hidden])) { --table-actions-height: 126px; }
 .table-landscape .arena:where(:not(.three-v-three)) .seats {
   grid-area: 1 / 1 / 2 / -1;
   display: flex;
@@ -157,22 +157,16 @@ body {
 .table-landscape .seat.in-turn .seat-avatar::before { top: -6px; font-size: 9px; padding: 0 5px; }
 .table-landscape .seat.dead .seat-card::before { width: 42px; height: 32px; font-size: 15px; }
 .table-landscape .arena.targeting .seat.selected-target .seat-avatar::after { top: 44%; bottom: auto; }
+.table-landscape .seat.selected-target .seat-face-down { top: 28%; }
 .table-landscape .seat-card .seat-gear { display: none; }
 .table-landscape .seat-gear-button {
-  position: relative; z-index: 3; display: flex; align-items: center; justify-content: space-between;
-  gap: 2px; width: 100%; min-height: 30px; margin-top: 2px; padding: 2px 3px;
-  border: 1px solid #95744f; border-radius: 4px; background: #261a11; color: #ffebc0;
-  font-size: 12px; text-align: start; cursor: pointer;
+  position: relative; z-index: 3; display: grid; width: 100%; min-height: 30px; margin-top: 2px;
 }
-.table-landscape .seat-gear-button.available {
-  background: #604321; border-color: var(--gold-bright); color: #fff1cf;
-}
-.table-landscape .seat-gear-more { flex: none; color: #e9c784; font-size: 11px; font-weight: 700; }
 .table-landscape .arena .round-badge {
   position: absolute; inset: 7px var(--table-gutter) auto auto;
-  max-width: var(--table-sidebar); margin: 0; padding: 4px 6px;
+  max-width: var(--table-sidebar); margin: 0; padding: 4px 6px; gap: 5px;
 }
-.table-landscape .round-badge-card { display: none; }
+.table-landscape .round-badge-card { width: 16px; height: 22px; }
 .table-landscape .round-badge-copy { line-height: 1.15; }
 .table-landscape .round-badge-round { font-size: 13px; }
 .table-landscape .round-badge :is(.round-badge-deck, .three-round, .hulao-status) { font-size: 10px; white-space: normal; }
@@ -204,7 +198,7 @@ body {
   grid-template-areas: "tools hand";
   align-items: end;
   gap: 3px 8px;
-  padding: 0 calc(var(--table-gutter) + var(--self-width) + 6px) 4px var(--table-gutter);
+  padding: 0 calc(var(--table-gutter) + var(--your-width) + 6px) 4px var(--table-gutter);
 }
 .table-landscape .arena.three-v-three .hand-dock { padding-inline-start: calc(var(--table-gutter) + var(--three-seat-width) + 8px); }
 .table-landscape :is(.player-row, .hand-area) { display: contents; }
@@ -222,9 +216,11 @@ body {
 .table-landscape .turn-actions :is(.action-btn, .pill) {
   min-width: 44px; min-height: 40px; padding: 2px 6px; font-size: 14px;
 }
+.table-landscape .action-skills { max-height: 54px; gap: 4px; }
+.table-landscape .action-skills .skill-btn { padding-inline: 6px; }
 .table-landscape .target-hint { order: 2; font-size: 11px; line-height: 1.2; padding: 2px 4px; }
 .table-landscape .turn-actions :is(.action-btn, .pill),
-.table-landscape :is(.dock-tools .pill, .seat-gear-button, .self-skills .skill-btn) { touch-action: manipulation; }
+.table-landscape .dock-tools .pill { touch-action: manipulation; }
 .table-landscape .hand-toolbar { grid-area: tools; align-self: end; padding: 0 0 4px; }
 .table-landscape .dock-tools { gap: 4px; }
 .table-landscape .dock-tools .pill { min-height: 36px; padding: 2px 6px; }
@@ -232,11 +228,8 @@ body {
 .table-landscape .hand { min-height: 0; justify-content: safe center; padding: 13px 4px 4px; }
 .table-landscape #hand { grid-area: hand; }
 .table-landscape .self-zone {
-  position: absolute; inset: auto var(--table-gutter) 4px auto; width: var(--self-width);
-  grid-template-columns: minmax(0, 1fr) var(--your-width); gap: 4px;
+  position: absolute; inset: auto var(--table-gutter) 4px auto; width: var(--your-width);
 }
-.table-landscape .self-skills { max-height: calc(var(--seat-art-height) + 24px); }
-.table-landscape .self-skills .skill-btn { min-height: 36px; padding: 2px 3px; }
 .table-landscape .arena .log-panel {
   inset-block: 55px 4px;
   max-height: max(52px, calc(var(--table-space-height) - var(--seat-art-height) - 117px));
@@ -273,11 +266,8 @@ body {
 .table-landscape .result-card h2 { font-size: 36px; }
 .table-landscape .result-actions { margin-top: 4px; }
 .table-landscape .hero-tip { max-height: calc(var(--usable-table-height) - 20px); }
-.table-landscape .grace-pick {
-  width: min(680px, calc(var(--table-width) - var(--safe-left) - var(--safe-right) - 24px));
-  max-height: calc(var(--usable-table-height) - 24px);
-}
-.table-landscape .area-pick-row .hand-card { width: clamp(54px, var(--hand-card-width), 68px); }
+.table-landscape .grace-pick { order: 3; flex: 1 0 100%; }
+.table-landscape .grace-cards .hand-card { width: clamp(36px, var(--hand-card-width), 48px); }
 .table-landscape .dialog-top { margin-bottom: 6px; }
 .table-landscape .dialog-top h2 { font-size: 20px; }
 .table-landscape .dialog-actions { margin-top: 8px; }

@@ -33,6 +33,9 @@ func (g *room) applyPending(seat int, action move) error {
 			g.GroupNullPasses |= 1 << seat
 		}
 		if g.PendingKind == promptKind {
+			if action.autoPass {
+				g.recordCombat(combatEvent{Type: "auto-pass", Source: seat, Target: seat, Against: promptKind, Detail: g.Prompt.Name})
+			}
 			return g.declinePrompt(seat)
 		}
 		if g.PendingKind == "yijue" {
@@ -54,8 +57,17 @@ func (g *room) applyPending(seat int, action move) error {
 			return requestError{http.StatusConflict, "请选择目标区域的一张牌"}
 		}
 		pace, kind := g.combatPaceMS, g.PendingKind
+		if action.autoPass {
+			event := combatEvent{Type: "auto-pass", Source: seat, Target: seat, Against: kind}
+			if kind == "dying" {
+				event.Target, event.Count = g.PendingAim, 1-g.Players[g.PendingAim].HP
+			}
+			g.recordCombat(event)
+		} else if kind == "nullify" {
+			g.recordCombat(combatEvent{Type: "pass", Source: seat, Target: g.PendingAim, Against: g.PendingDeclared, Detail: "放弃使用无懈可击"})
+		}
 		g.acceptPending(seat)
-		if pace == g.combatPaceMS {
+		if !action.autoPass && pace == g.combatPaceMS {
 			g.recordCombat(combatEvent{Type: "pass", Source: seat, Target: seat, Detail: "跳过本次响应", Against: kind})
 		}
 		return nil
@@ -101,10 +113,9 @@ func (g *room) applyPending(seat int, action move) error {
 	if g.PendingKind == "yijue" {
 		owner := g.PendingSource
 		g.recordCombat(combatEvent{Type: "reveal", Source: seat, Target: owner, Card: played.Kind, Suit: g.effectiveSuit(seat, played), Rank: played.rank(), Skill: "yijue"})
-		g.record(fmt.Sprintf("%s 为「义绝」展示了 %s%s", self.Name, suitName(g.effectiveSuit(seat, played)), rankName(played.rank())))
 		if g.isBlack(seat, played) {
 			self.YijueTurn = g.TurnNumber + 1
-			g.record(self.Name + " 本回合不能使用或打出手牌，非锁定技失效")
+			g.record(self.battleLogName() + " 本回合不能使用或打出手牌，非锁定技失效")
 			g.advancePending()
 		} else {
 			g.removeCard(seat, played)
@@ -167,12 +178,10 @@ func (g *room) applyPending(seat int, action move) error {
 		if g.PendingKind != "duel" && g.PendingKind != "savage" {
 			self.mark("used:"+cardNameKey(eff), g.TurnNumber+1)
 		}
-		g.record(fmt.Sprintf("%s 打出「%s」", self.Name, cardByID(eff).Name))
 		skill, response := convertedBy, true
 		if g.PendingKind == "blade" {
 			skill, response = "blade", false
 			g.announceSkill(seat, "blade")
-			g.record(self.Name + " 发动「青龙偃月刀」追击")
 		}
 		event := combatEvent{Source: seat, Target: target, Card: eff, Suit: g.effectiveSuit(seat, played), Rank: played.rank(), Skill: skill, Against: against, Response: response}
 		if convertedBy != "" && skill == convertedBy {
@@ -240,7 +249,7 @@ func (g *room) applyPending(seat int, action move) error {
 	}
 	switch kind {
 	case "double_sword":
-		g.record(fmt.Sprintf("%s 为「雌雄双股剑」弃置一张手牌", self.Name))
+		g.record(fmt.Sprintf("%s 为「雌雄双股剑」弃置一张手牌", self.battleLogName()))
 		g.advancePending()
 		return nil
 	case "strike", "archery":
@@ -294,7 +303,7 @@ func (g *room) applyPending(seat int, action move) error {
 	case "dying":
 		dying := g.PendingAim
 		g.heal(dying, 1)
-		g.record(fmt.Sprintf("%s 用「%s」救了 %s", self.Name, cardByID(played.Kind).Name, g.Players[dying].Name))
+		g.record(fmt.Sprintf("%s 用「%s」救了 %s", self.battleLogName(), cardByID(played.Kind).Name, g.battleLogName(dying)))
 		g.finishDyingRescue(dying)
 	}
 	return nil
@@ -397,7 +406,7 @@ func (g *room) yajiaoCheck(seat int, played card) {
 		return
 	}
 	g.announceSkill(seat, "yajiao")
-	g.record(g.Players[seat].Name + " 发动「涯角」，展示牌堆顶一张牌")
+	g.record(g.battleLogName(seat) + " 发动「涯角」，展示牌堆顶一张牌")
 	if cardByID(revealed.Kind).Type == cardByID(played.Kind).Type {
 		g.receiveCards(seat, revealed)
 		g.record("「涯角」获得同类别的一张牌")
@@ -415,7 +424,6 @@ func (g *room) acceptPending(seat int) {
 	}
 	switch kind {
 	case "nullify":
-		g.recordCombat(combatEvent{Type: "pass", Source: seat, Target: g.PendingAim, Against: declared, Detail: "放弃使用无懈可击"})
 		g.continueNullify(seat)
 		return
 	case "dying":
@@ -434,7 +442,7 @@ func (g *room) acceptPending(seat int) {
 		return
 	case "double_sword":
 		g.draw(source, 1)
-		g.record(fmt.Sprintf("「雌雄双股剑」：%s 摸一张牌", g.Players[source].Name))
+		g.record(fmt.Sprintf("「雌雄双股剑」：%s 摸一张牌", g.battleLogName(source)))
 		g.advancePending()
 		return
 	case "grace":
@@ -491,10 +499,10 @@ func (g *room) acceptPending(seat int) {
 	case "luanwu":
 		g.loseHP(seat, 1)
 	case "fanjian":
-		g.record(g.Players[seat].Name + " 因「反间」选择失去 1 点体力")
+		g.record(g.battleLogName(seat) + " 因「反间」选择失去 1 点体力")
 		g.loseHP(seat, 1)
 	case "tiaoxin":
-		g.record(g.Players[seat].Name + " 未打出杀")
+		g.record(g.battleLogName(seat) + " 未打出杀")
 		g.randomDiscard(source, seat)
 	case "collateral":
 		if w := g.Players[seat].Weapon; w != nil {
@@ -502,12 +510,51 @@ func (g *room) acceptPending(seat int) {
 			g.recordCombat(combatEvent{Type: "give", Source: seat, Target: source, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Count: 1, Against: "collateral"})
 			g.takeSlot(seat, c)
 			g.receiveCards(source, c)
-			g.record(fmt.Sprintf("%s 未使用杀，「%s」交给了 %s", g.Players[seat].Name, cardByID(c.Kind).Name, g.Players[source].Name))
+			g.record(fmt.Sprintf("%s 未使用杀，「%s」交给了 %s", g.battleLogName(seat), cardByID(c.Kind).Name, g.battleLogName(source)))
 		}
 	}
 	if !g.Pending {
 		g.advancePending()
 	}
+}
+
+// 判断是否只剩放弃这一种响应，复用实际的手牌、装备和技能入口。
+func (g *room) canAutoPassResponse() bool {
+	if g.Phase != playing || !g.Pending || g.DebugPausedAt != 0 {
+		return false
+	}
+	seat := g.PendingTarget
+	if seat < 0 || seat >= g.seatCount() || !g.alive(seat) && (g.Prompt == nil || !g.Prompt.AllowDead) {
+		return false
+	}
+	switch g.PendingKind {
+	case "guhuo", "grace", "gongxin", "yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick":
+		return false
+	case "area-pick":
+		if g.PendingDeclared != "pojun" {
+			return false
+		}
+	case promptKind:
+		if g.Prompt == nil || !g.Prompt.Skip {
+			return false
+		}
+		if _, known := promptHandlers[g.Prompt.Key]; !known {
+			return false
+		}
+	}
+	p := &g.Players[seat]
+	return !slices.ContainsFunc(p.Hand, func(c card) bool { return g.canPlay(seat, c) }) &&
+		!slices.ContainsFunc(p.equipment(), func(c card) bool { return g.canRespondWithEquipment(seat, c) }) &&
+		len(g.skillActions(seat)) == 0
+}
+
+func (g *room) passUnavailableResponses() error {
+	for g.canAutoPassResponse() {
+		if err := g.apply(g.PendingTarget, move{Action: "accept", autoPass: true}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (g *room) endTurn(seat int, discardIDs []int) error {
@@ -532,6 +579,7 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 		p.UsedSkills = append(p.UsedSkills, "play:ended")
 		g.playEnd2014(seat)
 		g.playEnd2015(seat)
+		g.packPlayEnd(seat)
 		if g.Pending || len(g.PendingQueue) > 0 {
 			g.ResumeEnd, g.ResumeDiscard = true, discardIDs
 			if !g.Pending {
@@ -554,7 +602,7 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 	excess := g.discardExcess(seat)
 	if g.hasSkill(seat, "yongsi") && excess > max(0, len(p.Hand)-g.handLimitFor(seat)) {
 		g.announceSkill(seat, "yongsi")
-		g.record(fmt.Sprintf("%s 的「庸肆」令其弃置 %d 张牌", p.Name, excess))
+		g.record(fmt.Sprintf("%s 的「庸肆」令其弃置 %d 张牌", p.battleLogName(), excess))
 	}
 	if len(discardIDs) != excess {
 		return requestError{http.StatusConflict, fmt.Sprintf("请选中 %d 张牌弃置", excess)}
@@ -578,7 +626,6 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 		p.Hand = kept
 		g.discardCards(seat, seat, discarded...)
 		g.TurnDiscards = append(g.TurnDiscards, discarded...)
-		g.record(fmt.Sprintf("%s 弃置了 %d 张牌", p.Name, excess))
 		g.afterHandLost(seat)
 		g.luoying(seat, discarded...)
 		g.noteDiscarded(seat, discarded...)
@@ -612,6 +659,7 @@ func (g *room) finishAfterDiscard(seat int) {
 	g.startPromptChain(g.end2015(seat))
 	g.startPromptChain(g.end2016(seat))
 	g.startPromptChain(g.end2017(seat))
+	g.startPromptChain(g.packPhaseOffers("end", seat))
 	if g.hasSkill(seat, "zhiyan") {
 		g.startPromptChain([]promptSpec{{Key: "zhiyan", Name: "直言", Text: "令一名角色摸牌并展示，若为装备牌则使用并回复体力", Seat: seat, Source: seat,
 			Eligible: g.livingTargets(func(int) bool { return true }), MinTargets: 1, MaxTargets: 1, Skip: true}})
@@ -628,6 +676,7 @@ func (g *room) finishAfterDiscard(seat int) {
 		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "skill-prompt",
 			SkillPrompt: &promptSpec{Key: "botu-check", Seat: seat, Automatic: true}})
 	}
+	g.startPromptChain(g.packPhaseOffers("turn-end", seat))
 	if g.Pending {
 		g.ResumeNextTurn = true
 		return
@@ -663,7 +712,7 @@ func (g *room) afterTurn(seat int) {
 		for other := range g.seatCount() {
 			if other != seat && g.alive(other) && g.Players[other].HP < p.HP {
 				g.announceSkill(seat, "benghuai")
-				g.record(p.Name + " 触发「崩坏」")
+				g.record(p.battleLogName() + " 触发「崩坏」")
 				g.setPending(pendingState{Kind: "benghuai", Source: seat, Target: seat, Aim: seat, Declared: "benghuai"})
 				break
 			}
@@ -672,7 +721,7 @@ func (g *room) afterTurn(seat int) {
 	if g.hasSkill(seat, "biyue") && g.Phase == playing {
 		g.announceSkill(seat, "biyue")
 		g.draw(seat, 1)
-		g.record(p.Name + " 发动「闭月」，摸一张牌")
+		g.record(p.battleLogName() + " 发动「闭月」，摸一张牌")
 	}
 	if g.hasSkill(seat, "biyue_jie") && g.Phase == playing {
 		count := 1
@@ -681,7 +730,7 @@ func (g *room) afterTurn(seat int) {
 		}
 		g.announceSkill(seat, "biyue_jie")
 		g.draw(seat, count)
-		g.record(fmt.Sprintf("%s 发动「闭月」，摸 %d 张牌", p.Name, count))
+		g.record(fmt.Sprintf("%s 发动「闭月」，摸 %d 张牌", p.battleLogName(), count))
 	}
 	if g.Phase == playing && g.alive(seat) {
 		g.awakenQinxue(seat)
@@ -714,7 +763,7 @@ func (g *room) resolveGuzheng(seat int) {
 		if !returned {
 			g.announceSkill(holder, "guzheng")
 			g.receiveCards(seat, c)
-			g.record(g.Players[holder].Name + " 发动「固政」，返还一张弃牌")
+			g.record(g.battleLogName(holder) + " 发动「固政」，返还一张弃牌")
 			returned = true
 		} else {
 			obtained = append(obtained, c)
@@ -722,7 +771,7 @@ func (g *room) resolveGuzheng(seat int) {
 	}
 	if len(obtained) > 0 {
 		g.receiveCards(holder, obtained...)
-		g.record(fmt.Sprintf("%s 获得其余 %d 张弃牌", g.Players[holder].Name, len(obtained)))
+		g.record(fmt.Sprintf("%s 获得其余 %d 张弃牌", g.battleLogName(holder), len(obtained)))
 	}
 }
 
@@ -759,11 +808,14 @@ func (g *room) startTurn(seat int) {
 			if seat < g.LastRegularSeat {
 				for i := range g.seatCount() {
 					delete(g.Players[i].Counters, "botu-uses")
+					g.packRoundReset(i)
 				}
 			}
 			g.LastRegularSeat = seat + 1
 		}
 		g.Turn, g.TurnNumber = seat, g.TurnNumber+1
+		turnName := g.battleLogName(seat)
+		g.record(fmt.Sprintf("第 %d 回合，轮到 %s", g.TurnNumber, turnName))
 		g.setTablePhase("round")
 		g.AwaitingDraw = false
 		g.JudgmentStep = 0
@@ -819,10 +871,10 @@ func (g *room) startTurn(seat int) {
 			"jishe", "juexiang-shield", "zhongjian", "zhongjian-extra", "zhongjian-limit", "caishi-limit", "fumian-draw", "fumian-targets"} {
 			delete(p.Counters, key)
 		}
-		g.record(fmt.Sprintf("第 %d 回合，轮到 %s", g.TurnNumber, p.Name))
+		g.packTurnReset(seat)
 		if p.FaceDown {
 			g.flip(seat)
-			g.record(p.Name + " 翻至正面并跳过本回合")
+			g.record(turnName + " 翻至正面并跳过本回合")
 			g.jieweiFlip(seat)
 			g.recordCombat(combatEvent{Type: "turn", Source: seat, Target: seat, Count: g.TurnNumber, Detail: "翻面并跳过回合"})
 			if len(g.PendingQueue) > 0 {
@@ -846,6 +898,7 @@ func (g *room) startTurn(seat int) {
 			}
 			offers = append(offers, offer)
 		}
+		offers = append(offers, g.packPhaseOffers("turn-start", seat)...)
 		if len(offers) > 0 {
 			g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "after-round-start", Target: seat})
 			g.startPromptChain(offers)
@@ -872,7 +925,10 @@ func (g *room) afterRoundStart(seat int) {
 		g.DangxianPlay = true
 		g.setTablePhase("play")
 		g.announceSkill(seat, "dangxian")
-		g.record(g.Players[seat].Name + " 发动「当先」，在准备阶段前执行一个出牌阶段")
+		g.record(g.battleLogName(seat) + " 发动「当先」，在准备阶段前执行一个出牌阶段")
+		return
+	}
+	if g.packTurnStart(seat) {
 		return
 	}
 	g.beginPreparation(seat)
@@ -911,7 +967,7 @@ func init() {
 			g.announceSkill(answer.Seat, answer.Tag)
 			g.heal(answer.Seat, answer.Amount)
 			g.draw(answer.Seat, answer.Amount)
-			g.record(fmt.Sprintf("%s 发动限定技「替身」，回复 %d 点体力并摸 %d 张牌", p.Name, answer.Amount, answer.Amount))
+			g.record(fmt.Sprintf("%s 发动限定技「替身」，回复 %d 点体力并摸 %d 张牌", p.battleLogName(), answer.Amount, answer.Amount))
 		},
 		AI: func(g *room, spec promptSpec) (promptAnswer, bool) {
 			return promptAnswer{Declined: spec.Amount < 2 && g.Players[spec.Seat].HP > 1}, true
@@ -923,6 +979,11 @@ func init() {
 func (g *room) preparePhase(seat int) {
 	p := &g.Players[seat]
 	if g.ziliOffer(seat) || g.offerZhenjun(seat) {
+		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-prepare", Target: seat})
+		return
+	}
+	if spec, ok := g.packPhaseOffer("prepare", seat); ok {
+		g.askPrompt(spec)
 		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-prepare", Target: seat})
 		return
 	}
@@ -957,7 +1018,7 @@ func (g *room) preparePhase(seat int) {
 	if g.hasSkill(seat, "yinghun") && p.HP < p.MaxHP {
 		count := p.MaxHP - p.HP
 		g.announceSkill(seat, "yinghun")
-		g.record(p.Name + " 发动「英魂」")
+		g.record(p.battleLogName() + " 发动「英魂」")
 		if foe := g.defaultEnemy(seat); foe >= 0 {
 			g.draw(foe, 1)
 			for range count {
@@ -1026,6 +1087,13 @@ func (g *room) finishPreparation(seat int, skipJudge ...bool) {
 
 func (g *room) beginDrawStage(seat int) {
 	p := &g.Players[seat]
+	if !p.SkipDraw && g.Phase == playing {
+		if spec, ok := g.packPhaseOffer("draw-start", seat); ok {
+			g.askPrompt(spec)
+			g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-draw-start", Target: seat})
+			return
+		}
+	}
 	if !p.SkipDraw && g.hasSkill(seat, "caishi") && !slices.Contains(p.UsedSkills, "draw:caishi") {
 		p.UsedSkills = append(p.UsedSkills, "draw:caishi")
 		opts := []string{"手牌上限加一"}
@@ -1057,6 +1125,7 @@ func (g *room) beginDrawStage(seat int) {
 	}
 	count += p.Counters["duliang"]
 	count += p.Counters["fumian-draw"]
+	count += g.packDrawBonus(seat)
 	delete(p.Counters, "duliang")
 	if p.SkipDraw {
 		p.mark("skipped", p.Counters["skipped"]+1)
@@ -1121,17 +1190,17 @@ func (g *room) resolveDelayed(seat int, c card, kind string) {
 	p := &g.Players[seat]
 	switch kind {
 	case "lightning":
-		g.record(p.Name + " 的「闪电」生效")
+		g.record(p.battleLogName() + " 的「闪电」生效")
 		g.recordCombat(combatEvent{Type: "lightning", Source: seat, Target: seat, Card: "lightning"})
 		g.LastDamageCard = &c
 		g.damage(-1, seat, 3, "thunder")
 	case "indulgence":
 		p.SkipPlay = true
-		g.record(p.Name + " 的「乐不思蜀」生效，跳过出牌阶段")
+		g.record(p.battleLogName() + " 的「乐不思蜀」生效，跳过出牌阶段")
 		g.recordCombat(combatEvent{Type: "effect", Source: seat, Target: seat, Card: kind, Detail: "跳过出牌阶段"}, c)
 	case "supply_shortage":
 		p.SkipDraw = true
-		g.record(p.Name + " 的「兵粮寸断」生效，跳过摸牌阶段")
+		g.record(p.battleLogName() + " 的「兵粮寸断」生效，跳过摸牌阶段")
 		g.recordCombat(combatEvent{Type: "effect", Source: seat, Target: seat, Card: kind, Detail: "跳过摸牌阶段"}, c)
 	}
 }
@@ -1140,7 +1209,7 @@ func (g *room) passLightning(seat int, c card) {
 	for next, i := g.nextSeat(seat), 0; i < g.seatCount(); next, i = g.nextSeat(next), i+1 {
 		if g.alive(next) && !g.Players[next].hasDelayed("lightning") && !(g.hasSkill(next, "weimu") && g.isBlack(next, c)) {
 			g.Players[next].Delayed = append(g.Players[next].Delayed, c)
-			g.record("「闪电」移动到 " + g.Players[next].Name + " 的判定区")
+			g.record("「闪电」移动到 " + g.battleLogName(next) + " 的判定区")
 			g.recordCombat(combatEvent{Type: "move", Source: seat, Target: next, Card: "lightning", Suit: c.suit(), Rank: c.rank()})
 			return
 		}
@@ -1191,6 +1260,7 @@ func (g *room) receiveCards(seat int, cards ...card) {
 		p.QingjianTurn != g.TurnNumber+1 && g.hasSkill(seat, "qingjian") && !slices.Contains(g.QingjianQueue, seat) {
 		g.QingjianQueue = append(g.QingjianQueue, seat)
 	}
+	g.packGain(seat, cards)
 }
 
 func (g *room) offerQingjian() {
@@ -1328,10 +1398,14 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 		}
 	case "judge", "replace", "reveal", "lightning":
 		event.DurationMS = 1550
-	case "draw", "deal", "discard", "give", "take", "move", "pool":
+	case "discard", "give", "take", "move", "pool":
 		event.DurationMS = 1350
+	case "draw", "deal":
+		event.DurationMS = min(2350, 1650+max(0, event.Count-1)*90)
 	case "opening-draw":
-		event.DurationMS = 850
+		event.DurationMS = min(1950, 1270+max(0, event.Count-1)*100)
+	case "auto-pass":
+		event.DurationMS = 650
 	case "skill":
 		event.DurationMS = 1050
 	case "turn", "effect", "blocked", "damage", "loss", "heal", "defeat", "pass":
@@ -1360,6 +1434,7 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 		g.CombatEvents = g.CombatEvents[:eventLimit-1]
 	}
 	g.CombatEvents = append(g.CombatEvents, event)
+	g.recordCombatLog(event)
 	if trace := g.matchTrace; trace != nil {
 		*trace = append(*trace, matchEvent{Effect: &event})
 	}
@@ -1404,12 +1479,13 @@ func (g *room) aiSkillTarget(seat int, action skillAction) int {
 		if target := g.aiAttackTarget(seat); target >= 0 {
 			return target
 		}
-		if action.ID == "wusheng" {
+		if action.ID == "wusheng" && !g.Pending {
 			for _, target := range g.enemies(seat) {
 				if !g.slashProhibited(seat, target) && !(g.hasSkill(target, "kongcheng") && len(g.Players[target].Hand) == 0) {
 					return target
 				}
 			}
+			return -1
 		}
 	}
 	switch action.Aim {
@@ -1623,6 +1699,9 @@ func (g *room) stepAI(seat, difficulty int) error {
 	}
 	if g.AwaitingDraw {
 		actions := g.drawSkillActions(seat)
+		if action, ok := g.packAIPlay(g.aiTactics(seat, difficulty), actions); ok {
+			return g.apply(seat, action)
+		}
 		var chosen *skillAction
 		for _, id := range []string{"tuxi", "tuxi_jie", "luoyi", "zaiqi", "shensu", "shuangxiong", "qiaobian", "haoshi", "xunxun"} {
 			if difficulty >= aiExpert && (id == "zaiqi" && self.MaxHP-self.HP < g.DrawCount ||
@@ -1763,7 +1842,11 @@ func (g *room) stepAI(seat, difficulty int) error {
 			}) {
 				continue
 			}
-			skill = move{Action: "skill", Skill: action.ID, Choice: action.Choice, CardIDs: ids, Target: g.aiSkillTarget(seat, action)}
+			target := g.aiSkillTarget(seat, action)
+			if target < 0 {
+				continue
+			}
+			skill = move{Action: "skill", Skill: action.ID, Choice: action.Choice, CardIDs: ids, Target: target}
 			switch action.ID {
 			case "paiyi":
 				skill.Target = seat
@@ -1786,6 +1869,9 @@ func (g *room) stepAI(seat, difficulty int) error {
 		if skill.Action != "" {
 			break
 		}
+	}
+	if skill.Action == "" {
+		skill, _ = g.packAIPlay(g.aiTactics(seat, difficulty), actions)
 	}
 	if skill.Action != "" {
 		if err := g.apply(seat, skill); err != nil {

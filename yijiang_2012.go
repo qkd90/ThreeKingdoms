@@ -62,7 +62,7 @@ func init() {
 				suit := g.effectiveSuit(a.Seat, c)
 				shown = append(shown, suitName(suit)+rankName(c.rank())+"【"+cardByID(c.Kind).Name+"】")
 			}
-			g.record(p.Name + " 因「智愚」展示手牌：" + strings.Join(shown, "、"))
+			g.record(p.battleLogName() + " 因「智愚」展示手牌：" + strings.Join(shown, "、"))
 			if len(p.Hand) == 0 || !g.alive(a.Aim) || len(g.Players[a.Aim].Hand) == 0 {
 				return
 			}
@@ -84,7 +84,7 @@ func init() {
 			if !a.Declined {
 				target := a.Targets[0]
 				g.announceSkill(a.Seat, "zhuiyi")
-				g.record(fmt.Sprintf("「追忆」令 %s 摸三张牌并回复 1 点体力", g.Players[target].Name))
+				g.record(fmt.Sprintf("「追忆」令 %s 摸三张牌并回复 1 点体力", g.battleLogName(target)))
 				g.draw(target, 3)
 				g.heal(target, 1)
 			}
@@ -115,7 +115,7 @@ func init() {
 			p.Chun = append(p.Chun, a.Cards...)
 			g.afterHandLost(a.Seat)
 			g.announceSkill(a.Seat, "chunlao")
-			g.record(fmt.Sprintf("%s 放置了 %d 张「醇」", p.Name, len(a.Cards)))
+			g.record(fmt.Sprintf("%s 放置了 %d 张「醇」", p.battleLogName(), len(a.Cards)))
 		},
 	})
 

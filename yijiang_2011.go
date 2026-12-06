@@ -39,7 +39,7 @@ func (g *room) zhichiBlocks(source, target int, kind string) bool {
 		return false
 	}
 	g.announceSkill(target, "zhichi")
-	g.record(fmt.Sprintf("%s 的「智迟」令【%s】对其无效", g.Players[target].Name, cardByID(kind).Name))
+	g.record(fmt.Sprintf("%s 的「智迟」令【%s】对其无效", g.battleLogName(target), cardByID(kind).Name))
 	g.recordCombat(combatEvent{Type: "blocked", Source: source, Target: target, Card: kind, Detail: "智迟"})
 	return true
 }
@@ -74,11 +74,11 @@ func (g *room) sanyaoTargets(choice string) []int {
 func (g *room) revealBuyi(owner, dying int, c card) {
 	g.recordCombat(combatEvent{Type: "reveal", Source: dying, Target: dying, Card: c.Kind,
 		Skill: "buyi", Suit: g.effectiveSuit(dying, c), Rank: c.rank()})
-	g.record(fmt.Sprintf("「补益」展示 %s 的【%s】", g.Players[dying].Name, cardByID(c.Kind).Name))
+	g.record(fmt.Sprintf("「补益」展示 %s 的【%s】", g.battleLogName(dying), cardByID(c.Kind).Name))
 	if !isBasic(c.Kind) {
 		g.takeSkillCards(dying, []card{c})
 		g.heal(dying, 1)
-		g.record(fmt.Sprintf("%s 因 %s 的「补益」回复 1 点体力", g.Players[dying].Name, g.Players[owner].Name))
+		g.record(fmt.Sprintf("%s 因 %s 的「补益」回复 1 点体力", g.battleLogName(dying), g.battleLogName(owner)))
 	}
 }
 
@@ -109,10 +109,10 @@ func init() {
 		p := &g.Players[source]
 		if win {
 			p.XianzhenTarget = target + 1
-			g.record(fmt.Sprintf("「陷阵」：%s 本回合对 %s 用牌无距离和次数限制并无视其防具", p.Name, g.Players[target].Name))
+			g.record(fmt.Sprintf("「陷阵」：%s 本回合对 %s 用牌无距离和次数限制并无视其防具", p.battleLogName(), g.battleLogName(target)))
 		} else {
 			p.XianzhenLost = true
-			g.record(fmt.Sprintf("「陷阵」：%s 本回合不能使用【杀】，手牌中的【杀】不计入上限", p.Name))
+			g.record(fmt.Sprintf("「陷阵」：%s 本回合不能使用【杀】，手牌中的【杀】不计入上限", p.battleLogName()))
 		}
 	})
 	registerPrompt("xianzhen-nihilo", promptHandler{
@@ -144,7 +144,7 @@ func init() {
 			}
 			if a.Option == "使用杀" && g.alive(a.Aim) && !g.Players[a.Seat].NoSlash {
 				c := card{Kind: "slash", Suit: "none"}
-				g.record(fmt.Sprintf("%s 因「明策」对 %s 使用【杀】", g.Players[a.Seat].Name, g.Players[a.Aim].Name))
+				g.record(fmt.Sprintf("%s 因「明策」对 %s 使用【杀】", g.battleLogName(a.Seat), g.battleLogName(a.Aim)))
 				g.recordCombat(combatEvent{Source: a.Seat, Target: a.Aim, Card: c.Kind, Skill: "mingce"}, c)
 				g.startAttack(a.Seat, a.Aim, &c)
 			} else {
@@ -170,7 +170,7 @@ func init() {
 			}
 			g.PendingQueue = g.PendingQueue[1:]
 			g.announceSkill(a.Seat, "zhiman")
-			g.record(fmt.Sprintf("「制蛮」防止了对 %s 的伤害", g.Players[a.Aim].Name))
+			g.record(fmt.Sprintf("「制蛮」防止了对 %s 的伤害", g.battleLogName(a.Aim)))
 			g.recordCombat(combatEvent{Type: "blocked", Source: a.Seat, Target: a.Aim, Detail: "制蛮防止伤害"})
 			if g.areaCardCount(a.Aim) > 0 {
 				g.setPending(pendingState{Kind: "area-pick", Source: a.Seat, Target: a.Seat, Aim: a.Aim, Declared: "zhiman"})

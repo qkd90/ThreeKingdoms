@@ -92,7 +92,7 @@ func (g *room) startHulaoFinale() bool {
 	boss.HP, boss.MaxHP = hulaoFinaleHP, hulaoFinaleHP
 	boss.FaceDown, boss.Chained, boss.Broken = false, false, false
 	boss.YijueTurn, boss.TiejiTurn = 0, 0
-	g.record("进入决战阶段，吕布重置体力与手牌，由 " + g.Players[first].Name + " 先行动")
+	g.record("进入决战阶段，吕布重置体力与手牌，由 " + g.battleLogName(first) + " 先行动")
 	g.recordCombat(combatEvent{Type: "stage", Source: hulaoBossSeat, Target: hulaoBossSeat})
 	g.draw(hulaoBossSeat, 4)
 	g.startTurn(first)

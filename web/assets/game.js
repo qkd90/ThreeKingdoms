@@ -8,6 +8,7 @@ if (/^[A-Z2-9]{6}$/i.test(inviteCode ?? "")) $("join-code").value = inviteCode.t
 let profile = null;
 let room = null;
 let roomTag = "";
+let renderedBattleLog;
 let aiDueAt = null;
 let roomSyncTimer;
 let roles = new Map();
@@ -19,7 +20,6 @@ let mutation = 0;
 let authMode = "login";
 let settingsOpen = false;
 let settingsTab = "system";
-let debugOnCreate = false;
 const debugSelectedCards = new Set();
 let debugHeroIDs = null;
 let debugHeroError = "";
@@ -50,7 +50,7 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const shortLandscape = matchMedia("(orientation: landscape) and (max-width: 1100px) and (max-height: 500px)");
 const phonePortrait = matchMedia("(orientation: portrait) and (max-width: 600px)");
 let landscapeRequested = false;
-let rotatedHandTouch = null;
+let rotatedCardTouch = null;
 const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包", yijiang: "一将成名" };
 const kingdomNames = { wei: "魏", shu: "蜀", wu: "吴", qun: "群" };
 const suitNames = { spade: "♠", heart: "♥", club: "♣", diamond: "♦" };
@@ -81,6 +81,7 @@ const responseTitles = {
 let noticeTimer;
 let calloutTimer;
 let combatTimer = 0;
+let activeAutoPass = null;
 const cardFlights = [];
 
 function element(tag, classes, content = "") {
@@ -197,6 +198,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   const previous = room;
   aiDueAt = typeof next?.aiWaitMs === "number" ? performance.now() + next.aiWaitMs : null;
   roomTag = tag;
+  if (profile && next?.isHost && !next.closed) profile.debugEnabled = Boolean(next.debugEnabled);
   if (previous && next && previous.code === next.code && previous.revision === next.revision
     && skinSignature(previous) === skinSignature(next)) return;
   const hasBoard = next?.phase === "playing" || next?.phase === "finished";
@@ -208,10 +210,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = null;
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
     $("equipment-dialog").close();
-    if (areaMove) {
-      areaMove = null;
-      $("direction-dialog").close();
-    }
+    areaMove = null;
     discarding = false;
     selectedSkill = null;
     selectedCards.clear();
@@ -233,6 +232,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   if (!hasBoard || enteringBoard) {
     clearTimeout(combatTimer);
     combatTimer = 0;
+    activeAutoPass = null;
     combatQueue.length = 0;
     stopGeneralVoices();
     for (const flight of cardFlights.splice(0)) flight.cancel();
@@ -488,6 +488,7 @@ function fireTarget(target) {
 }
 
 function cancelTargeting() {
+  areaMove = null;
   targeting = null;
   selectedSkill = null;
   skillCards.clear();
@@ -770,7 +771,12 @@ function buildLobbySeat(index, info, context) {
 
 /* ---------------- 牌桌渲染 ---------------- */
 
-const gearClass = { weapon: "weapon", armor: "armor", "horse+1": "horse-up", "horse-1": "horse-down" };
+const gearSlots = [
+  { type: "weapon", className: "weapon", mark: "武" },
+  { type: "armor", className: "armor", mark: "防" },
+  { type: "horse+1", className: "horse-up", mark: "+1" },
+  { type: "horse-1", className: "horse-down", mark: "-1" },
+];
 
 function bindEquipmentCard(button, item, inDialog = false) {
   const canRespond = room.responseEquipment?.includes(item.id);
@@ -794,26 +800,30 @@ function bindEquipmentCard(button, item, inDialog = false) {
   });
 }
 
-function buildSeatGear(info, list, expanded = false) {
+function buildSeatGear(info, equipment, expanded = false) {
   const gear = element("div", expanded ? "equipment-list" : "seat-gear");
   gear.setAttribute("role", "group");
   gear.setAttribute("aria-label", "装备");
-  for (const item of list) {
-    const cardInfo = cards.get(item.kind);
-    const type = cardInfo?.type ?? "";
-    const canSelect = info.isYou && Number.isInteger(item.id);
-    const row = element(canSelect ? "button" : "div", `gear-row ${gearClass[type] ?? "gear"}`);
-    if (cardInfo) row.title = `${typeNames[type] ?? "装备"}：${cardInfo.name}。${cardInfo.text}`;
-    if (item.suit) {
+  for (const { type, className } of gearSlots) {
+    const item = equipment.get(type);
+    const cardInfo = cards.get(item?.kind);
+    const label = typeNames[type];
+    const name = cardInfo?.name ?? item?.kind ?? "空";
+    const canSelect = info.isYou && Number.isInteger(item?.id);
+    const row = element(canSelect ? "button" : "div", `gear-row ${className}`);
+    row.classList.toggle("empty", !item);
+    row.title = cardInfo ? `${label}：${name}。${cardInfo.text}` : `${label}栏为空`;
+    if (expanded || !item) row.append(element("span", "gear-type", expanded ? label : typeShort[type]));
+    if (item?.suit) {
       const red = item.suit === "heart" || item.suit === "diamond";
       row.append(element("span", `gear-rank${red ? " red" : ""}`, `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`));
     }
-    row.append(element("span", "gear-name", cardInfo?.name ?? item.kind));
+    row.append(element("span", "gear-name", name));
     const range = cardInfo?.range;
     if (type === "weapon" && range) row.append(element("span", "gear-range", expanded ? `范围 ${range}` : range));
     if (expanded && cardInfo) row.append(element("span", "gear-detail", cardInfo.text));
     if (canSelect) {
-      row.setAttribute("aria-label", `${typeNames[type] ?? "装备"} ${cardInfo?.name ?? item.kind}`);
+      row.setAttribute("aria-label", `${label} ${name}`);
       bindEquipmentCard(row, item, expanded);
     }
     gear.append(row);
@@ -826,7 +836,7 @@ function renderEquipment() {
   const focusedCard = box.contains(document.activeElement) ? document.activeElement.dataset.cardId : null;
   const equipped = room.you.gearCards?.length ? room.you.gearCards : (room.you.gear ?? []).map((kind) => ({ kind }));
   box.replaceChildren();
-  for (const type of Object.keys(gearClass)) {
+  for (const { type } of gearSlots) {
     const item = equipped.find(({ kind }) => cards.get(kind)?.type === type);
     const info = cards.get(item?.kind);
     const label = typeNames[type];
@@ -844,6 +854,7 @@ function renderEquipment() {
     if (Number.isInteger(item?.id)) bindEquipmentCard(button, item);
     box.append(button);
   }
+  $("your-seat").querySelector(".seat-gear-button")?.classList.toggle("available", Boolean(box.querySelector("button:enabled")));
   if (focusedCard) box.querySelector(`[data-card-id="${focusedCard}"]:enabled`)?.focus({ preventScroll: true });
 }
 
@@ -933,20 +944,22 @@ function buildSeat(info) {
     });
     avatar.append(skinButton);
   }
-  const equipment = info.gearCards?.length ? info.gearCards : (info.gear ?? []).map((kind) => ({ kind }));
-  if (equipment.length) {
-    const gear = buildSeatGear(info, equipment);
-    card.append(gear);
+  const equipped = info.gearCards?.length ? info.gearCards : (info.gear ?? []).map((kind) => ({ kind }));
+  const equipment = new Map(equipped.map((item) => [cards.get(item.kind)?.type, item]));
+  if (!info.isYou) card.append(buildSeatGear(info, equipment));
+  if (!info.isYou || equipment.size) {
     const inspect = element("button", "seat-gear-button");
     inspect.type = "button";
-    inspect.classList.toggle("available", Boolean(gear.querySelector("button:enabled")));
     const title = `${role?.name ?? info.name}的装备`;
-    inspect.setAttribute("aria-label", `查看${title}，共 ${equipment.length} 件`);
+    inspect.setAttribute("aria-label", `查看${title}，共 ${equipment.size} 件`);
     inspect.setAttribute("aria-haspopup", "dialog");
-    inspect.append(
-      element("span", "gear-name", cards.get(equipment[0].kind)?.name ?? equipment[0].kind),
-      element("span", "seat-gear-more", equipment.length > 1 ? `+${equipment.length - 1}` : "›")
-    );
+    for (const { type, mark } of gearSlots) {
+      const item = equipment.get(type);
+      const slot = element("span", "gear-slot-mark", mark);
+      slot.classList.toggle("equipped", Boolean(item));
+      slot.title = `${typeNames[type]}：${cards.get(item?.kind)?.name ?? item?.kind ?? "空"}`;
+      inspect.append(slot);
+    }
     inspect.addEventListener("click", (event) => {
       event.stopPropagation();
       hideHeroTip();
@@ -1008,7 +1021,7 @@ function renderSeats() {
   container.replaceChildren();
   self.replaceChildren();
   $("arena").classList.toggle("targeting", Boolean(targeting));
-  $("arena").classList.toggle("targeting-chain", Boolean(targeting?.canRecast || targeting?.skill === "lianhuan" && targeting.choice === "iron_chain"));
+  $("arena").classList.toggle("targeting-chain", Boolean(targeting?.canRecast || targeting?.choice === "iron_chain"));
   // 座位号即逆时针的行动顺序，位置按与自己相隔的座位数排开。
   const order = Array.from({ length: room.seatCount }, (_, i) => i);
   const mine = mySeat();
@@ -1493,31 +1506,46 @@ function showSkillFx(seat, skillName) {
 }
 
 function flyCombatCards(from, to, count, duration) {
-  if (!from || !to || reducedMotion.matches) return;
+  if (!from || !to || count < 1) return;
   const fx = $("combat-fx");
   const bounds = tableRect(fx);
   const origin = tableRect(from);
+  const fromDeck = from.id === "round-badge-pile";
+  if (fromDeck) {
+    const glow = element("span", "combat-deck-glow");
+    glow.style.left = `${origin.left - bounds.left}px`;
+    glow.style.top = `${origin.top - bounds.top}px`;
+    glow.style.width = `${origin.width}px`;
+    glow.style.height = `${origin.height}px`;
+    fx.append(glow);
+  }
+  if (reducedMotion.matches) return;
   const dest = tableRect(to);
   const x = origin.left + origin.width / 2;
   const y = origin.top + origin.height / 2;
   const dx = dest.left + dest.width / 2 - x;
   const dy = dest.top + dest.height / 2 - y;
+  const travel = fromDeck ? Math.min(850, duration * .55) : Math.min(740, duration * .62);
+  const interval = fromDeck ? Math.min(128, duration * .065) : Math.min(95, duration * .045);
   for (let i = 0; i < Math.min(count, 8); i++) {
     const back = element("span", "combat-card-back combat-flight");
+    if (fromDeck) back.classList.add("from-deck");
     back.style.left = `${x - bounds.left}px`;
     back.style.top = `${y - bounds.top}px`;
     fx.append(back);
     back.animate([
-      { transform: "scale(.65) rotate(-12deg)", opacity: 0 },
-      { transform: "scale(1) rotate(0deg)", opacity: 1, offset: .15 },
+      { transform: fromDeck ? "scale(.52)" : "scale(.65) rotate(-12deg)", opacity: fromDeck ? 1 : 0 },
+      { transform: fromDeck ? "translateY(-7px) scale(.9) rotate(-8deg)" : "scale(1) rotate(0deg)", opacity: 1, offset: .15 },
       { transform: `translate(${dx * .55}px, ${dy * .55 - 14}px) rotate(9deg)`, opacity: 1, offset: .62 },
       { transform: `translate(${dx}px, ${dy}px) scale(.45) rotate(17deg)`, opacity: 0 }
-    ], { duration: Math.min(740, duration * .62), delay: i * Math.min(95, duration * .045), easing: "ease-in-out", fill: "both" });
+    ], { duration: travel, delay: i * interval, easing: "ease-in-out", fill: fromDeck ? "forwards" : "both" });
   }
 }
 
 function animateCombat() {
   const { event, handOrigin } = combatQueue.shift();
+  const previousAutoPass = activeAutoPass;
+  activeAutoPass = event.type === "auto-pass" ? event : null;
   if (Number.isFinite(event.hp) || event.type === "defeat") renderSeats();
   const duration = event.durationMs ?? 1850;
   const src = seatOf(event.source);
@@ -1536,7 +1564,7 @@ function animateCombat() {
   const sourceSkill = skill ? `「${skill}」` : "";
   const count = event.count ?? 1;
   const slot = $("played-cards");
-  const deck = $("round-badge-deck");
+  const deck = $("round-badge-pile");
   const fx = $("combat-fx");
   const calm = reducedMotion.matches;
   let message = "";
@@ -1549,14 +1577,15 @@ function animateCombat() {
     case "draw":
     case "deal":
       message = event.type === "deal" ? `房主给 ${targetName} 发了 ${count} 张牌`
-        : `${targetName} ${event.type === "opening-draw" ? "获得" : "摸了"} ${count} 张${event.type === "opening-draw" ? "起始手牌" : "牌"}`;
+        : event.type === "opening-draw" ? `${targetName} 获得 ${count} 张起始手牌`
+        : `${targetName} 从牌堆摸了 ${count} 张牌`;
       flyCombatCards(deck, targetCard, count, duration);
-      markCombatSeat(dst, `+${count} 张`, "draw", null, 240);
+      markCombatSeat(dst, `+${count} 张`, "draw", null, Math.min(450, duration * .28));
       break;
     case "turn":
       message = `第 ${count} 回合 · ${targetName}`;
       detail = event.detail ?? "";
-      markCombatSeat(dst, event.detail ? "跳过回合" : "行动", "source");
+      markCombatSeat(dst, event.detail ? "跳过回合" : "回合开始", "source");
       break;
     case "stage":
       message = `${targetName} 进入决战阶段`;
@@ -1614,6 +1643,9 @@ function animateCombat() {
       message = `${targetName} 阵亡`;
       if (event.voiceRole) void playGeneralVoice(event.voiceRole, "death");
       markCombatSeat(dst, "阵亡", "damage");
+      break;
+    case "auto-pass":
+      markCombatSeat(src, src === mySeat() ? "自动跳过" : "跳过", "guard");
       break;
     case "pass":
       message = `${sourceName} ${event.detail ?? "跳过响应"}`;
@@ -1731,10 +1763,12 @@ function animateCombat() {
     fx.replaceChildren();
     if (combatQueue.length && !settingsOpen && !adminOpen && !document.hidden) animateCombat();
     else {
+      activeAutoPass = null;
       render();
       void syncRoom();
     }
   }, duration);
+  if (activeAutoPass || previousAutoPass) renderMatch();
 }
 
 function renderRoundBadge() {
@@ -1743,7 +1777,7 @@ function renderRoundBadge() {
   badge.hidden = !show;
   if (!show) return;
   $("round-badge-round").textContent = room.phase === "finished" ? "对局结束" : `第 ${room.turnNumber} 回合`;
-  $("round-badge-deck").textContent = `剩余牌 ${room.deckCount}`;
+  $("round-badge-deck").textContent = `牌堆 ${room.deckCount} 张`;
   const hulao = room.hulao;
   const hulaoStatus = $("hulao-status");
   hulaoStatus.hidden = !hulao;
@@ -1770,6 +1804,10 @@ function renderTable() {
   if (room.phase === "choosing") {
     title = "选择武将";
     note = "锁定武将后等待其余席位。";
+  } else if (activeAutoPass) {
+    const responder = seatOf(activeAutoPass.source);
+    title = activeAutoPass.detail || responseTitles[activeAutoPass.against] || "响应询问";
+    note = responder === mySeat() ? "已自动跳过本次响应" : `${seatName(responder)} 已跳过本次响应`;
   } else if (playingEffects() && (active || responding || done)) {
     title = "正在展示行动";
     note = done ? "本次结算完成后显示战果。" : "效果播放完毕后可继续。";
@@ -1786,6 +1824,9 @@ function renderTable() {
     else if (room.debugCanStep) note = "可让电脑响应一步，查看当前结算。";
     else if (room.pending) note = `继续后由 ${seatName(room.pendingTargetSeat)} 响应。`;
     else if (!room.you.dead) note = "可切到自己的回合试牌。";
+  } else if (areaMove) {
+    title = `${areaMove.name} · 选择结算方向`;
+    note = "逆时针从下家开始，顺时针从上家开始。";
   } else if (responding) {
     title = responseTitle ?? "完成响应";
     const hasResponse = room.hand.some((card) => card.playable) || room.responseEquipment?.length || room.skills?.length;
@@ -1836,6 +1877,7 @@ function renderTable() {
       if (room.pendingGuards > 1) note += `需连续打出 ${room.pendingGuards} 张闪。`;
       if (room.pendingDamage) note += `基础伤害 ${room.pendingDamage} 点。`;
     }
+    if (room.autoPass) note = "正在自动跳过本次响应。";
   } else if (room.pending) {
     title = `等待 ${seatName(room.pendingTargetSeat) || "对手"} 响应`;
     note = responseTitle ?? "对方正在响应。";
@@ -1852,21 +1894,23 @@ function renderTable() {
   } else {
     title = "等待开局";
   }
-  if (selectedSkill) {
+  if (selectedSkill && !areaMove && !activeAutoPass) {
     note = selectedSkill.targets
       ? `${selectedSkill.text} 已选 ${skillCards.size} 张牌、${targeting?.selectedTargets?.length ?? 0}/${selectedSkill.targets} 名角色`
       : `${selectedSkill.text} 已选择 ${skillCards.size}/${selectedSkill.max || selectedSkill.cards} 张`;
   }
   $("turn-title").textContent = title;
-  const dying = !done && room.pending && room.pendingKind === "dying"
-    ? seats.find((seat) => seat.seat === room.pendingAimSeat) : null;
-  const peachesNeeded = dying ? Math.max(0, 1 - dying.hp) : 0;
+  const automaticRescue = activeAutoPass?.against === "dying";
+  const dyingSeat = automaticRescue ? seatOf(activeAutoPass.target)
+    : !done && room.pendingKind === "dying" && room.pending ? room.pendingAimSeat : -1;
+  const dying = seats.find((seat) => seat.seat === dyingSeat);
+  const peachesNeeded = dying ? Math.max(0, automaticRescue ? activeAutoPass.count ?? 0 : 1 - dying.hp) : 0;
   const rescue = $("dying-peaches");
   rescue.hidden = peachesNeeded === 0;
   rescue.textContent = peachesNeeded > 0 ? `${dying.isYou ? "你" : seatName(dying.seat)} 还需 ${peachesNeeded} 张桃` : "";
   $("turn-note").textContent = note;
-  $("turn-note").hidden = Boolean(targeting);
-  $("turn-title").parentElement.classList.toggle("active", active || responding || done);
+  $("turn-note").hidden = Boolean(targeting) && !activeAutoPass;
+  $("turn-title").parentElement.classList.toggle("active", active || responding || done || Boolean(activeAutoPass));
   $("hand-count").textContent = `手牌 ${room.hand.length}/${room.handLimit}`;
   renderRoundBadge();
 }
@@ -1921,7 +1965,7 @@ function renderHand() {
     button.dataset.cardId = c.id;
     const allowed = !handSkill?.allowedCards || handSkill.allowedCards.includes(c.id);
     const selectable = discarding ? !c.discardExempt : handSkill ? allowed : c.playable || c.canRecast;
-    button.disabled = busy || playingEffects() || room.you.dead || !selectable ||
+    button.disabled = busy || playingEffects() || Boolean(areaMove) || room.you.dead || !selectable ||
       c.id === selectedSkill?.excludedCard || (selectedSkill?.id === "hulao-recast" && info.type !== "weapon");
     let badge = typeShort[info.type] ?? "";
     const wineReason = !discarding && !selectedSkill && c.kind === "analeptic" ? c.blockedReason : "";
@@ -1994,14 +2038,9 @@ function renderCardPicker() {
   const opening = box.hidden;
   const locked = busy || playingEffects();
   const focusedChoice = document.activeElement?.dataset.areaChoice;
-  const scroll = box.scrollTop;
-  box.hidden = area || skillPool ? playingEffects() : pool.length === 0 || room.pendingKind === "grace" && playingEffects();
-  box.classList.toggle("area-pick", Boolean(area));
-  cardsBox.classList.toggle("hand", !area);
-  cardsBox.classList.toggle("area-pick-cards", Boolean(area));
-  $("grace-title").textContent = area
-    ? `${room.pendingName} · 选择 ${seatName(room.pendingAimSeat)} 的一张牌`
-    : skillPool ? room.promptName : showRevealed ? "攻心：仅你可见的目标手牌" : "五谷丰登：选择一张牌";
+  const scroll = box.scrollLeft;
+  box.hidden = Boolean(room.autoPass) || playingEffects() || (!area && pool.length === 0);
+  box.setAttribute("aria-label", showRevealed ? "仅你可见的目标手牌" : "可选牌");
   cardsBox.replaceChildren();
   if (box.hidden) return;
   const groups = area ? [
@@ -2054,8 +2093,8 @@ function renderCardPicker() {
       row.append(button);
     }
   }
+  box.scrollLeft = opening ? 0 : scroll;
   if (area) {
-    box.scrollTop = opening ? 0 : scroll;
     if (!locked) {
       const focus = opening ? cardsBox.querySelector("button")
         : focusedChoice && cardsBox.querySelector(`[data-area-choice="${focusedChoice}"]`);
@@ -2068,8 +2107,9 @@ function renderMatch() {
   const done = room.phase === "finished";
   const actionsLocked = busy || playingEffects();
   document.querySelector(".hand-dock").hidden = false;
-  const active = room.phase === "playing" && room.yourTurn && !room.pending && !room.you.dead;
-  const responding = !done && room.responding;
+  const active = room.phase === "playing" && room.yourTurn && !room.pending && !room.you.dead && !activeAutoPass;
+  const responding = !done && room.responding && !room.autoPass && !activeAutoPass;
+  const choosingDirection = Boolean(areaMove);
   const fireChoice = responding && room.pendingKind === "prompt" ? fireAttackChoices.get(room.pendingDeclared) : "";
   if (selectedSkill && !(room.skills ?? []).some((skill) => skill.id === selectedSkill.id && skill.choice === selectedSkill.choice)) {
     selectedSkill = null;
@@ -2081,17 +2121,16 @@ function renderMatch() {
   renderTable();
 
   const skillArea = $("skills");
+  const skillScroll = skillArea.scrollTop;
   skillArea.replaceChildren();
-  const availableSkills = !discarding && !done ? room.skills ?? [] : [];
-  const represented = new Set();
+  const availableSkills = !discarding && !done && !choosingDirection && !room.autoPass && !activeAutoPass ? room.skills ?? [] : [];
   for (const skill of availableSkills) {
     if ((room.areaPick && skill.id === "area-pick") || (fireChoice && skill.id === "prompt")) continue;
-    represented.add(skill.id);
     const activeSkill = selectedSkill?.id === skill.id && selectedSkill?.choice === skill.choice;
     const countHint = skill.max > (skill.min ?? 0)
       ? `（选 ${skill.min ?? 0} 至 ${skill.max} 张）`
       : skill.cards ? `（选 ${skill.cards} 张）` : "";
-    const button = element("button", `skill-btn${activeSkill ? " active" : ""}`, `${skill.name}${countHint}`);
+    const button = element("button", `action-btn skill-btn${activeSkill ? " active" : ""}`, `${skill.name}${countHint}`);
     button.type = "button";
     button.disabled = actionsLocked;
     button.title = skill.text;
@@ -2121,26 +2160,17 @@ function renderMatch() {
     });
     skillArea.append(button);
   }
-  const selfRole = roles.get(room.you.role);
-  const tishenPrompt = room.pendingDeclared === "tishen" && represented.has("prompt");
-  for (const skill of selfRole?.skills ?? []) {
-    if (represented.has(skill.id) || tishenPrompt && ["tishen", "tishen_jie"].includes(skill.id)) continue;
-    const button = element("button", "skill-btn unavailable", skill.name);
-    button.type = "button";
-    button.disabled = true;
-    button.title = `${skill.text}（当前不可发动）`;
-    skillArea.append(button);
-  }
+  skillArea.scrollTop = skillScroll;
 
   const cardSelection = targeting?.type === "card" && (targeting.targetCount > 1 || targeting.canRecast);
   $("confirm-skill").textContent = targeting?.canRecast ? (targeting.selectedTargets.length ? "使用" : "重铸") : fireChoice ? `确认${fireChoice}` : "确定";
-  $("confirm-skill").hidden = !selectedSkill && !cardSelection;
+  $("confirm-skill").hidden = choosingDirection || !selectedSkill && !cardSelection;
   $("confirm-skill").disabled = actionsLocked || (cardSelection
     ? targeting.selectedTargets.length < (targeting.minTargets ?? targeting.targetCount)
     : !validSkillSelection());
-  $("normal-draw").hidden = !room.canDraw || discarding || Boolean(selectedSkill);
+  $("normal-draw").hidden = !active || !room.canDraw || discarding || Boolean(selectedSkill) || choosingDirection;
   $("normal-draw").disabled = actionsLocked;
-  $("end-turn").hidden = !active || room.canDraw || discarding || Boolean(selectedSkill) || Boolean(targeting);
+  $("end-turn").hidden = !active || room.canDraw || discarding || Boolean(selectedSkill) || Boolean(targeting) || choosingDirection;
   $("end-turn").disabled = actionsLocked;
   $("end-turn").textContent = room.earlyPlay ? "结束当先" : "结束";
   $("end-turn").setAttribute("aria-label", room.earlyPlay ? "结束当先，进入准备阶段" : "结束回合");
@@ -2163,13 +2193,17 @@ function renderMatch() {
   $("accept-hit").textContent = fireChoice === "弃置" ? "不弃置" : acceptLabels[room.pendingKind] ?? "承受伤害";
   $("skip-trick-nullify").hidden = !responding || !room.canSkipGroupNullify;
   $("skip-trick-nullify").disabled = actionsLocked;
-  $("question").hidden = !room.canQuestion;
+  $("question").hidden = !responding || !room.canQuestion;
   $("question").disabled = actionsLocked;
   $("cancel-discard").hidden = !discarding;
   $("cancel-discard").disabled = busy;
   $("confirm-discard").hidden = !discarding;
   $("confirm-discard").disabled = actionsLocked || selectedCards.size !== room.hand.length - room.handLimit;
-  $("cancel-target").hidden = !targeting && !selectedSkill;
+  for (const direction of ["counterclockwise", "clockwise"]) {
+    $("direction-" + direction).hidden = !choosingDirection;
+    $("direction-" + direction).disabled = actionsLocked;
+  }
+  $("cancel-target").hidden = !targeting && !selectedSkill && !choosingDirection;
   $("cancel-target").disabled = busy;
   $("surrender").hidden = done || (Boolean(room.hulao) && !room.isHost);
   $("surrender").disabled = busy || Boolean(room.debugPausedAt) || (room.you.dead && !room.hulao);
@@ -2193,7 +2227,42 @@ function setLogOpen(open) {
 }
 
 function renderLogPanel() {
-  $("battle-log").replaceChildren(...(room.log ?? []).slice().reverse().map((line) => element("li", "", line)));
+  const list = $("battle-log");
+  const lines = room.log ?? [];
+  const sameMatch = renderedBattleLog && renderedBattleLog.code === room.code && renderedBattleLog.matchId === room.matchId;
+  if (sameMatch && lines.length === renderedBattleLog.lines.length && lines.every((line, i) => line === renderedBattleLog.lines[i])) return;
+  const scroll = sameMatch ? list.scrollTop : 0;
+  const rows = [];
+  let actions = [];
+  const suits = { 黑桃: "♠", 红桃: "♥", 梅花: "♣", 方块: "♦" };
+  for (const line of lines.slice().reverse()) {
+    const turn = /^第\s*(\d+)\s*回合，轮到\s*(.+)$/.exec(line);
+    if (turn) {
+      const row = element("li", "battle-log-turn");
+      row.append(element("strong", "", `第 ${turn[1]} 回合 · ${turn[2]}`));
+      rows.push(row, ...actions);
+      actions = [];
+      continue;
+    }
+    const row = element("li", "battle-log-action");
+    let end = 0;
+    for (const match of line.matchAll(/(「[^」]+」|【[^】]+】)(?:(黑桃|红桃|梅花|方块)(10|[2-9AJQK]))?/g)) {
+      const [text, name, suit, rank] = match;
+      const card = element("span", suit ? "battle-log-card battle-log-face" : "battle-log-card", name);
+      if (suit) {
+        const pip = element("span", `battle-log-pip${suit === "红桃" || suit === "方块" ? " red" : ""}`, suits[suit] + rank);
+        pip.setAttribute("aria-label", suit + rank);
+        card.append(pip);
+      }
+      row.append(line.slice(end, match.index), card);
+      end = match.index + text.length;
+    }
+    row.append(line.slice(end));
+    actions.push(row);
+  }
+  list.replaceChildren(...rows, ...actions);
+  list.scrollTop = scroll;
+  renderedBattleLog = { code: room.code, matchId: room.matchId, lines };
 }
 
 function renderResult(done) {
@@ -2251,11 +2320,9 @@ function sendSkill(skill, cardIds) {
 }
 
 function chooseAreaDirection(type, fields, name, origin) {
-  const dialog = $("direction-dialog");
-  areaMove = { type, fields, origin };
-  $("direction-heading").textContent = `${name} · 选择结算方向`;
-  dialog.returnValue = "cancel";
-  dialog.showModal();
+  areaMove = { type, fields, name, origin };
+  renderMatch();
+  $("direction-counterclockwise").focus({ preventScroll: true });
 }
 
 /* ---------------- 后台管理 ---------------- */
@@ -2346,7 +2413,7 @@ const matchActions = {
   "create-room": "创建房间", "join-room": "入席", "add-ai": "添加电脑", "remove-ai": "移除电脑", "move-seat": "换队",
   "start-room": "开始选将", "start-team": "开始选将", "start-3v3": "开始选将", choose: "锁定武将", play: "出牌", recast: "重铸", skill: "发动技能", draw: "摸牌",
   end: "结束回合", accept: "结算响应", grace: "五谷丰登选牌", question: "质疑", surrender: "认输", timeout: "限时结算",
-  "advance-ai": "电脑行动", "end-game": "解散房间", leave: "离席", rematch: "再战", "resume-recording": "从现有局面开始记录",
+  "advance-ai": "电脑行动", "auto-response": "自动跳过响应", "end-game": "解散房间", leave: "离席", rematch: "再战", "resume-recording": "从现有局面开始记录",
   "debug-enable": "开启调试", "debug-disable": "关闭调试", "debug-pause": "暂停", "debug-resume": "继续", "debug-end": "调试结束",
   "debug-deal": "调试发牌", "debug-step-response": "单步响应", "debug-turn": "切换回合", "debug-change-hero": "更换武将",
   "hero-availability": "调整武将启停", "account-deleted": "删除账号并解散房间"
@@ -2630,7 +2697,6 @@ function renderTableViewport() {
 function render() {
   if (!profile) {
     settingsOpen = false;
-    debugOnCreate = false;
     adminOpen = false;
   }
   const overlay = settingsOpen || adminOpen;
@@ -2722,13 +2788,11 @@ function renderSettings() {
   const difficulty = Number($("settings-form").elements.aiDifficulty.value);
   $("save-settings").disabled = busy || (delay === profile.aiDelayMs && difficulty === (profile.aiDifficulty ?? 1));
 
-  const debugEnabled = room ? Boolean(room.debugEnabled) : debugOnCreate;
+  const debugEnabled = Boolean(profile.debugEnabled);
   $("toggle-debug").textContent = debugEnabled ? "关闭调试模式" : "打开调试模式";
-  $("toggle-debug").disabled = busy || Boolean(room && (!room.isHost || room.closed));
-  let status = debugEnabled ? "调试按钮显示在顶栏。" : "开启后可从顶栏操作调试。";
-  if (!room) status = debugEnabled ? "下次建房时自动开启。" : "开启后对下一次建房生效。";
-  else if (room.closed) status = "房间已关闭。";
-  else if (!room.isHost) status = debugEnabled ? "本房间已开启调试，由房主操作。" : "房主可以开启调试模式。";
+  $("toggle-debug").disabled = busy;
+  let status = debugEnabled ? "账号已开启调试，你创建的房间会沿用此设置，直到手动关闭。" : "开启后，你创建的房间会自动开启调试。";
+  if (room && !room.isHost) status += " 当前房间的调试由房主控制。";
   $("debug-status").textContent = status;
 }
 
@@ -2937,11 +3001,10 @@ $("sfx-preview").addEventListener("click", () => {
   }
 });
 $("toggle-debug").addEventListener("click", () => {
-  if (room) action(room.debugEnabled ? "debug-disable" : "debug-enable");
-  else {
-    debugOnCreate = !debugOnCreate;
-    renderSettings();
-  }
+  void submit("/api/settings", { debugEnabled: !profile.debugEnabled }, (data) => {
+    profile = data.user;
+    if (data.room) setRoom(data.room);
+  });
 });
 $("debug-pause").addEventListener("click", () => action(room.debugPausedAt ? "debug-resume" : "debug-pause"));
 $("debug-turn").addEventListener("click", () => action("debug-turn"));
@@ -3081,10 +3144,7 @@ $("admin-match-delete-dialog").addEventListener("close", (event) => {
   });
 });
 for (const [id, mode] of Object.entries({ "create-solo": "solo", "create-room": "friend", "create-team": "team", "create-three": "3v3", "create-hulao": "hulao" })) {
-  $(id).addEventListener("click", () => void submit(roomsPath, { mode, debugEnabled: debugOnCreate }, (data) => {
-    debugOnCreate = false;
-    setRoom(data.room);
-  }));
+  $(id).addEventListener("click", () => void submit(roomsPath, { mode }, (data) => setRoom(data.room)));
 }
 $("join-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -3097,23 +3157,25 @@ $("landscape-toggle").addEventListener("click", () => {
   hideHeroTip();
   renderTableViewport();
 });
-$("hand").addEventListener("touchstart", (event) => {
-  rotatedHandTouch = null;
-  const hand = event.currentTarget;
-  if (!document.documentElement.classList.contains("table-rotated") ||
-      event.touches.length !== 1 || hand.scrollWidth <= hand.clientWidth) return;
-  const touch = event.touches[0];
-  rotatedHandTouch = { x: touch.clientX, y: touch.clientY, left: hand.scrollLeft };
-}, { passive: true });
-$("hand").addEventListener("touchmove", (event) => {
-  if (!rotatedHandTouch || event.touches.length !== 1 || !event.cancelable) return;
-  const touch = event.touches[0];
-  // 页内横屏时，沿屏幕纵轴的手势对应牌桌上的横向滑动。
-  const dx = rotatedHandTouch.y - touch.clientY;
-  if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(touch.clientX - rotatedHandTouch.x)) return;
-  event.preventDefault();
-  event.currentTarget.scrollLeft = rotatedHandTouch.left + dx;
-}, { passive: false });
+for (const id of ["hand", "grace-pick"]) {
+  const strip = $(id);
+  strip.addEventListener("touchstart", (event) => {
+    rotatedCardTouch = null;
+    if (!document.documentElement.classList.contains("table-rotated") ||
+        event.touches.length !== 1 || strip.scrollWidth <= strip.clientWidth) return;
+    const touch = event.touches[0];
+    rotatedCardTouch = { x: touch.clientX, y: touch.clientY, left: strip.scrollLeft };
+  }, { passive: true });
+  strip.addEventListener("touchmove", (event) => {
+    if (!rotatedCardTouch || event.touches.length !== 1 || !event.cancelable) return;
+    const touch = event.touches[0];
+    // 页内横屏时，沿屏幕纵轴的手势对应牌桌上的横向滑动。
+    const dx = rotatedCardTouch.y - touch.clientY;
+    if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(touch.clientX - rotatedCardTouch.x)) return;
+    event.preventDefault();
+    strip.scrollLeft = rotatedCardTouch.left + dx;
+  }, { passive: false });
+}
 $("copy-code").addEventListener("click", () => void copyInvite(room.code, "已复制房间号。"));
 $("copy-link").addEventListener("click", () => {
   const url = new URL("/", location.origin);
@@ -3193,14 +3255,14 @@ $("end-game-dialog").addEventListener("close", (event) => {
   const type = event.currentTarget.returnValue;
   if (type === "end-game" || type === "debug-end") action(type);
 });
-$("direction-dialog").addEventListener("close", (event) => {
-  const move = areaMove;
-  areaMove = null;
-  const direction = event.target.returnValue;
-  if (move && (direction === "clockwise" || direction === "counterclockwise")) {
+for (const direction of ["counterclockwise", "clockwise"]) {
+  $("direction-" + direction).addEventListener("click", () => {
+    const move = areaMove;
+    if (!move) return;
+    areaMove = null;
     action(move.type, { ...move.fields, direction }, move.origin);
-  }
-});
+  });
+}
 $("seats").addEventListener("click", (event) => {
   if (!targeting) return;
   const node = event.target.closest(".seat");
@@ -3228,7 +3290,7 @@ $("arena").addEventListener("keydown", (event) => {
 });
 $("cancel-target").addEventListener("click", cancelTargeting);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && targeting && !settingsOpen && !$("equipment-dialog").open) {
+  if (event.key === "Escape" && (targeting || areaMove) && !settingsOpen && !$("equipment-dialog").open) {
     event.preventDefault();
     cancelTargeting();
   }

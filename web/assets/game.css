@@ -135,13 +135,6 @@ input:focus-visible { border-color: var(--gold); box-shadow: 0 0 0 3px #d8b46a2a
 .settings-group h2 { color: var(--gold-bright); font-size: 17px; }
 .settings-row label { font-weight: 700; }
 .settings-switch { flex: none; width: 20px; height: 20px; accent-color: var(--gold); }
-.settings-choice { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
-.settings-choice legend { padding: 0; font-weight: 700; }
-.settings-choice label {
-  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
-  border: 1px solid var(--line); border-radius: 6px;
-}
-.settings-choice:disabled label { opacity: .55; cursor: default; }
 .settings-empty { padding: 18px 16px; border: 1px dashed var(--line); border-radius: 10px; color: var(--ink-dim); }
 .settings-field { flex-wrap: wrap; gap: 5px 12px; }
 .settings-field label { font-weight: 700; }
@@ -184,28 +177,17 @@ input:focus-visible { border-color: var(--gold); box-shadow: 0 0 0 3px #d8b46a2a
   outline: 2px solid var(--gold-bright); outline-offset: 2px;
 }
 
-/* 牌桌选牌窗口 */
+/* 操作区内的可选牌 */
 .grace-pick {
-  position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 70;
-  width: min(920px, calc(100vw - 32px)); max-height: calc(100svh - 120px); overflow: auto;
-  display: grid; gap: 10px; padding: 18px;
-  border-radius: 12px; border: 1px solid #7c6539;
-  background: linear-gradient(180deg, #1b150cf7, #0c0906f7);
-  box-shadow: 0 24px 60px #000d, 0 0 0 100vmax #000a;
+  width: min(100%, 720px); min-width: 0; overflow-x: auto;
+  overscroll-behavior-inline: contain; scrollbar-width: thin;
 }
-.grace-pick[hidden] { display: none; }
-.grace-title { color: var(--gold-bright); font-size: 13px; }
-.grace-cards { padding: 0 4px 4px; min-height: 0; }
-.grace-pick.area-pick { max-width: 720px; padding: clamp(12px, 2.5vw, 20px); overscroll-behavior: contain; }
-.area-pick .grace-title { font-family: var(--font-display); font-size: clamp(15px, 2.4vw, 20px); }
-.area-pick-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)); gap: 10px; }
-.area-pick-zone { min-width: 0; border-top: 1px solid #6b5233; padding-top: 6px; }
-.area-pick-zone:first-child { grid-column: 1 / -1; }
-.area-pick-heading { color: var(--ink); font-size: 13px; font-weight: 700; }
-.area-pick-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 6px 0 3px; }
-.area-pick-row:empty { display: none; }
-.area-pick-row .hand-card { width: clamp(62px, 10vw, 92px); margin: 0; }
-.area-pick-row .hand-card:is(:hover, :focus-visible) { transform: none; }
+.grace-cards { display: flex; justify-content: center; gap: 6px; width: max-content; min-width: 100%; padding: 3px 4px; }
+.grace-cards .hand-card { width: clamp(40px, 9svh, 74px); margin: 0; }
+.grace-cards .hand-card:is(:hover, :focus-visible, .selected) { transform: none; }
+.area-pick-zone + .area-pick-zone { border-inline-start: 1px solid #9b7852; padding-inline-start: 6px; }
+.area-pick-heading { color: var(--ink); font-size: 11px; font-weight: 700; text-align: center; }
+.area-pick-row { display: flex; gap: 4px; padding-top: 2px; }
 .area-pick-card-name {
   position: absolute; z-index: 3; inset: auto 0 0; padding: 3px 2px;
   background: #170f09f0; color: #ffebc1; font-size: clamp(11px, 1.4vw, 14px); font-weight: 700;
@@ -540,12 +522,11 @@ body:has(#match:not([hidden])) .notice {
 .arena {
   --table-gutter: clamp(14px, 3vw, 46px);
   --log-gutter: clamp(8px, 1.2vw, 24px);
-  --log-width: clamp(144px, 11.3vw, 224px);
+  --log-width: clamp(144px, 14.8vw, 236px);
   --log-space: calc(var(--log-width) + var(--log-gutter) + 12px);
   --field-log-space: 0px;
   --rival-width: clamp(75px, min(10.8vw, 18svh), 167px);
   --your-width: clamp(80px, min(12vw, 17svh), 164px);
-  --self-width: calc(var(--your-width) + clamp(72px, 7vw, 108px));
   --equipment-width: clamp(118px, 12vw, 180px);
   --hand-card-width: clamp(55px, min(9.6vw, 13.4svh), 132px);
   --played-width: clamp(48px, min(8.5vw, 13.25svh), 134px);
@@ -641,15 +622,14 @@ body:has(#match:not([hidden])) .notice {
 .seat-sub { font-size: 10px; color: #f1d7b4; text-align: center; }
 .seat-wake { padding: 0 4px; border: 1px solid #a98458; border-radius: 3px; background: #39291c; color: #ffdd98; font-size: clamp(9px, .76vw, 11px); white-space: nowrap; }
 .seat-wake.awakened { background: #314437; border-color: #869d70; color: #d2ecc2; }
-/* 装备显示在牌面底部，给两侧的手牌数和体力留出空间。 */
+/* 四格自上而下固定排列，两边留给手牌数和体力。 */
 .seat-card .seat-gear {
-  position: absolute; z-index: 3; left: calc(var(--seal-size) + 6px); right: calc(var(--seal-size) + 12px); bottom: 6px;
-  display: grid; gap: 2px; align-content: end; justify-items: stretch;
+  position: absolute; z-index: 3; left: calc(var(--seal-size) + 6px); right: calc(var(--seal-size) + 5px); bottom: 6px;
+  display: grid; grid-template-rows: repeat(4, clamp(15px, 2.2svh, 20px)); gap: 2px;
 }
-.your-seat .seat-card .seat-gear { right: calc(var(--seal-size) + 4px); }
-.seat-card .gear-row { max-width: 100%; }
+.seat-card .gear-row { gap: 3px; padding: 0 3px; }
 .seat-card .gear-range {
-  padding: 0 4px; border: 1px solid #8a6a35; border-radius: 2px;
+  padding: 0 2px; border: 1px solid #8a6a35; border-radius: 2px;
   background: #2c1f12; color: #f2d795; font-size: .9em;
 }
 .gear-row {
@@ -657,6 +637,8 @@ body:has(#match:not([hidden])) .notice {
   padding: 1px 4px; border: 1px solid #6b5233; border-radius: 3px; background: #120e09d9;
   font-size: clamp(10px, .85vw, 13px); line-height: 1.25; color: #f3e2c0;
 }
+.gear-row.empty { background: #211914b8; color: #d6c3a5; }
+.gear-type { flex: none; color: #d6c3a5; font-size: .84em; white-space: nowrap; }
 .gear-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .gear-rank { flex: 0 0 auto; font-weight: 700; white-space: nowrap; }
 .gear-rank.red { color: #ff9d8a; }
@@ -665,14 +647,25 @@ body:has(#match:not([hidden])) .notice {
 .gear-row.armor { border-inline-start-color: #a9c0d2; }
 .gear-row.horse-up { border-inline-start-color: #8fd3a4; }
 .gear-row.horse-down { border-inline-start-color: #f0a08a; }
-.seat-gear-button { display: none; }
+.seat-gear-button {
+  display: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px;
+  padding: 2px 3px; border: 1px solid #95744f; border-radius: 4px; background: #261a11;
+  color: #d6c3a5; font-size: 10px; line-height: 1.1; cursor: pointer; touch-action: manipulation;
+}
+.gear-slot-mark {
+  display: grid; place-items: center; border: 1px solid #665340; border-radius: 2px; background: #3d3026;
+}
+.gear-slot-mark.equipped { border-color: #f0cb8a; background: #e4c190; color: #291b10; font-weight: 700; }
+.seat-gear-button.available { background: #604321; border-color: var(--gold-bright); }
 .equipment-list { display: grid; gap: 5px; }
 .equipment-list .gear-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px 8px;
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 3px 8px;
   min-height: 44px; padding: 6px 9px; font-size: 15px; text-align: start;
 }
-.equipment-list .gear-name { grid-column: 2; white-space: normal; }
-.equipment-list .gear-range { grid-column: 3; }
+.equipment-list .gear-type { grid-column: 1; }
+.equipment-list .gear-rank { grid-column: 2; }
+.equipment-list .gear-name { grid-column: 3; white-space: normal; }
+.equipment-list .gear-range { grid-column: 4; }
 .gear-detail { grid-column: 1 / -1; color: var(--ink-dim); font-size: 13px; line-height: 1.35; }
 button.gear-row:disabled { opacity: 1; cursor: default; }
 button.gear-row:not(:disabled) { cursor: pointer; }
@@ -729,8 +722,13 @@ button.gear-row:not(:disabled):is(:hover, :focus-visible, .selected) {
 }
 .round-badge[hidden] { display: none; }
 .round-badge-card {
-  width: 22px; height: 30px; border-radius: 3px; border: 1px solid #b08a60;
-  background: linear-gradient(140deg, #43251b, #25130e); box-shadow: inset 0 0 0 2px #1a0f0a;
+  position: relative; flex: none; width: 22px; height: 30px; border-radius: 3px; border: 1px solid #c9a165;
+  background: linear-gradient(140deg, #553122, #25130e);
+  box-shadow: 2px 2px 0 -1px #281a12, 3px 3px 0 -1px #a9814d, inset 0 0 0 2px #1a0f0a;
+}
+.round-badge-card::before {
+  content: ""; position: absolute; inset: 3px; border: 1px solid #d6b47a80; border-radius: 2px;
+  background: repeating-linear-gradient(45deg, transparent 0 3px, #d6b47a30 3px 4px);
 }
 .round-badge-copy { display: grid; gap: 1px; line-height: 1.25; }
 .round-badge-round { font-family: var(--font-display); font-size: 15px; color: #f0dbaa; letter-spacing: .06em; }
@@ -864,14 +862,20 @@ button.gear-row:not(:disabled):is(:hover, :focus-visible, .selected) {
   margin: 0; padding: 2px 8px; list-style: none; overflow-y: auto;
   overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--gold-deep) transparent;
 }
-.log-panel li { padding: 4px 0; color: var(--ink-dim); font-size: 12px; overflow-wrap: anywhere; }
-.log-panel li + li { border-top: 1px solid var(--line); }
-.log-panel li:first-child { color: var(--ink); }
+.log-panel li { padding: 3px 0; color: var(--ink-dim); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.log-panel .battle-log-turn {
+  display: flex; align-items: center; gap: 6px; margin: 4px 0 2px;
+  color: var(--gold-bright); text-align: center;
+}
+.battle-log-turn::before, .battle-log-turn::after { content: ""; flex: 1; min-width: 8px; border-top: 1px solid var(--gold-deep); }
+.battle-log-card { color: var(--ink); }
+.battle-log-face { display: inline-block; max-inline-size: 100%; }
+.battle-log-pip { margin-inline-start: .2em; color: #d2dbe5; font-weight: 700; white-space: nowrap; }
+.battle-log-pip.red { color: #ffa59b; }
 
 /* 手牌区 */
 .hand-dock { position: relative; z-index: 10; display: grid; gap: 6px; padding: 0 var(--table-gutter) clamp(8px, 1.5svh, 16px); }
-.hand-dock:has(.grace-pick:not([hidden])) { z-index: 30; }
-.player-row { display: grid; grid-template-columns: var(--equipment-width) minmax(0, 1fr) var(--self-width); align-items: end; gap: 3px clamp(8px, 1.4vw, 22px); }
+.player-row { display: grid; grid-template-columns: var(--equipment-width) minmax(0, 1fr) var(--your-width); align-items: end; gap: 3px clamp(8px, 1.4vw, 22px); }
 .hand-area { min-width: 0; }
 .equipment-bar { display: grid; grid-template-rows: repeat(4, clamp(22px, 4svh, 34px)); gap: 4px; padding-bottom: 6px; }
 .equipment-slot {
@@ -993,6 +997,11 @@ button.gear-row:not(:disabled):is(:hover, :focus-visible, .selected) {
   text-align: center; font-size: clamp(10px, 1vw, 14px); line-height: 1.12; white-space: nowrap;
 }
 .combat-damage .combat-marker-label, .combat-heal .combat-marker-label { align-self: center; font-size: clamp(11px, 1.35vw, 19px); }
+.combat-draw .combat-marker-label {
+  background: #cef0ff; border-color: #edfaff; color: #132b3b;
+  font-size: clamp(12px, 1.25vw, 19px); font-weight: 800; font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px #14238599;
+}
 .combat-ray { position: absolute; height: 4px; transform-origin: 0 50%; }
 .combat-ray::before {
   content: ""; position: absolute; inset: 0; border-radius: 40%; transform-origin: left;
@@ -1009,6 +1018,22 @@ button.gear-row:not(:disabled):is(:hover, :focus-visible, .selected) {
 .played-card.declared-card { display: grid; place-items: center; }
 .combat-flight {
   position: absolute; width: clamp(19px, 3.7vw, 41px); aspect-ratio: 5 / 7; translate: -50% -50%;
+}
+.combat-flight.from-deck {
+  width: clamp(22px, 3.8vw, 48px); opacity: 0; border-color: #ffe0a4;
+  box-shadow: 0 0 10px #ffcf7799, 0 4px 10px #120b08aa, inset 0 0 0 3px #9e6a3c70;
+}
+.combat-deck-glow {
+  position: absolute; border: 2px solid #ffe4ac; border-radius: 4px;
+  box-shadow: 0 0 16px #ffd080dd, inset 0 0 7px #ffd080aa;
+  animation: combat-deck-draw .95s ease-out both;
+}
+@keyframes combat-deck-draw {
+  0%, 40% { opacity: 1; scale: 1; }
+  100% { opacity: 0; scale: 1.32; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .combat-deck-glow { animation: none; }
 }
 @keyframes combat-marker-in { from { opacity: 0; scale: 1.13; } to { opacity: 1; scale: 1; } }
 @keyframes combat-ray { 0% { scale: 0 1; opacity: 0; } 45% { scale: 1 1; opacity: 1; } 100% { scale: 1 .2; opacity: 0; } }
@@ -1117,7 +1142,6 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
     --log-width: clamp(96px, 26vw, 156px);
     --rival-width: clamp(52px, min(17.5vw, 12svh), 105px);
     --your-width: clamp(63px, min(19vw, 14svh), 108px);
-    --self-width: calc(var(--your-width) + 55px);
     --equipment-width: 68px;
     --hand-card-width: clamp(48px, min(16vw, 12svh), 82px);
   }
@@ -1213,7 +1237,7 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
 }
 .chain-marker {
   position: absolute; z-index: 3; left: 50%; top: 56%; translate: -50% -50%; rotate: -6deg;
-  width: min(82%, 126px); display: flex; align-items: center; justify-content: center; pointer-events: none;
+  width: min(78%, 118px); display: flex; align-items: center; justify-content: center; pointer-events: none;
   filter: drop-shadow(0 1px 1px #171612d9);
 }
 .chain-marker i {
@@ -1302,7 +1326,7 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
     position: relative; inset: auto; grid-area: 1 / 1; justify-self: end;
     margin: 5px var(--table-gutter) 0; padding: 3px 6px;
   }
-  html:not(.table-landscape) .arena.two-v-two .round-badge-card { display: none; }
+  html:not(.table-landscape) .arena.two-v-two .round-badge-card { width: 15px; height: 20px; }
   html:not(.table-landscape) .arena.two-v-two .round-badge-copy { display: flex; align-items: baseline; gap: 8px; }
   html:not(.table-landscape) .arena.two-v-two .seats { grid-area: 2 / 1; }
   html:not(.table-landscape) .arena.two-v-two .center-stage { grid-row: 3; }
@@ -1352,6 +1376,8 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   .arena.three-v-three .seats { padding: 10px var(--table-gutter) 0; }
   .arena.three-v-three .seat-name .seat-relation { display: none; }
   .arena.three-v-three .table-piles { align-self: start; }
+}
+@media (max-width: 760px), (max-height: 560px) {
   html:not(.table-landscape) .seat-card:has(.seat-gear) .seat-strip {
     inset: 4px auto auto calc(var(--seal-size) + 7px);
     width: auto; max-width: calc(100% - 2 * var(--seal-size) - 12px);
@@ -1361,8 +1387,10 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   html:not(.table-landscape) .seat-card:has(.seat-gear) .seat-hp { flex-direction: row; gap: 1px; right: 3px; }
   html:not(.table-landscape) .seat-card:has(.seat-gear) .hp-pip { width: 7px; }
   html:not(.table-landscape) .seat-card:has(.seat-gear) .seat-hp:has(.hp-pip:nth-child(5)) .hp-pip { display: none; }
-  html:not(.table-landscape) .seat-card .seat-gear { inset: auto 3px 22px; gap: 1px; }
-  html:not(.table-landscape) .seat-card .gear-row { padding-block: 0; }
+  html:not(.table-landscape) .seat-card .seat-gear { display: none; }
+  html:not(.table-landscape) .seats .seat-gear-button {
+    position: absolute; z-index: 3; inset: auto 4px 23px; display: grid; min-height: 22px;
+  }
 }
 @media (max-width: 480px) and (min-height: 760px) {
   html:not(.table-landscape) .arena.two-v-two .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; }

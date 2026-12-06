@@ -77,6 +77,20 @@ func TestHulaoLobbyAndOpening(t *testing.T) {
 	if g.distance(1, hulaoBossSeat) != 1 || !g.sameTeam(0, 2) || g.sameTeam(0, hulaoBossSeat) {
 		t.Fatal("应使用三名联军与单独守将的阵营和距离")
 	}
+	if len(g.CombatEvents) < g.seatCount()+2 {
+		t.Fatal("开战时应显示发牌、回合开始和正常摸牌")
+	}
+	for seat, count := range []int{4, 4, 4, 7} {
+		event := g.CombatEvents[seat]
+		if event.Type != "opening-draw" || event.Source != -1 || event.Target != seat || event.Count != count || len(event.Cards) != 0 {
+			t.Fatalf("席位 %d 应收到来自牌堆的起手发牌事件，收到 %+v", seat, event)
+		}
+	}
+	turn := slices.IndexFunc(g.CombatEvents, func(e combatEvent) bool { return e.Type == "turn" })
+	draw := slices.IndexFunc(g.CombatEvents, func(e combatEvent) bool { return e.Type == "draw" && e.Target == 0 && e.Count == 2 })
+	if turn < g.seatCount() || draw <= turn {
+		t.Fatal("应先展示各席起手牌，再标出先手回合并展示正常摸牌")
+	}
 	if err := g.apply(host, move{Action: "surrender"}); err != nil {
 		t.Fatal(err)
 	}

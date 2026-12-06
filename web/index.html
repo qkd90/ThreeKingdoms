@@ -145,24 +145,6 @@
                 <span id="sfx-hint" class="settings-hint">控制卡牌配音、武将发动技能与阵亡时的语音。</span>
               </div>
             </section>
-            <section class="settings-group" aria-labelledby="settings-layout-heading">
-              <h2 id="settings-layout-heading">界面</h2>
-              <fieldset class="settings-choice" disabled>
-                <legend>欢乐座位</legend>
-                <label><input type="radio" name="seatLayout" checked><span>新版布局</span></label>
-                <label><input type="radio" name="seatLayout"><span>旧版布局</span></label>
-              </fieldset>
-              <fieldset class="settings-choice" disabled>
-                <legend>手牌区布局</legend>
-                <label><input type="radio" name="handLayout" checked><span>新版布局</span></label>
-                <label><input type="radio" name="handLayout"><span>旧版布局</span></label>
-              </fieldset>
-              <div class="settings-row">
-                <label for="quick-bubble">快捷气泡（2v2 局内触发）</label>
-                <input id="quick-bubble" class="settings-switch" type="checkbox" disabled>
-              </div>
-              <p class="settings-hint">以上选项暂未开放。</p>
-            </section>
             <form id="settings-form" class="settings-group" aria-labelledby="settings-ai-heading">
               <h2 id="settings-ai-heading">电脑</h2>
               <div class="settings-field">
@@ -298,10 +280,10 @@
       <div id="arena" class="arena">
         <div id="arena-field" class="arena-field">
           <div id="round-badge" class="round-badge" hidden>
-            <span class="round-badge-card" aria-hidden="true"></span>
+            <span id="round-badge-pile" class="round-badge-card" aria-hidden="true"></span>
             <div class="round-badge-copy">
               <strong id="round-badge-round" class="round-badge-round">第 1 回合</strong>
-              <span id="round-badge-deck" class="round-badge-deck">剩余牌 0</span>
+              <span id="round-badge-deck" class="round-badge-deck">牌堆 0 张</span>
               <small id="three-round" class="three-round" hidden></small>
               <small id="hulao-status" class="hulao-status" hidden></small>
             </div>
@@ -317,32 +299,34 @@
           </aside>
         </div>
         <div id="hand-dock" class="hand-dock">
-          <div id="turn-actions" class="turn-actions" aria-live="polite">
-            <div class="action-head">
+          <div id="turn-actions" class="turn-actions">
+            <div class="action-head" aria-live="polite">
               <strong id="turn-title" class="action-title">等待开局</strong>
               <strong id="dying-peaches" class="dying-peaches" hidden></strong>
               <span id="turn-note" class="action-note"></span>
             </div>
             <div class="turn-actions-row">
+              <div id="skills" class="skills action-skills" role="group" aria-label="可用技能"></div>
               <button id="confirm-skill" type="button" class="action-btn" hidden>确定</button>
               <button id="confirm-discard" type="button" class="action-btn" aria-label="确认弃牌并结束回合" hidden>确定</button>
+              <button id="direction-counterclockwise" type="button" class="action-btn" hidden>逆时针</button>
+              <button id="direction-clockwise" type="button" class="action-btn" hidden>顺时针</button>
+              <button id="question" type="button" class="pill" hidden>质疑</button>
+              <button id="accept-hit" type="button" class="pill" hidden>承受伤害</button>
               <button id="cancel-target" type="button" class="action-btn" hidden>取消</button>
               <button id="cancel-discard" type="button" class="action-btn" hidden>取消</button>
               <button id="end-turn" type="button" class="action-btn primary" aria-label="结束回合" hidden>结束</button>
             </div>
             <div class="turn-actions-sub">
               <button id="normal-draw" type="button" class="pill" hidden>正常摸牌</button>
-              <button id="question" type="button" class="pill" hidden>质疑</button>
-              <button id="accept-hit" type="button" class="pill" hidden>承受伤害</button>
               <button id="skip-trick-nullify" type="button" class="pill" title="跳过这张群体锦囊后续询问你的无懈响应" hidden>本轮不使用无懈</button>
             </div>
-            <div id="target-hint" class="target-hint" hidden>
+            <div id="target-hint" class="target-hint" aria-live="polite" hidden>
               <span id="target-copy">选择目标</span>
             </div>
-          </div>
-          <div id="grace-pick" class="grace-pick" role="region" aria-labelledby="grace-title" hidden>
-            <p id="grace-title" class="grace-title">五谷丰登：选择一张牌</p>
-            <div id="grace-cards" class="hand grace-cards"></div>
+            <div id="grace-pick" class="grace-pick" role="group" aria-label="可选牌" hidden>
+              <div id="grace-cards" class="grace-cards"></div>
+            </div>
           </div>
           <div class="player-row">
             <div id="equipment" class="equipment-bar" role="group" aria-label="装备栏"></div>
@@ -358,7 +342,6 @@
               <div id="hand" class="hand" aria-label="当前手牌"></div>
             </div>
             <div class="self-zone">
-              <div id="skills" class="skills self-skills" role="group" aria-label="可用技能"></div>
               <div class="self-portrait">
                 <div id="your-seat" class="your-seat" role="group" aria-label="你的武将"></div>
               </div>
@@ -428,15 +411,6 @@
     </form>
   </dialog>
 
-  <dialog id="direction-dialog" aria-labelledby="direction-heading">
-    <div class="dialog-top"><h2 id="direction-heading">选择结算方向</h2></div>
-    <p>以你所在席位为起点：逆时针沿行动顺序，从你的下家（座位号加一）开始；顺时针相反，从你的上家开始。</p>
-    <form method="dialog" class="dialog-actions">
-      <button value="cancel" class="pill" autofocus>取消</button>
-      <button value="counterclockwise" class="pill-gold">逆时针</button>
-      <button value="clockwise" class="pill-gold">顺时针</button>
-    </form>
-  </dialog>
   <dialog id="pile-dialog" aria-labelledby="pile-heading">
     <div class="dialog-top"><h2 id="pile-heading">武将牌上的牌</h2><form method="dialog"><button class="pill" autofocus>关闭</button></form></div>
     <div id="pile-list" class="pile-list"></div>

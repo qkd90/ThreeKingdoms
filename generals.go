@@ -157,7 +157,7 @@ var skillCatalog = map[string]skillInfo{
 	"zhiba":    {ID: "zhiba", Name: "制霸", Text: "主公技。本作不设置主公，本技能不启用。"},
 	"zhijian":  {ID: "zhijian", Name: "直谏", Text: "出牌阶段可将一张装备牌置入一名其他角色的装备区，然后摸一张牌。"},
 	"guzheng":  {ID: "guzheng", Name: "固政", Text: "对手弃牌阶段弃牌后，自动将其中一张返还给对手，你获得其余牌。"},
-	"beige":    {ID: "beige", Name: "悲歌", Text: "一名角色受到杀的伤害后，自动弃一张牌并令其判定：红桃回复、方块摸牌、梅花令来源弃牌、黑桃令来源翻面。"},
+	"beige":    {ID: "beige", Name: "悲歌", Text: "一名角色受到杀的伤害后，自动弃一张手牌并令其判定：红桃回复、方块摸牌、梅花令来源弃牌、黑桃令来源翻面。电脑在己方受到敌方的杀伤害时发动。"},
 	"duanchang": {ID: "duanchang", Name: "断肠",
 		Text: "锁定技，杀死你的角色失去全部武将技能。"},
 	"huashen":  {ID: "huashen", Name: "化身", Text: "开局获得两张化身；回合开始和结束时自动更换化身，并获得其一个非限定、非觉醒、非主公技能。"},
@@ -511,7 +511,11 @@ func (g *room) addIncarnations(seat, count int) {
 			break
 		}
 	}
-	g.record(fmt.Sprintf("%s 获得 %d 张化身", p.Name, count))
+	name := p.Name
+	if g.Phase == playing {
+		name = p.battleLogName()
+	}
+	g.record(fmt.Sprintf("%s 获得 %d 张化身", name, count))
 }
 
 func (g *room) changeIncarnation(seat int) {
@@ -540,5 +544,5 @@ func (g *room) changeIncarnation(seat int) {
 	skill := choices[rand.IntN(len(choices))]
 	p.IncarnationSkill = skill.ID
 	g.announceSkill(seat, "huashen")
-	g.record(p.Name + " 发动「化身」，获得「" + skill.Name + "」")
+	g.record(p.battleLogName() + " 发动「化身」，获得「" + skill.Name + "」")
 }

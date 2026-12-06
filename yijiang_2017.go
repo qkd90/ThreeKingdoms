@@ -348,7 +348,7 @@ func init() {
 		})
 		if redirected != nil && a.Tag != "black" {
 			g.PendingQueue = append([]pendingState{*redirected}, g.PendingQueue...)
-			g.recordCombat(combatEvent{Type: "effect", Source: a.Source, Target: a.Seat, Card: redirected.Card.Kind, Skill: "jianzheng"}, *redirected.Card)
+			g.recordCombat(combatEvent{Type: "effect", Source: a.Source, Target: a.Seat, Card: redirected.Card.Kind, Skill: "jianzheng"})
 		}
 	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
 		if s.Tag != "black" && g.Players[s.Seat].HP < 3 {
@@ -635,7 +635,7 @@ func init() {
 			}
 			p.mark("juexiang-shield", 1)
 			g.announceSkill(a.Seat, "juexiang")
-			g.record(p.Name + " 获得「" + skillCatalog[id].Name + "」")
+			g.record(p.battleLogName() + " 获得「" + skillCatalog[id].Name + "」")
 		}
 	}})
 	registerPrompt("jiexun", promptHandler{Resolve: func(g *room, a promptAnswer) {

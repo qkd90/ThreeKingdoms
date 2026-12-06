@@ -333,8 +333,18 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 		writeJSON(w, http.StatusOK, roomResponse{Room: current.view(seat)})
 		return nil
 	}
+	// 兼容旧客户端在建房时显式开启调试，关闭须通过账号设置或房主的关闭操作。
+	if input.DebugEnabled {
+		if err := saveDebugPreference(ctx, tx, account.ID, true); err != nil {
+			return err
+		}
+		account.DebugEnabled = true
+	} else if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT debug_enabled FROM user_settings WHERE user_id = ?), 0)`,
+		account.ID).Scan(&account.DebugEnabled); err != nil {
+		return err
+	}
 	solo, team := input.Mode == "solo", input.Mode == "team"
-	game := room{Version: roomVersion, Phase: waiting, OwnerID: account.ID, Solo: solo, TwoVTwo: team, DebugEnabled: input.DebugEnabled,
+	game := room{Version: roomVersion, Phase: waiting, OwnerID: account.ID, Solo: solo, TwoVTwo: team, DebugEnabled: account.DebugEnabled,
 		Players: [seatLimit]player{{ID: account.ID, Name: account.Name}}, Log: []string{"房间已创建，等待对手加入"}}
 	if solo {
 		game.Players[1] = player{ID: computerID, Name: computerName}
@@ -485,15 +495,20 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		return err
 	}
 	aiStep := action.Action == "advance-ai"
-	botSeat := -1
+	stepSeat := -1
+	forcedResponse := false
 	if aiStep {
 		var current *roomView
-		if game != nil && game.Code == action.Code && game.Revision == action.Revision &&
-			game.AINextAt <= time.Now().UnixMilli() {
-			botSeat = game.timedAISeat()
+		if game != nil && game.Code == action.Code && game.Revision == action.Revision {
+			forcedResponse = game.canAutoPassResponse()
+			if forcedResponse {
+				stepSeat = game.PendingTarget
+			} else if game.AINextAt <= time.Now().UnixMilli() {
+				stepSeat = game.timedAISeat()
+			}
 		}
 		// 两名玩家可能同时请求推进行动。只结算一次，其他请求同步最新牌局。
-		if botSeat < 0 {
+		if stepSeat < 0 {
 			if game != nil {
 				current = game.view(seat)
 			}
@@ -508,7 +523,10 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 	game.matchTrace = new([]matchEvent)
 	command := matchCommand{Action: action.Action, Seat: seat, Input: &action}
 	if aiStep {
-		command.Seat = botSeat
+		command.Seat = stepSeat
+		if forcedResponse {
+			command.Action = "auto-response"
+		}
 	}
 	var response roomResponse
 	if action.Action == "end-game" {
@@ -563,7 +581,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 				}
 			} else {
 				game.Closed = true
-				game.record(fmt.Sprintf("%s 已返回大厅", account.Name))
+				game.record(game.battleLogName(seat) + " 已返回大厅")
 			}
 			if err := game.save(ctx, tx, command); err != nil {
 				return err
@@ -578,7 +596,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			}
 		}
 		difficulty := aiStandard
-		if aiStep || action.Action == "debug-step-response" {
+		if aiStep && !forcedResponse || action.Action == "debug-step-response" {
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
 				(SELECT ai_difficulty FROM user_settings WHERE user_id = ?), ?)`,
 				game.ownerID(), aiStandard).Scan(&difficulty); err != nil {
@@ -590,16 +608,21 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			if err := game.applyDebug(seat, action, time.Now(), difficulty); err != nil {
 				return err
 			}
+			if action.Action == "debug-enable" || action.Action == "debug-disable" {
+				if err := saveDebugPreference(ctx, tx, account.ID, game.DebugEnabled); err != nil {
+					return err
+				}
+			}
 			if action.Action == "debug-change-hero" {
 				if err := loadSeatSkins(ctx, tx, game); err != nil {
 					return err
 				}
 			}
-		} else if aiStep {
-			if err := game.stepAI(botSeat, difficulty); err != nil {
+		} else if aiStep && !forcedResponse {
+			if err := game.stepAI(stepSeat, difficulty); err != nil {
 				return err
 			}
-		} else {
+		} else if !aiStep {
 			if game.DebugPausedAt != 0 {
 				if !game.canPlayWhilePaused(seat) {
 					return requestError{http.StatusConflict, "对局已暂停，请等待房主继续"}
@@ -623,6 +646,11 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 				}
 			}
 			if err := game.chooseAI(); err != nil {
+				return err
+			}
+		}
+		if !debugAction {
+			if err := game.passUnavailableResponses(); err != nil {
 				return err
 			}
 		}

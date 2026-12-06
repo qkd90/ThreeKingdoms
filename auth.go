@@ -35,6 +35,7 @@ type user struct {
 	Name         string `json:"name"`
 	AIDelayMS    int    `json:"aiDelayMs"`
 	AIDifficulty int    `json:"aiDifficulty"`
+	DebugEnabled bool   `json:"debugEnabled"`
 	IsAdmin      bool   `json:"isAdmin,omitempty"`
 }
 
@@ -67,9 +68,9 @@ func (s *server) signIn(register bool) func(http.ResponseWriter, *http.Request) 
 			rand.Read(salt)
 		} else {
 			err := s.db.QueryRowContext(ctx, `SELECT u.id, u.name, u.salt, u.password_hash,
-				COALESCE(p.ai_delay_ms, ?), COALESCE(p.ai_difficulty, ?)
+				COALESCE(p.ai_delay_ms, ?), COALESCE(p.ai_difficulty, ?), COALESCE(p.debug_enabled, 0)
 				FROM users u LEFT JOIN user_settings p ON p.user_id = u.id WHERE u.login_name = ?`, defaultAIDelayMS, aiStandard, loginName).
-				Scan(&account.ID, &account.Name, &salt, &expected, &account.AIDelayMS, &account.AIDifficulty)
+				Scan(&account.ID, &account.Name, &salt, &expected, &account.AIDelayMS, &account.AIDifficulty, &account.DebugEnabled)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
@@ -151,10 +152,11 @@ func (s *server) signedInUser(r *http.Request) (*user, error) {
 	}
 	hash := sha256.Sum256([]byte(cookie.Value))
 	var result user
-	err = s.db.QueryRowContext(r.Context(), `SELECT u.id, u.name, COALESCE(p.ai_delay_ms, ?), COALESCE(p.ai_difficulty, ?) FROM sessions s
+	err = s.db.QueryRowContext(r.Context(), `SELECT u.id, u.name, COALESCE(p.ai_delay_ms, ?), COALESCE(p.ai_difficulty, ?), COALESCE(p.debug_enabled, 0)
+		FROM sessions s
 		JOIN users u ON u.id = s.user_id LEFT JOIN user_settings p ON p.user_id = u.id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, defaultAIDelayMS, aiStandard, hash[:], time.Now().Unix()).
-		Scan(&result.ID, &result.Name, &result.AIDelayMS, &result.AIDifficulty)
+		Scan(&result.ID, &result.Name, &result.AIDelayMS, &result.AIDifficulty, &result.DebugEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -167,13 +169,14 @@ func (s *server) signedInUser(r *http.Request) (*user, error) {
 
 func (s *server) saveSettings(w http.ResponseWriter, r *http.Request, account user) error {
 	var input struct {
-		AIDelayMS    *int `json:"aiDelayMs"`
-		AIDifficulty *int `json:"aiDifficulty"`
+		AIDelayMS    *int  `json:"aiDelayMs"`
+		AIDifficulty *int  `json:"aiDifficulty"`
+		DebugEnabled *bool `json:"debugEnabled"`
 	}
 	if err := readJSON(w, r, &input); err != nil {
 		return err
 	}
-	if input.AIDelayMS == nil && input.AIDifficulty == nil {
+	if input.AIDelayMS == nil && input.AIDifficulty == nil && input.DebugEnabled == nil {
 		return requestError{http.StatusBadRequest, "请选择要保存的设置"}
 	}
 	if input.AIDelayMS != nil {
@@ -185,17 +188,53 @@ func (s *server) saveSettings(w http.ResponseWriter, r *http.Request, account us
 	if input.AIDifficulty != nil && (*input.AIDifficulty < aiStandard || *input.AIDifficulty > aiHell) {
 		return requestError{http.StatusBadRequest, "AI 难度须为 1、2 或 3"}
 	}
-	err := s.db.QueryRowContext(r.Context(), `INSERT INTO user_settings(user_id, ai_delay_ms, ai_difficulty)
-		VALUES (?, COALESCE(?, ?), COALESCE(?, ?))
-		ON CONFLICT(user_id) DO UPDATE SET ai_delay_ms = COALESCE(?, user_settings.ai_delay_ms),
-			ai_difficulty = COALESCE(?, user_settings.ai_difficulty)
-		RETURNING ai_delay_ms, ai_difficulty`, account.ID, input.AIDelayMS, defaultAIDelayMS,
-		input.AIDifficulty, aiStandard, input.AIDelayMS, input.AIDifficulty).
-		Scan(&account.AIDelayMS, &account.AIDifficulty)
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]user{"user": account})
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `INSERT INTO user_settings(user_id, ai_delay_ms, ai_difficulty, debug_enabled)
+		VALUES (?, COALESCE(?, ?), COALESCE(?, ?), COALESCE(?, 0))
+		ON CONFLICT(user_id) DO UPDATE SET ai_delay_ms = COALESCE(?, user_settings.ai_delay_ms),
+			ai_difficulty = COALESCE(?, user_settings.ai_difficulty),
+			debug_enabled = COALESCE(?, user_settings.debug_enabled)
+		RETURNING ai_delay_ms, ai_difficulty, debug_enabled`, account.ID, input.AIDelayMS, defaultAIDelayMS,
+		input.AIDifficulty, aiStandard, input.DebugEnabled, input.AIDelayMS, input.AIDifficulty, input.DebugEnabled).
+		Scan(&account.AIDelayMS, &account.AIDifficulty, &account.DebugEnabled)
+	if err != nil {
+		return err
+	}
+	var view *roomView
+	if input.DebugEnabled != nil {
+		game, seat, err := findMembership(ctx, tx, account)
+		if err != nil {
+			return err
+		}
+		if game != nil {
+			if !game.Closed && game.ownerID() == account.ID && game.DebugEnabled != account.DebugEnabled {
+				action := move{Action: "debug-disable", Code: game.Code, Revision: game.Revision}
+				if account.DebugEnabled {
+					action.Action = "debug-enable"
+				}
+				game.matchTrace = new([]matchEvent)
+				if err := game.applyDebug(seat, action, time.Now(), account.AIDifficulty); err != nil {
+					return err
+				}
+				if err := game.save(ctx, tx, matchCommand{Action: action.Action, Seat: seat, Input: &action}); err != nil {
+					return err
+				}
+			}
+			view = game.view(seat)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		User user      `json:"user"`
+		Room *roomView `json:"room,omitempty"`
+	}{User: account, Room: view})
 	return nil
 }
 
