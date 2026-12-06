@@ -69,6 +69,8 @@ func (g *room) recordCombatLog(event combatEvent) {
 		switch {
 		case event.Detail == "重铸":
 			message = fmt.Sprintf("%s 重铸了%s", source, visible)
+		case event.Detail == "移去「逆」":
+			message = fmt.Sprintf("%s 移去了 %s 的「逆」%s", source, target, visible)
 		case event.Source == event.Target || source == "":
 			message = fmt.Sprintf("%s 弃置了 %s", target, visible)
 		default:
@@ -76,7 +78,7 @@ func (g *room) recordCombatLog(event combatEvent) {
 		}
 	case "give":
 		switch event.Skill {
-		case "rende", "qingjian", "miji", "mingce":
+		case "rende", "qingjian", "miji", "mingce", "haoshi":
 			message = fmt.Sprintf("%s 以%s交给 %s %s", source, skill, target, visible)
 		case "xiansi":
 			message = fmt.Sprintf("%s 将 %s 的 %s 置为「逆」", target, source, visible)
@@ -97,6 +99,8 @@ func (g *room) recordCombatLog(event combatEvent) {
 		}
 	case "pool":
 		message = fmt.Sprintf("%s 为%s亮出 %s", source, cardLabel, visible)
+	case "grace-clear":
+		message = fmt.Sprintf("「五谷丰登」剩余 %d 张牌进入弃牌堆", event.Count)
 	case "judge":
 		message = fmt.Sprintf("%s 的判定牌为 %s", target, visible)
 	case "replace":

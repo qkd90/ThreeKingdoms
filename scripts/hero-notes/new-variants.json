@@ -1,0 +1,289 @@
+{
+  "jie_huangyueying": {
+    "runtime": true
+  },
+  "jie_sunshangxiang": {
+    "runtime": true
+  },
+  "jie_pangde": {
+    "runtime": true
+  },
+  "jie_handang": {
+    "runtime": true
+  },
+  "jie_madai": {
+    "runtime": true
+  },
+  "jie_guohuanghou": {
+    "runtime": true
+  },
+  "jie_jushou": {
+    "runtime": true
+  },
+  "jie_taishici": {
+    "runtime": true
+  },
+  "jie_zhangjiao": {
+    "runtime": true
+  },
+  "jie_xushu": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "304",
+        "link": "潜心与荐言"
+      }
+    ],
+    "acquired": {
+      "荐言（觉醒后）": "出牌阶段限一次。声明牌的类别或颜色，把从牌堆顶找到的首张符合牌交给一名男性角色。"
+    }
+  },
+  "jie_xiahoushi": {
+    "runtime": true
+  },
+  "jie_liru": {
+    "runtime": true
+  },
+  "jie_zhonghui": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "758",
+        "link": "自立与排异"
+      }
+    ],
+    "acquired": {
+      "排异（觉醒后）": "移去一半的权（向上取整），可使一名角色摸两张或受到一点伤害。结算后若其手牌多于你，再执行另一项，本出牌阶段可再发动一次。"
+    }
+  },
+  "jie_bulianshi": {
+    "runtime": true
+  },
+  "jie_liubei": {
+    "runtime": true
+  },
+  "jie_zhugeliang": {
+    "runtime": true
+  },
+  "jie_lidian": {
+    "runtime": true
+  },
+  "jie_liushan": {
+    "runtime": true
+  },
+  "jie_guohuai": {
+    "runtime": true
+  },
+  "jie_weiyan": {
+    "runtime": true
+  },
+  "jie_sunjian": {
+    "runtime": true
+  },
+  "jie_xiaoqiao": {
+    "runtime": true
+  },
+  "jie_sunce": {
+    "runtime": true
+  },
+  "jie_yujin": {
+    "runtime": true
+  },
+  "jie_guanxingzhangbao": {
+    "runtime": true
+  },
+  "jie_yuanshao": {
+    "runtime": true
+  },
+  "jie_guanyu": {
+    "runtime": true
+  },
+  "jie_ganning": {
+    "runtime": true
+  },
+  "jie_huanggai": {
+    "runtime": true
+  },
+  "jie_zhouyu": {
+    "runtime": true
+  },
+  "jie_daqiao": {
+    "runtime": true
+  },
+  "jie_xiahoudun": {
+    "runtime": true
+  },
+  "jie_xuchu": {
+    "runtime": true
+  },
+  "jie_guojia": {
+    "runtime": true
+  },
+  "jie_huatuo": {
+    "runtime": true
+  },
+  "jie_lvbu": {
+    "runtime": true
+  },
+  "jie_zhangsong": {
+    "runtime": true
+  },
+  "jie_liufeng": {
+    "runtime": true
+  },
+  "jie_luxun": {
+    "runtime": true
+  },
+  "jie_xiahouyuan": {
+    "runtime": true
+  },
+  "jie_fuhuanghou": {
+    "runtime": true
+  },
+  "jie_caojie": {
+    "runtime": true
+  },
+  "jie_wolong": {
+    "runtime": true
+  },
+  "jie_pangtong": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "455",
+        "link": "涅槃后的技能"
+      }
+    ],
+    "acquired": {
+      "八阵／火计／看破（涅槃后任选其一）": "无防具时视为装备八卦阵。也可改选火计，以红牌转化火攻并按颜色弃牌，或选看破，以黑牌转化不能被响应的无懈可击。"
+    }
+  },
+  "jie_yuji": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "449",
+        "link": "蛊惑与缠怨"
+      }
+    ],
+    "acquired": {
+      "缠怨（质疑真牌后获得）": "不能质疑蛊惑。体力为一点或更低时，其余技能失效。"
+    }
+  },
+  "jie_zuoci": {
+    "runtime": true
+  },
+  "sp_menghuo": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "506",
+        "link": "蛮王与叛侵"
+      }
+    ],
+    "acquired": {
+      "叛侵（蛮王获得）": "出牌和弃牌阶段结束时，可将本阶段弃置且仍在弃牌堆的牌视为南蛮入侵。若目标数不少于材料数，执行并移除蛮王最后一项。"
+    }
+  },
+  "sp_sunce": {
+    "runtime": true
+  },
+  "sp_caiwenji": {
+    "runtime": true
+  },
+  "sp_zhangliao": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "url": "https://wiki.biligame.com/sgsol/SP%E5%BC%A0%E8%BE%BD",
+        "label": "OL Wiki",
+        "link": "调令后的募兵"
+      }
+    ]
+  },
+  "sp_liubei": {
+    "runtime": true
+  },
+  "sp_caocao": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "661",
+        "link": "哀歌与逐北"
+      }
+    ],
+    "acquired": {
+      "逐北（觉醒后）": "出牌阶段可各发动一次杀和决斗，令另一名角色按当前基本牌使用次数支付材料，对你用此牌。受到伤害时可获得伤害牌。未受伤则回复一点体力并可交换手牌。"
+    }
+  },
+  "sp_guanyu": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "106",
+        "link": "单骑与怒斩"
+      }
+    ],
+    "acquired": {
+      "马术（觉醒后）": "到其他角色的距离减一。",
+      "怒斩（觉醒后）": "用一张锦囊转化的杀不计入次数。用一张装备转化的杀伤害加一。"
+    }
+  },
+  "sp_zhanghe": {
+    "runtime": true
+  },
+  "sp_caoren": {
+    "runtime": true
+  },
+  "sp_pangtong": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "429",
+        "link": "送丧与展骥"
+      }
+    ],
+    "acquired": {
+      "展骥（送丧后）": "在自己出牌阶段摸牌后，再摸一张。额外摸的这一张不继续发动展骥。"
+    }
+  },
+  "sp_jiaxu": {
+    "runtime": true
+  },
+  "sp_sunshangxiang": {
+    "runtime": true
+  },
+  "sp_pangde": {
+    "runtime": true
+  },
+  "sp_machao": {
+    "runtime": true
+  },
+  "sp_diaochan": {
+    "runtime": true
+  },
+  "sp_jiangwei": {
+    "runtime": true,
+    "extra_links": [
+      {
+        "source": "olwiki",
+        "hero": "139",
+        "link": "逢亮与挑衅"
+      }
+    ],
+    "acquired": {
+      "挑衅（觉醒后）": "出牌阶段限一次，选择攻击范围涵盖你的另一名角色。对方可以对你出杀，或让你弃置其一张牌。"
+    }
+  },
+  "sp_huangyueying": {
+    "runtime": true
+  }
+}

@@ -13,16 +13,24 @@ type skillInfo struct {
 	Text string `json:"text"`
 }
 
+type skillGrantPreview struct {
+	Source string      `json:"source"`
+	When   string      `json:"when"`
+	Skills []skillInfo `json:"skills"`
+}
+
 type roleInfo struct {
-	ID      string      `json:"id"`
-	Name    string      `json:"name"`
-	Pack    string      `json:"pack"`
-	Kingdom string      `json:"kingdom"`
-	Gender  string      `json:"gender"`
-	HP      int         `json:"hp"`
-	Skills  []skillInfo `json:"skills"`
-	Skins   []skinInfo  `json:"skins,omitempty"`
-	ArtRole string      `json:"artRole,omitempty"`
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	Pack         string              `json:"pack"`
+	Kingdom      string              `json:"kingdom"`
+	Gender       string              `json:"gender"`
+	HP           int                 `json:"hp"`
+	Skills       []skillInfo         `json:"skills"`
+	FutureSkills []skillGrantPreview `json:"futureSkills,omitempty"`
+	Skins        []skinInfo          `json:"skins,omitempty"`
+	ArtRole      string              `json:"artRole,omitempty"`
+	MediaPending bool                `json:"mediaPending,omitempty"`
 }
 
 var skillCatalog = map[string]skillInfo{
@@ -112,7 +120,7 @@ var skillCatalog = map[string]skillInfo{
 	"juxiang":   {ID: "juxiang", Name: "巨象", Text: "锁定技，南蛮入侵对你无效；对手使用的南蛮入侵结算后由你获得。"},
 	"lieren":    {ID: "lieren", Name: "烈刃", Text: "使用杀造成伤害后自动与对手拼点；若你赢，获得对手一张牌。"},
 	"yinghun":   {ID: "yinghun", Name: "英魂", Text: "回合开始时若已受伤，令对手摸一张牌，再随机弃置等同于你已损失体力值的牌。"},
-	"haoshi":    {ID: "haoshi", Name: "好施", Text: "摸牌阶段可额外摸两张牌；若此时手牌超过五张，将一半（向下取整）交给队友。"},
+	"haoshi":    {ID: "haoshi", Name: "好施", Text: "摸牌阶段，你可以多摸两张牌。摸完后若手牌超过 5 张，须选一半手牌（向下取整），交给其他存活角色中手牌数最少的一人。若有并列，由你选择其中一人。"},
 	"dimeng":    {ID: "dimeng", Name: "缔盟", Text: "出牌阶段限一次，弃置等同于两名其他角色手牌数差的牌（可为装备牌），令这两名角色交换手牌。"},
 	"wansha":    {ID: "wansha", Name: "完杀", Text: "锁定技。在你的回合内，发起濒死求桃时只有你和当前濒死者可以用桃。"},
 	"weimu":     {ID: "weimu", Name: "帷幕", Text: "锁定技，黑色锦囊牌不能指定你为目标。"},
@@ -394,18 +402,18 @@ var roles = []roleInfo{
 	general("gongsunzan", "公孙瓒", "standard", "qun", "male", 4, "qiaomeng", "yicong"),
 
 	// 界限突破
-	general("jie_zhaoyun", "界赵云", "jie", "shu", "male", 4, "longdan", "yajiao"),
-	general("jie_caocao", "界曹操", "jie", "wei", "male", 4, "jianxiong_jie", "hujia"),
-	general("jie_simayi", "界司马懿", "jie", "wei", "male", 3, "fankui_jie", "guicai_jie"),
+	general("jie_zhaoyun", "界赵云", "jie", "shu", "male", 4, "yajiao_jie", "longdan_jie"),
+	general("jie_caocao", "界曹操", "jie", "wei", "male", 4, "jianxiong_jie2", "hujia_jie"),
+	general("jie_simayi", "界司马懿", "jie", "wei", "male", 3, "fankui_jie2", "guicai_jie"),
 	general("jie_zhangliao", "界张辽", "jie", "wei", "male", 4, "tuxi_jie"),
-	general("jie_zhenji", "界甄姬", "jie", "wei", "female", 3, "qingguo", "luoshen_jie"),
-	general("jie_zhangfei", "界张飞", "jie", "shu", "male", 4, "tishen_jie", "paoxiao_jie"),
-	general("jie_sunquan", "界孙权", "jie", "wu", "male", 4, "zhiheng_jie", "jiuyuan"),
-	general("jie_lvmeng", "界吕蒙", "jie", "wu", "male", 4, "keji", "qinxue", "botu"),
-	general("jie_diaochan", "界貂蝉", "jie", "qun", "female", 3, "lijian", "biyue_jie"),
+	general("jie_zhenji", "界甄姬", "jie", "wei", "female", 3, "qingguo", "luoshen_jie2"),
+	general("jie_zhangfei", "界张飞", "jie", "shu", "male", 4, "tishen_jie", "paoxiao_jie2"),
+	general("jie_sunquan", "界孙权", "jie", "wu", "male", 4, "zhiheng_jie", "jiuyuan_jie"),
+	general("jie_lvmeng", "界吕蒙", "jie", "wu", "male", 4, "keji_jie", "qinxue_jie", "botu"),
+	general("jie_diaochan", "界貂蝉", "jie", "qun", "female", 3, "lijian", "biyue_jie2"),
 	general("jie_huaxiong", "界华雄", "jie", "qun", "male", 6, "yaowu_jie", "shizhan"),
 	// SP
-	general("sp_zhaoyun", "SP赵云", "sp", "qun", "male", 3, "longdan", "chongzhen"),
+	general("sp_zhaoyun", "SP赵云", "sp", "qun", "male", 3, "longdan", "sp_chongzhen"),
 
 	// 风包
 	general("xiahouyuan", "夏侯渊", "wind", "wei", "male", 4, "shensu"),
@@ -455,6 +463,60 @@ func roleByID(id string) *roleInfo {
 	return nil
 }
 
+var draftSkillGrants = map[string]struct {
+	when string
+	ids  []string
+}{
+	"zaoxian":      {"觉醒后获得", []string{"jixi"}},
+	"zaoxian_jie":  {"觉醒后获得", []string{"jixi"}},
+	"zhiji":        {"觉醒后获得", []string{"guanxing"}},
+	"zhiji_jie":    {"觉醒后获得", []string{"guanxing"}},
+	"hunzi":        {"觉醒后获得", []string{"yingzi", "yinghun"}},
+	"hunzi_jie":    {"觉醒后获得", []string{"yingzi", "yinghun"}},
+	"qinxue":       {"觉醒后获得", []string{"gongxin"}},
+	"qinxue_jie":   {"觉醒后获得", []string{"gongxin"}},
+	"zili":         {"觉醒后获得", []string{"paiyi"}},
+	"zili_jie":     {"觉醒后获得", []string{"paiyi_jie"}},
+	"qianxin_jie":  {"觉醒后获得", []string{"jianyan_jie"}},
+	"sp_fanxiang":  {"觉醒后获得", []string{"xiaoji"}},
+	"sp_aige":      {"觉醒后获得", []string{"sp_zhubei"}},
+	"sp_danqi":     {"觉醒后获得", []string{"mashu", "sp_nuzhan"}},
+	"sp_fengliang": {"结算后获得", []string{"tiaoxin_jie"}},
+	"sp_songsang":  {"发动后获得", []string{"sp_zhanji"}},
+	"sp_manwang":   {"结算第一项时获得", []string{"sp_panqin"}},
+	"fuhun":        {"满足条件后本回合获得", []string{"wusheng", "paoxiao"}},
+	"fuhun_jie":    {"满足条件后本回合获得", []string{"wusheng", "paoxiao"}},
+	"sp_linglong":  {"无宝物时拥有", []string{"qicai"}},
+	"niepan_jie":   {"发动后选择一项获得", []string{"bazhen", "huoji_jie", "kanpo_jie"}},
+	"guhuo_jie":    {"的真牌被质疑时，由质疑者获得", []string{"chanyuan_jie"}},
+	"juexiang":     {"发动后，目标随机获得一项", []string{"jixian", "liexian", "rouxian", "hexian"}},
+	"tianhou":      {"按展示牌的花色授予目标一项", []string{weatherSkills[heart], weatherSkills[diamond], weatherSkills[spade], weatherSkills[club]}},
+	"shilun":       {"随机给出候选，选择一项临时获得", assessmentPools["play"]},
+	"zhuoming":     {"按伤害时机随机给出候选，由目标选一项获得", slices.Concat(assessmentPools["caused"], assessmentPools["damaged"])},
+}
+
+func draftRoleCatalog() []roleInfo {
+	catalog := slices.Clone(roles)
+	for i := range catalog {
+		for _, source := range catalog[i].Skills {
+			grant, ok := draftSkillGrants[source.ID]
+			if !ok {
+				continue
+			}
+			preview := skillGrantPreview{Source: source.Name, When: grant.when}
+			for _, id := range grant.ids {
+				if skill, ok := skillCatalog[id]; ok {
+					preview.Skills = append(preview.Skills, skill)
+				}
+			}
+			if len(preview.Skills) > 0 {
+				catalog[i].FutureSkills = append(catalog[i].FutureSkills, preview)
+			}
+		}
+	}
+	return catalog
+}
+
 var lockedSkills = map[string]bool{
 	"paoxiao": true, "kongcheng": true, "mashu": true, "qicai": true,
 	"zhaxiang": true, "qianxun": true, "wushuang": true, "hongyan": true,
@@ -470,6 +532,9 @@ var lockedSkills = map[string]bool{
 
 func (g *room) hasSkill(seat int, id string) bool {
 	p := &g.Players[seat]
+	if id != "chanyuan_jie" && p.HP <= 1 && slices.Contains(p.AcquiredSkills, "chanyuan_jie") {
+		return false
+	}
 	if id == "jiexun" && p.Counters["funan-upgraded"] > 0 {
 		return false
 	}
@@ -482,11 +547,67 @@ func (g *room) hasSkill(seat int, id string) bool {
 	if p.Counters["fuhun-turn"] == g.TurnNumber+1 && (id == "paoxiao" || id == "wusheng") {
 		return true
 	}
+	if id == "sp_liangzhu" && p.Counters["sp-fanxiang"] > 0 {
+		return false
+	}
+	if id == "sp_xixiang" && p.Counters["sp-aige-awake"] > 0 {
+		return false
+	}
+	if id == "qicai" && g.hasSkill(seat, "qicai_jie") {
+		return true
+	}
+	if id == "kanpo" && g.hasSkill(seat, "kanpo_jie") {
+		return true
+	}
+	if id == "jianying" && g.hasSkill(seat, "jianying_jie") || id == "shibei" && g.hasSkill(seat, "shibei_jie") {
+		return true
+	}
+	if (id == "qicai" || id == "bazhen" && p.Armor == nil) && g.hasSkill(seat, "sp_linglong") {
+		return true
+	}
+	if on, off := g.jieHillOnHasSkill(seat, id); on || off {
+		return on
+	}
 	role := roleByID(p.Role)
 	if role != nil && slices.ContainsFunc(role.Skills, func(skill skillInfo) bool { return skill.ID == id }) {
 		return true
 	}
 	return slices.Contains(p.AcquiredSkills, id) || p.IncarnationSkill == id
+}
+
+func (g *room) currentHeroSkills(seat int) []skillInfo {
+	p := &g.Players[seat]
+	skills := make([]skillInfo, 0)
+	add := func(id string) {
+		skill, ok := skillCatalog[id]
+		if !ok || !g.hasSkill(seat, id) || slices.ContainsFunc(skills, func(s skillInfo) bool { return s.ID == id }) {
+			return
+		}
+		if id == "funan" && p.Counters["funan-upgraded"] > 0 {
+			skill.Text = "其他角色响应你使用的牌时，你可以获得其响应牌。"
+		}
+		if id == "xingxue" && p.Counters["xingxue-upgraded"] > 0 {
+			skill.Text = "结束阶段可令至多等于你体力上限的角色各摸一张牌，再各置一张牌于牌堆顶。"
+		}
+		skills = append(skills, skill)
+	}
+	if role := roleByID(p.Role); role != nil {
+		for _, skill := range role.Skills {
+			add(skill.ID)
+		}
+	}
+	for _, id := range p.AcquiredSkills {
+		add(id)
+	}
+	add(p.IncarnationSkill)
+	if p.Counters["fuhun-turn"] == g.TurnNumber+1 {
+		add("wusheng")
+		add("paoxiao")
+	}
+	if g.hasSkill(seat, "sp_linglong") {
+		add("qicai")
+	}
+	return skills
 }
 
 var incarnationExcluded = map[string]bool{
@@ -501,10 +622,16 @@ var incarnationExcluded = map[string]bool{
 
 func (g *room) addIncarnations(seat, count int) {
 	p := &g.Players[seat]
+	before := len(p.Incarnations)
 	for range count {
 		for range 20 {
 			role := roles[rand.IntN(len(roles))]
-			if role.ID == "zuoci" || slices.Contains(p.Incarnations, role.ID) {
+			if draftHeroKey(role.ID) == "zuoci" || slices.Contains(p.Incarnations, role.ID) {
+				continue
+			}
+			if p.Role == "jie_zuoci" && (slices.Contains(g.DisabledHeroes, role.ID) || !slices.ContainsFunc(role.Skills, func(s skillInfo) bool {
+				return !incarnationExcluded[s.ID]
+			}) || g.hasOtherSeat(seat, func(other int) bool { return g.Players[other].Role == role.ID })) {
 				continue
 			}
 			p.Incarnations = append(p.Incarnations, role.ID)
@@ -515,7 +642,17 @@ func (g *room) addIncarnations(seat, count int) {
 	if g.Phase == playing {
 		name = p.battleLogName()
 	}
-	g.record(fmt.Sprintf("%s 获得 %d 张化身", name, count))
+	g.record(fmt.Sprintf("%s 获得 %d 张化身", name, len(p.Incarnations)-before))
+}
+
+func (g *room) effectiveRole(seat int) *roleInfo {
+	p := &g.Players[seat]
+	if p.IncarnationRole != "" && !p.Broken {
+		if r := roleByID(p.IncarnationRole); r != nil {
+			return r
+		}
+	}
+	return roleByID(p.Role)
 }
 
 func (g *room) changeIncarnation(seat int) {

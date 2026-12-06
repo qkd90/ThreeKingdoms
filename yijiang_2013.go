@@ -70,9 +70,9 @@ func (g *room) yijiang2013Actions(seat int, actions []skillAction) []skillAction
 	}
 	if g.Turn == seat && g.canStrike(seat) {
 		a := actionFor("xiansi-slash", "", 0, "eligible")
-		a.Name, a.Text = "陷嗣·移去两张逆出杀", "移去目标武将牌上的两张「逆」，视为对其使用【杀】"
+		a.Name, a.Text = "陷嗣出杀", "移去目标武将牌上的两张「逆」，视为对其使用【杀】并计入出杀次数"
 		a.EligibleTargets = g.livingTargets(func(target int) bool {
-			if target == seat || len(g.Players[target].Ni) < 2 || !g.hasSkill(target, "xiansi") {
+			if target == seat || len(g.Players[target].Ni) < 2 || !g.hasSkill(target, "xiansi") && !g.hasSkill(target, "xiansi_jie") {
 				return false
 			}
 			resolved, err := g.cardTarget(seat, card{Kind: "slash", Suit: "none"}, target)
@@ -143,20 +143,34 @@ func (g *room) yijiang2013Active(seat, target int, id string, selected []card) {
 	case "xiansi-slash":
 		ni := g.Players[target].Ni
 		g.askPrompt(promptSpec{Key: "xiansi-slash", Name: "陷嗣", Text: "选择两张「逆」并对其使用【杀】",
-			Seat: seat, Source: seat, Aim: target, Pool: ni, MinCards: 2, MaxCards: 2, Skip: true})
+			Seat: seat, Source: seat, Aim: target, Pool: slices.Clone(ni), MinCards: 2, MaxCards: 2, Skip: true})
 	}
 }
 
-func (g *room) fenchengNext(source, target, previous int) {
-	for target != source && !g.alive(target) {
-		target = g.nextSeat(target)
-	}
-	if target == source || g.Phase != playing {
+func (g *room) fenchengNext(source, target, previous int, remainingSeats ...int) {
+	if g.Phase != playing {
 		return
+	}
+	tag, remaining := "", 0
+	if len(remainingSeats) > 0 {
+		tag, remaining = "fencheng_jie", remainingSeats[0]
+		for remaining > 0 && (target == source || !g.alive(target)) {
+			target, remaining = (target+1)%g.seatCount(), remaining-1
+		}
+		if remaining == 0 {
+			return
+		}
+	} else {
+		for target != source && !g.alive(target) {
+			target = g.nextSeat(target)
+		}
+		if target == source {
+			return
+		}
 	}
 	p := &g.Players[target]
 	spec := promptSpec{Key: "fencheng", Name: "焚城", Seat: target, Aim: target, Source: source, Equipment: true, Amount: previous + 1,
-		MaxCards: len(p.Hand) + len(p.equipment()), Options: []string{"受到火焰伤害"}}
+		Tag: tag, CardID: remaining, MaxCards: len(p.Hand) + len(p.equipment()), Options: []string{"受到火焰伤害"}}
 	spec.Text = fmt.Sprintf("须弃至少 %d 张牌，否则受到 2 点火焰伤害", spec.Amount)
 	if spec.MaxCards >= spec.Amount {
 		spec.Options = append(spec.Options, "弃置牌")
@@ -199,6 +213,7 @@ func (g *room) noteDiscarded(seat int, cards ...card) {
 }
 
 func (g *room) receivedFrom(seat, giver, count int) {
+	g.jieYj1OnReceivedFrom(seat, giver, count)
 	if count >= 2 && seat != giver && g.alive(seat) && g.alive(giver) && g.hasSkill(seat, "enyuan") {
 		prompt := promptSpec{Key: "enyuan-draw", Name: "恩怨", Text: "是否令交出牌的角色摸一张牌", Seat: seat, Source: seat, Aim: giver, Skip: true}
 		g.PendingQueue = append([]pendingState{{Kind: "skill-prompt", SkillPrompt: &prompt}}, g.PendingQueue...)
@@ -379,6 +394,15 @@ func init() {
 		}
 		g.askPrompt(promptSpec{Key: "xuanhuo-choice", Name: "眩惑", Text: "对法正指定的目标使用【杀】，或由法正获得你的两张牌",
 			Seat: a.Aim, Source: a.Seat, Aim: a.Targets[0], Options: []string{"使用杀", "交出两张牌"}})
+	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
+		if len(s.Eligible) == 0 {
+			return promptAnswer{}, false
+		}
+		target, _ := g.aiTactics(s.Seat, aiStandard).xuanhuoAim(s.Aim, s.Eligible)
+		if target < 0 {
+			target = s.Eligible[0]
+		}
+		return promptAnswer{Targets: []int{target}}.base(s), true
 	}})
 	registerPrompt("xuanhuo-choice", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if a.Declined {
@@ -392,11 +416,23 @@ func init() {
 			g.startXuanhuoTake(a.Source, a.Seat, 0)
 		}
 	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
-		option := "交出两张牌"
-		if !g.sameTeam(s.Seat, s.Aim) {
-			option = "使用杀"
+		give := promptAnswer{Option: "交出两张牌"}.base(s)
+		p := &g.Players[s.Seat]
+		if g.sameTeam(s.Seat, s.Aim) || p.NoSlash || !slices.Contains(g.collateralVictims(s.Seat), s.Aim) {
+			return give, true
 		}
-		return promptAnswer{Option: option}.base(s), true
+		if g.sameTeam(s.Seat, s.Source) {
+			tactics := g.aiTactics(s.Seat, aiStandard)
+			virtual := card{Kind: "slash", Suit: "none"}
+			threshold := 0.0
+			if g.hasSkill(s.Source, "enyuan") && len(p.Hand)+len(p.equipment()) >= 2 && len(g.Deck)+len(g.Discard) > 0 {
+				threshold = aiXuanhuoCardValue
+			}
+			if tactics.slashValue(&virtual, s.Aim, 1) <= threshold {
+				return give, true
+			}
+		}
+		return promptAnswer{Option: "使用杀"}.base(s), true
 	}})
 	registerPrompt("qiuyuan", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if g.DeferredSlash == nil {
@@ -686,7 +722,11 @@ func init() {
 	}})
 	registerPrompt("juece", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if !a.Declined {
-			g.announceSkill(a.Seat, a.Key)
+			skill := a.Key
+			if a.Tag == "juece_jie" {
+				skill = a.Tag
+			}
+			g.announceSkill(a.Seat, skill)
 			g.LastDamageCard, g.LastSlashCard = nil, nil
 			g.damage(a.Seat, a.Targets[0], 1, "skill")
 		}
@@ -703,6 +743,9 @@ func init() {
 				return
 			}
 			next := pendingState{Kind: "fencheng-next", Source: a.Source, Target: g.nextSeat(a.Seat), Damage: len(a.Cards)}
+			if a.Tag == "fencheng_jie" {
+				next.Declared, next.Target, next.Guard = a.Tag, (a.Seat+1)%g.seatCount(), a.CardID-1
+			}
 			g.PendingQueue = append([]pendingState{next}, g.PendingQueue...)
 			if a.Option == "弃置牌" {
 				g.takeSkillCards(a.Seat, a.Cards)
@@ -730,7 +773,7 @@ func init() {
 			g.draw(a.Aim, 1)
 		}
 	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
-		return promptAnswer{Declined: !g.sameTeam(s.Aim, s.Seat)}.base(s), true
+		return promptAnswer{Declined: !g.sameTeam(s.Aim, s.Seat) || len(g.Deck)+len(g.Discard) == 0}.base(s), true
 	}})
 	registerPrompt("enyuan", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if a.Declined || !g.alive(a.Aim) {
@@ -766,13 +809,30 @@ func init() {
 		slices.SortStableFunc(hand, func(a, b card) int { return aiCardValue(a) - aiCardValue(b) })
 		return promptAnswer{Option: "交牌", Cards: hand[:1]}.base(s), true
 	}})
-	registerPrompt("xiansi-slash", promptHandler{Resolve: func(g *room, a promptAnswer) {
+	registerPrompt("xiansi-slash", promptHandler{Validate: func(g *room, _ promptSpec, a promptAnswer) error {
+		if g.Turn != a.Seat || !g.canStrike(a.Seat) || !g.alive(a.Aim) ||
+			!g.hasSkill(a.Aim, "xiansi") && !g.hasSkill(a.Aim, "xiansi_jie") {
+			return promptError("当前不能对该角色发动陷嗣出杀")
+		}
+		if target, err := g.cardTarget(a.Seat, card{Kind: "slash", Suit: "none"}, a.Aim); err != nil || target != a.Aim {
+			return promptError("该角色不能成为此杀的目标")
+		}
+		for _, chosen := range a.Cards {
+			if !slices.ContainsFunc(g.Players[a.Aim].Ni, func(c card) bool { return c.ID == chosen.ID }) {
+				return promptError("所选牌已不在目标的「逆」中")
+			}
+		}
+		return nil
+	}, Resolve: func(g *room, a promptAnswer) {
 		if a.Declined || !g.alive(a.Aim) {
 			return
 		}
 		p := &g.Players[a.Aim]
-		p.Ni = slices.DeleteFunc(p.Ni, func(c card) bool { return slices.Contains(a.Cards, c) })
+		p.Ni = slices.DeleteFunc(p.Ni, func(c card) bool {
+			return slices.ContainsFunc(a.Cards, func(chosen card) bool { return chosen.ID == c.ID })
+		})
 		g.discardPublic(a.Cards...)
+		g.recordCombat(combatEvent{Type: "discard", Source: a.Seat, Target: a.Aim, Skill: "xiansi", Detail: "移去「逆」"}, a.Cards...)
 		g.Players[a.Seat].SlashUsed++
 		g.Players[a.Seat].SlashPlayed = true
 		c := card{Kind: "slash", Suit: "none"}

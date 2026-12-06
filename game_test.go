@@ -65,11 +65,11 @@ func TestCombatDrawAndConvertedResponseViews(t *testing.T) {
 		if draw.DurationMS < 1600 {
 			t.Fatalf("应给牌堆飞牌和张数提示留出展示时间: %+v", draw)
 		}
-		if play.Card != "slash" || play.Source != 0^seat || play.Target != 1^seat || play.DurationMS <= draw.DurationMS || play.VoiceRole != "" {
-			t.Fatalf("杀应显示牌名、席位及出牌停留时间: %+v", play)
+		if play.Card != "slash" || play.Source != 0^seat || play.Target != 1^seat || play.DurationMS <= draw.DurationMS || play.VoiceRole != "" || play.VoiceGender != "male" {
+			t.Fatalf("杀应显示牌名、席位及出牌停留时间，并使用出牌者的男声: %+v", play)
 		}
-		if !reply.Response || reply.Card != "jink" || reply.Skill != "qingguo" || reply.Against != "slash" || reply.Source != 1^seat || reply.Target != 0^seat || reply.VoiceRole != "zhenji" {
-			t.Fatalf("应展示倾国转化后的闪及其响应对象: %+v", reply)
+		if !reply.Response || reply.Card != "jink" || reply.Skill != "qingguo" || reply.Against != "slash" || reply.Source != 1^seat || reply.Target != 0^seat || reply.VoiceRole != "zhenji" || reply.VoiceGender != "female" {
+			t.Fatalf("应展示倾国转化后的闪及其响应对象，并保留响应者的性别: %+v", reply)
 		}
 		if want := []combatCardFace{{Kind: "ex_nihilo", Suit: spade, Rank: 7}}; !slices.Equal(reply.Cards, want) {
 			t.Fatalf("倾国应公开实际打出的无中生有牌面: %+v", reply)
@@ -93,6 +93,10 @@ func TestBattleLogUsesGeneralsForSkillsAndJudgments(t *testing.T) {
 	g.Deck = []card{testCard("jink", diamond, 9)}
 	testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
 	testApply(t, &g, 1, move{Action: "accept"})
+	if g.Prompt == nil || g.Prompt.Name != "反馈" {
+		t.Fatalf("受到伤害后应询问界反馈: %+v", g.Prompt)
+	}
+	testApply(t, &g, 1, move{Action: "skill", Skill: promptKind, Choice: jieAlignHandOption})
 	if _, ok := g.judge(3, "none"); !ok {
 		t.Fatal("界张辽应能完成判定")
 	}
@@ -132,6 +136,21 @@ func TestCombatVoicesUseSkillOwnerAndDefeatedRole(t *testing.T) {
 			voiced[1].Type != "defeat" || voiced[1].Target != 1^seat || voiced[1].VoiceRole != "zhenji" {
 			t.Fatalf("应各播放一次制衡和甄姬阵亡语音: %+v", voiced)
 		}
+	}
+}
+
+func TestCombatVoicesFollowActiveIncarnation(t *testing.T) {
+	g := testRoom("caocao", "jie_zuoci")
+	g.Players[0].ID, g.Players[1].ID = 1, 2
+	g.Players[1].IncarnationRole, g.Players[1].IncarnationSkill = "jie_zhenji", "qingguo"
+	attack := testCard("slash", diamond, 8)
+	black := testCard("ex_nihilo", spade, 7)
+	g.Players[0].Hand, g.Players[1].Hand = []card{attack}, []card{black}
+	testApply(t, &g, 0, move{Action: "play", CardID: attack.ID})
+	testApply(t, &g, 1, move{Action: "play", CardID: black.ID})
+	g.Players[1].IncarnationRole, g.Players[1].IncarnationSkill = "caocao", "jianxiong"
+	if reply := g.view(0).CombatEvents[1]; reply.VoiceRole != "jie_zhenji" || reply.VoiceGender != "female" {
+		t.Fatalf("响应语音应保留出牌时的化身武将和性别: %+v", reply)
 	}
 }
 
@@ -888,8 +907,8 @@ func TestDraftHeroVariants(t *testing.T) {
 		hp    int
 		skill string
 	}{
-		{"jie_zhaoyun", 4, "yajiao"},
-		{"sp_zhaoyun", 3, "chongzhen"},
+		{"jie_zhaoyun", 4, "yajiao_jie"},
+		{"sp_zhaoyun", 3, "sp_chongzhen"},
 	} {
 		t.Run(variant.id, func(t *testing.T) {
 			g := room{Version: roomVersion, Phase: choosing, Players: [seatLimit]player{{ID: 1}, {ID: 2}},
@@ -971,6 +990,120 @@ func teamRoom(roles ...string) room {
 		p.HP, p.MaxHP = 4, 4
 	}
 	return g
+}
+
+func TestIncarnationViewShowsSkillsOnlyToOwner(t *testing.T) {
+	g := teamRoom("zuoci", "caocao", "guojia", "zhaoyun")
+	for i := range g.seatCount() {
+		g.Players[i].ID = int64(i + 1)
+	}
+	p := &g.Players[0]
+	p.HP, p.MaxHP = 3, 3
+	p.Incarnations = []string{"sunquan", "pangtong"}
+	p.IncarnationSkill = "zhiheng"
+	p.AcquiredSkills = []string{"jixi"}
+	p.Hand = []card{testCard("slash", spade, 7)}
+
+	owner := g.view(0)
+	if owner.Seats[0].IncarnationCount != 2 || len(owner.You.Incarnations) != 2 || owner.You.IncarnationSkill != "zhiheng" {
+		t.Fatalf("左慈应看到两张化身和当前继承技能: %+v", owner.You)
+	}
+	for i, want := range []string{"zhiheng", "lianhuan"} {
+		entry := owner.You.Incarnations[i]
+		if entry.Role != p.Incarnations[i] || len(entry.Skills) != 1 || entry.Skills[0].ID != want {
+			t.Fatalf("化身应仅列出可继承的技能: %+v", entry)
+		}
+	}
+	for _, id := range []string{"huashen", "xinsheng", "zhiheng", "jixi"} {
+		if !slices.ContainsFunc(owner.You.Skills, func(skill skillInfo) bool { return skill.ID == id }) {
+			t.Errorf("技能栏缺少 %s: %+v", id, owner.You.Skills)
+		}
+	}
+	for viewer := 1; viewer < g.seatCount(); viewer++ {
+		other := g.view(viewer)
+		data, err := json.Marshal(other)
+		if err != nil || other.Seats[0].IncarnationCount != 2 || strings.Contains(string(data), `"incarnations"`) {
+			t.Fatalf("其他席位应看到化身张数，未公开的化身名册应保密: %s (%v)", data, err)
+		}
+		if !slices.ContainsFunc(other.Seats[0].Skills, func(skill skillInfo) bool { return skill.ID == "zhiheng" }) {
+			t.Errorf("其他席位应看到当前继承的制衡: %+v", other.Seats[0].Skills)
+		}
+	}
+	g.damage(1, 0, 1, "skill")
+	owner = g.view(0)
+	if owner.Seats[0].IncarnationCount != 3 || len(owner.You.Incarnations) != 3 {
+		t.Fatalf("新生获得化身后应更新标记和列表: %+v", owner.You.Incarnations)
+	}
+}
+
+func TestRoomViewTracksCurrentHeroSkills(t *testing.T) {
+	g := teamRoom("sp_sunshangxiang", "caocao", "guanxingzhangbao", "xuezong")
+	for i := range g.seatCount() {
+		g.Players[i].ID = int64(i + 1)
+	}
+	sameSkills := func(got []skillInfo, want ...string) bool {
+		return slices.EqualFunc(got, want, func(skill skillInfo, id string) bool { return skill.ID == id })
+	}
+	if got := g.view(1).Seats[0].Skills; !sameSkills(got, "sp_liangzhu", "sp_fanxiang") {
+		t.Fatalf("觉醒前应显示良助和返乡: %+v", got)
+	}
+	g.Players[0].mark("sp-liangzhu:1", 1)
+	g.Players[1].HP = g.Players[1].MaxHP - 1
+	g.packAwaken(0)
+	for viewer := range g.seatCount() {
+		view := g.view(viewer)
+		if !sameSkills(view.Seats[0].Skills, "sp_fanxiang", "xiaoji") {
+			t.Errorf("席位 %d 应看到觉醒后的返乡和枭姬: %+v", viewer, view.Seats[0].Skills)
+		}
+		if viewer == 0 && !sameSkills(view.You.Skills, "sp_fanxiang", "xiaoji") {
+			t.Errorf("自己的技能栏应更新为返乡和枭姬: %+v", view.You.Skills)
+		}
+	}
+	g.Players[2].mark("fuhun-turn", g.TurnNumber+1)
+	if got := g.view(0).Seats[2].Skills; !sameSkills(got, "fuhun", "wusheng", "paoxiao") {
+		t.Errorf("父魂生效时应显示武圣和咆哮: %+v", got)
+	}
+	g.TurnNumber++
+	if got := g.view(0).Seats[2].Skills; !sameSkills(got, "fuhun") {
+		t.Errorf("父魂结束后应移除临时技能: %+v", got)
+	}
+	g.Players[3].mark("funan-upgraded", 1)
+	if got := g.view(0).Seats[3].Skills; !sameSkills(got, "funan") || got[0].Text == skillCatalog["funan"].Text {
+		t.Errorf("复难升级后应显示新效果并移除诫训: %+v", got)
+	}
+	g.Players[0].Broken = true
+	view := g.view(0)
+	if view.You.Skills == nil || len(view.You.Skills) != 0 || view.Seats[0].Skills == nil || len(view.Seats[0].Skills) != 0 {
+		t.Fatalf("断肠后应返回空技能列表: %+v %+v", view.You.Skills, view.Seats[0].Skills)
+	}
+	g.Phase = choosing
+	if got := g.view(1).Seats[0]; got.Role != "" || got.Skills != nil {
+		t.Fatalf("选将期间不应公开对手的技能: role=%s skills=%+v", got.Role, got.Skills)
+	}
+}
+
+func TestDraftRoleCatalogPreviewsSkillGrants(t *testing.T) {
+	catalog := draftRoleCatalog()
+	for roleID, want := range map[string][]string{
+		"sp_sunshangxiang": {"xiaoji"},
+		"jie_dengai":       {"jixi"},
+		"jie_pangtong":     {"bazhen", "huoji_jie", "kanpo_jie"},
+		"zhouqun":          {"lieshu", "ningwu", "zhouyu_weather", "yanshuang"},
+	} {
+		at := slices.IndexFunc(catalog, func(role roleInfo) bool { return role.ID == roleID })
+		if at < 0 || len(catalog[at].FutureSkills) != 1 {
+			t.Fatalf("%s 的选将资料缺少后续技能", roleID)
+		}
+		preview := catalog[at].FutureSkills[0]
+		if preview.Source == "" || preview.When == "" || !slices.EqualFunc(preview.Skills, want, func(skill skillInfo, id string) bool {
+			return skill.ID == id && skill.Name != "" && skill.Text != ""
+		}) {
+			t.Errorf("%s 的后续技能预览不完整: %+v", roleID, preview)
+		}
+		if role := roleByID(roleID); len(role.FutureSkills) != 0 || len(role.Skills) != len(catalog[at].Skills) {
+			t.Errorf("选将预览不应修改 %s 的初始技能", roleID)
+		}
+	}
 }
 
 func TestSnatchCanTargetTeammate(t *testing.T) {
@@ -1281,8 +1414,8 @@ func TestAmazingGraceRevealsAndEachPicksOne(t *testing.T) {
 	g.Players[0].Hand = []card{grace}
 	g.Players[1].Hand = nil
 	g.Deck = []card{
-		testCard("slash", spade, 2), testCard("peach", heart, 3),
 		testCard("jink", club, 4), testCard("duel", diamond, 5),
+		testCard("slash", spade, 2), testCard("slash", spade, 2),
 	}
 	testApply(t, &g, 0, move{Action: "play", CardID: grace.ID})
 	if len(g.GracePool) != 2 {
@@ -1291,7 +1424,14 @@ func TestAmazingGraceRevealsAndEachPicksOne(t *testing.T) {
 	if !g.Pending || g.PendingKind != "grace" || g.PendingTarget != 0 {
 		t.Fatalf("应先由使用者选择: %+v", g.currentSpec())
 	}
-	pick := g.GracePool[0]
+	first, pick := g.GracePool[0], g.GracePool[1]
+	reveal := slices.IndexFunc(g.CombatEvents, func(e combatEvent) bool { return e.Type == "pool" })
+	if reveal < 0 || !slices.Equal(g.CombatEvents[reveal].Cards, []combatCardFace{
+		{ID: first.ID, Kind: "slash", Suit: spade, Rank: 2},
+		{ID: pick.ID, Kind: "slash", Suit: spade, Rank: 2},
+	}) {
+		t.Fatal("同牌名、花色和点数的亮牌应有各自的编号，且顺序和牌池一致")
+	}
 	testApply(t, &g, 0, move{Action: "grace", CardID: pick.ID})
 	if !g.Pending || g.PendingTarget != 1 {
 		t.Fatalf("应轮到对手选择: %+v", g.currentSpec())
@@ -1305,6 +1445,18 @@ func TestAmazingGraceRevealsAndEachPicksOne(t *testing.T) {
 	}
 	if len(g.Players[0].Hand) != 1 || g.Players[0].Hand[0].ID != pick.ID || len(g.Players[1].Hand) != 1 {
 		t.Fatalf("双方应各获得一张: %+v %+v", g.Players[0].Hand, g.Players[1].Hand)
+	}
+	var takes []int
+	for _, e := range g.CombatEvents {
+		if e.Type == "take" && e.Against == "amazing_grace" {
+			if e.Target != len(takes) {
+				t.Fatalf("选牌事件应指向实际拿牌的席位: %+v", e)
+			}
+			takes = append(takes, e.CardID)
+		}
+	}
+	if !slices.Equal(takes, []int{pick.ID, first.ID}) {
+		t.Fatalf("手动与自动选择应各广播被取走的那一张: %v", takes)
 	}
 	if !slices.Equal(g.Discard, []card{grace}) {
 		t.Fatalf("五谷丰登结算后应只弃置一次: %+v", g.Discard)

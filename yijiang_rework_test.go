@@ -7,6 +7,93 @@ import (
 	"testing"
 )
 
+func TestHeroPilesAreVisibleToEverySeat(t *testing.T) {
+	g := room{Version: roomVersion, Phase: playing, TurnNumber: 2, ThreeVThree: &threeVThree{Round: 1}}
+	for i, role := range []string{"dengai", "zhonghui", "zhoutai", "caiyong", "chengpu", "liufeng"} {
+		g.Players[i] = player{ID: int64(i + 1), Role: role, HP: 4, MaxHP: 4}
+	}
+	type expectedPile struct {
+		seat     int
+		id, name string
+		cards    []card
+	}
+	var expected []expectedPile
+	for _, pile := range []struct {
+		seat     int
+		id, name string
+		zone     *[]card
+	}{
+		{0, "fields", "田", &g.Players[0].Fields}, {1, "fields", "权", &g.Players[1].Fields},
+		{2, "buqu", "不屈", &g.Players[2].Buqu}, {3, "shu", "书", &g.Players[3].Shu},
+		{4, "chun", "醇", &g.Players[4].Chun}, {5, "ni", "逆", &g.Players[5].Ni},
+		{3, "kuangbi", "匡弼", &g.Players[3].Kuangbi},
+	} {
+		*pile.zone = []card{testCard("slash", club, 3), testCard("peach", heart, 4)}
+		expected = append(expected, expectedPile{pile.seat, pile.id, pile.name, *pile.zone})
+	}
+	exiled := testCard("jink", diamond, 2)
+	g.Exiled = []exiledCard{{Card: exiled, Owner: 5, By: 0}}
+	expected = append(expected, expectedPile{5, "pojun", "破军", []card{exiled}})
+	g.Players[5].Hand = []card{testCard("duel", spade, 1)}
+	for viewer := range g.seatCount() {
+		view := g.view(viewer)
+		for _, want := range expected {
+			piles := view.Seats[want.seat].Piles
+			i := slices.IndexFunc(piles, func(p heroPileView) bool { return p.ID == want.id })
+			if i < 0 || piles[i].Name != want.name || !slices.Equal(piles[i].Cards, pileCards(want.cards)) {
+				t.Fatalf("席位 %d 查看席位 %d 的「%s」时应收到准确的牌面: %+v", viewer, want.seat, want.name, piles)
+			}
+		}
+		if viewer != 5 && len(view.Hand) != 0 {
+			t.Fatalf("席位 %d 只能收到自己的手牌: %+v", viewer, view.Hand)
+		}
+	}
+}
+
+func TestXiansiSlashFromPublicNi(t *testing.T) {
+	g := testRoom("caocao", "liufeng")
+	g.Players[0].ID, g.Players[1].ID = 1, 2
+	first, second, third := testCard("slash", spade, 7), testCard("peach", heart, 4), testCard("duel", diamond, 1)
+	g.Players[1].Ni = []card{first, second, third}
+	guard := testCard("jink", diamond, 2)
+	g.Players[1].Hand = []card{guard}
+	start := move{Action: "skill", Skill: "xiansi-slash", Target: 1}
+	testApply(t, &g, 0, start)
+	if view := g.view(0); !view.Responding || view.PendingDeclared != "xiansi-slash" || !slices.Equal(view.PromptPool, pileCards(g.Players[1].Ni)) {
+		t.Fatalf("应打开刘封的「逆」选牌询问: %+v", g.Prompt)
+	}
+	if len(g.view(1).PromptPool) != 0 || len(g.CombatEvents) != 0 {
+		t.Fatal("对手可以查看公开的逆，但发动方确认前不应有出牌事件")
+	}
+	for _, invalid := range [][]int{{first.ID}, {first.ID, first.ID}, {first.ID, guard.ID}} {
+		err := g.apply(0, move{Action: "skill", Skill: promptKind, CardIDs: invalid})
+		if err == nil || len(g.Players[1].Ni) != 3 || g.Players[0].SlashUsed != 0 || !g.Pending {
+			t.Fatalf("不合规的选牌应保留询问与牌堆: %v，%v", invalid, err)
+		}
+	}
+	testApply(t, &g, 0, move{Action: "accept"})
+	if g.Pending || len(g.Players[1].Ni) != 3 || g.Players[0].SlashUsed != 0 {
+		t.Fatal("取消陷嗣应保留逆和出杀次数")
+	}
+	testApply(t, &g, 0, start)
+	payload, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(payload, &g); err != nil {
+		t.Fatal(err)
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind, CardIDs: []int{third.ID, first.ID}})
+	if !slices.Equal(g.Players[1].Ni, []card{second}) || !slices.Contains(g.Discard, first) || !slices.Contains(g.Discard, third) ||
+		g.Players[0].SlashUsed != 1 || !g.Pending || g.PendingKind != "strike" || g.PendingTarget != 1 {
+		t.Fatal("确认后应只移去所选两张逆并对刘封使用杀")
+	}
+	testApply(t, &g, 1, move{Action: "play", CardID: guard.ID})
+	if g.Pending || g.Players[1].HP != g.Players[1].MaxHP {
+		t.Fatal("刘封应能正常出闪响应")
+	}
+}
+
 func TestZhuikongPindianBeforeTurnPhases(t *testing.T) {
 	for _, tc := range []struct {
 		name string

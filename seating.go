@@ -12,7 +12,7 @@ var teamNames = [...]string{"暖方", "冷方"}
 // lobbyTeam 等待房间不指定位次，成员按阵营依次排列，下标只是阵营内的位置。
 func (g *room) lobbyTeam(slot int) int {
 	if g.Hulao != nil {
-		return slot / hulaoBossSeat
+		return slot / hulaoAllyCount
 	}
 	return slot / g.teamSize()
 }
@@ -32,13 +32,12 @@ func (g *room) seatOf(id int64) int {
 
 // seatMembers 开局分座，分座后席位下标加一即座位号，座位号沿逆时针（行动顺序）递增，从一号位开始行动。
 // 两方各掷一次骰子，点数大的一方坐单号位并先出，平点重掷；先出牌有优势，
-// 由掷骰决定归属。各方成员在己方席位内随机排列。虎牢关的吕布固定守末席，
-// 按官方规则由联军一号位先行动，因此不掷骰，只打乱联军的座位。
+// 由掷骰决定归属。各方成员在己方席位内随机排列。虎牢关由联军先手，吕布坐二号位。
 func (g *room) seatMembers() {
 	var teams [2][]player
 	for i := range g.seatCount() {
 		p := g.Players[i]
-		if g.Hulao != nil && i == hulaoBossSeat {
+		if g.Hulao != nil && i == hulaoLobbyBossSeat {
 			continue
 		}
 		team := g.lobbyTeam(i)
@@ -58,8 +57,9 @@ func (g *room) seatMembers() {
 	var seated [seatLimit]player
 	var taken [2]int
 	for seat := range g.seatCount() {
-		if g.Hulao != nil && seat == hulaoBossSeat {
-			seated[seat] = g.Players[seat]
+		if g.Hulao != nil && seat == hulaoBattleBossSeat {
+			seated[seat] = g.Players[hulaoLobbyBossSeat]
+			g.Hulao.BossSeat = seat
 			continue
 		}
 		team := 0

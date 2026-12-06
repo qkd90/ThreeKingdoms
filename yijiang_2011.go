@@ -25,6 +25,7 @@ func (g *room) xianzhenExtraTrick(kind string) bool {
 }
 
 func (g *room) effectiveCard(seat int, c card) card {
+	g.jieYj1OnEffectiveCard(seat, &c)
 	if c.Kind == "analeptic" && g.hasSkill(seat, "jinjiu") {
 		c.OriginalKind, c.Kind = c.Kind, "slash"
 	}
@@ -84,13 +85,17 @@ func (g *room) revealBuyi(owner, dying int, c card) {
 
 func (g *room) offerZhenjun(seat int) bool {
 	p := &g.Players[seat]
-	if !g.hasSkill(seat, "zhenjun") || slices.Contains(p.UsedSkills, "zhenjun-asked") {
+	skill := "zhenjun"
+	if g.hasSkill(seat, "zhenjun_jie") {
+		skill = "zhenjun_jie"
+	}
+	if !g.hasSkill(seat, skill) || slices.Contains(p.UsedSkills, "zhenjun-asked") {
 		return false
 	}
 	var targets []int
 	for i := range g.seatCount() {
 		other := &g.Players[i]
-		if g.alive(i) && len(other.Hand)+len(other.equipment()) > 0 {
+		if g.alive(i) && slices.ContainsFunc(other.handAndGear(), func(c card) bool { return !g.discardProtected(seat, i, c) }) {
 			targets = append(targets, i)
 		}
 	}
@@ -98,7 +103,7 @@ func (g *room) offerZhenjun(seat int) bool {
 		return false
 	}
 	p.UsedSkills = append(p.UsedSkills, "zhenjun-asked")
-	g.askPrompt(promptSpec{Key: "zhenjun", Name: "镇军", Seat: seat, Source: seat,
+	g.askPrompt(promptSpec{Key: "zhenjun", Name: "镇军", Tag: skill, Seat: seat, Source: seat,
 		Text:     "选择一名角色，弃置其 X 张牌（手牌数减体力值，至少为 1）",
 		Eligible: targets, MinTargets: 1, MaxTargets: 1, Skip: true})
 	return true
@@ -215,9 +220,16 @@ func init() {
 		}
 		target := a.Targets[0]
 		p := &g.Players[target]
-		count := min(max(1, len(p.Hand)-p.HP), len(p.Hand)+len(p.equipment()))
-		g.announceSkill(a.Seat, "zhenjun")
-		g.setPending(pendingState{Kind: "area-pick", Source: a.Seat, Target: a.Seat, Aim: target, Declared: "zhenjun", Damage: count})
+		count := min(max(1, len(p.Hand)-p.HP), len(skillCardIDs(p.handAndGear(), func(c card) bool { return !g.discardProtected(a.Seat, target, c) })))
+		if count <= 0 {
+			return
+		}
+		skill := "zhenjun"
+		if a.Tag == "zhenjun_jie" {
+			skill = a.Tag
+		}
+		g.announceSkill(a.Seat, skill)
+		g.setPending(pendingState{Kind: "area-pick", Source: a.Seat, Target: a.Seat, Aim: target, Declared: skill, Damage: count})
 		g.PendingAreaSeed = rand.Uint64()
 	}})
 	registerPrompt("zhenjun-cost", promptHandler{
@@ -237,6 +249,13 @@ func init() {
 			}
 			if a.Option == "自己弃牌" {
 				g.takeSkillCards(a.Seat, a.Cards)
+			} else if a.Tag == "zhenjun_jie" {
+				p := &g.Players[a.Aim]
+				if !packTurnMark(g, a.Aim, "zhenjun-jie-draw-turn") {
+					p.mark("zhenjun-jie-draw", 0)
+					packMarkTurn(g, a.Aim, "zhenjun-jie-draw-turn")
+				}
+				p.mark("zhenjun-jie-draw", p.Counters["zhenjun-jie-draw"]+a.Amount)
 			} else if g.alive(a.Aim) {
 				g.draw(a.Aim, a.Amount)
 			}

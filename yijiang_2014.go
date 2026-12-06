@@ -26,6 +26,7 @@ func (g *room) colorOf(seat int, c card) string {
 func (g *room) flip(seat int) {
 	p := &g.Players[seat]
 	p.FaceDown = !p.FaceDown
+	g.offerShebian(seat)
 	if !p.FaceDown {
 		g.offerFaen(seat)
 	}
@@ -175,6 +176,9 @@ func (g *room) yijiang2014Active(seat, target int, id, choice string, selected [
 }
 
 func (g *room) offerZhenlie(next pendingState) bool {
+	if g.jieYj1OnZhenlie(next) {
+		return true
+	}
 	if next.Source == next.Target || !g.alive(next.Target) || !g.hasSkill(next.Target, "zhenlie") {
 		return false
 	}
@@ -196,6 +200,18 @@ func (g *room) finishSlashSkill(step pendingState) {
 		case "yonglve":
 			if step.Damage == 0 {
 				g.draw(step.Source, 1)
+			}
+		case "qinling_jie":
+			if step.Damage > 0 {
+				g.draw(step.Source, 1)
+			} else {
+				for _, c := range jieHillMaterials(step.Card) {
+					if g.removeDiscard(c) {
+						p := &g.Players[step.Source]
+						p.Ni = append(p.Ni, c)
+						g.recordCombat(combatEvent{Type: "move", Source: step.Source, Target: step.Source, Skill: "qinling_jie", Detail: "置为逆"}, c)
+					}
+				}
 			}
 		}
 	}

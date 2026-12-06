@@ -19,7 +19,7 @@ func seatedLobby(mode string) *room {
 		g.resetHulaoLobby()
 	}
 	for seat := range g.seatCount() {
-		if g.Hulao != nil && seat == hulaoBossSeat {
+		if g.Hulao != nil && seat == hulaoLobbyBossSeat {
 			continue
 		}
 		g.Players[seat] = player{ID: int64(seat + 1), Name: fmt.Sprintf("成员%d", seat+1)}
@@ -67,7 +67,7 @@ func lobbyTeams(g *room) (map[int64]int, []int64) {
 func lineupKey(g *room) string {
 	key := fmt.Sprint(g.First)
 	for seat := range g.seatCount() {
-		if g.Hulao != nil && seat == hulaoBossSeat {
+		if g.Hulao != nil && seat == g.Hulao.bossSeat() {
 			continue
 		}
 		key += fmt.Sprint(" ", g.Players[seat].ID)
@@ -118,12 +118,14 @@ func TestHulaoSeatingShufflesAlliesAndKeepsBoss(t *testing.T) {
 		if err := g.startRoom(0); err != nil {
 			t.Fatal(err)
 		}
-		// 吕布固定守末席，按官方规则由联军一号位先行动，因此不掷骰。
-		if g.Dice != [2]int{} || g.First != 0 || g.teamIndex(hulaoBossSeat) != 1 || !g.isComputer(hulaoBossSeat) {
-			t.Fatalf("虎牢关不应掷骰，吕布守在 %d 号位: 掷骰 %v 先手 %d", hulaoBossSeat+1, g.Dice, g.First)
+		if boss := g.Hulao.bossSeat(); g.Dice != [2]int{} || g.First != 0 || boss != hulaoBattleBossSeat || g.teamIndex(boss) != 1 || !g.isComputer(boss) {
+			t.Fatalf("虎牢关应由联军先行，吕布守在二号位: 守将 %d 号位，掷骰 %v，先手 %d", boss+1, g.Dice, g.First)
 		}
 		var allies []int64
-		for seat := range hulaoBossSeat {
+		for seat := range g.seatCount() {
+			if seat == hulaoBattleBossSeat {
+				continue
+			}
 			p := g.Players[seat]
 			if g.teamIndex(seat) != 0 || before[p.ID] != 0 {
 				t.Fatalf("联军的阵营不应改变: %+v", p)
@@ -136,8 +138,12 @@ func TestHulaoSeatingShufflesAlliesAndKeepsBoss(t *testing.T) {
 		}
 		positions[g.seatOf(1)]++
 		lineups[lineupKey(g)] = true
+		g.returnToLobby("已回到等待房间")
+		if _, available := lobbyTeams(g); !slices.Equal(ids, available) || g.Hulao.bossSeat() != hulaoLobbyBossSeat {
+			t.Fatalf("再战应保留所有联军成员: %v → %v", ids, available)
+		}
 	}
-	if len(positions) != hulaoBossSeat || len(lineups) != 6 {
+	if len(positions) != hulaoAllyCount || len(lineups) != 6 {
 		t.Fatalf("三名联军的座位应在开局时随机排列，房主出现过的位置 %v，共 %d 种排列", positions, len(lineups))
 	}
 }
@@ -272,7 +278,7 @@ func TestTurnStartsFromSeatOneInEveryMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			for seat := range g.seatCount() {
-				if g.Hulao != nil && seat == hulaoBossSeat {
+				if g.Hulao != nil && seat == g.Hulao.bossSeat() {
 					continue
 				}
 				id := g.Choices[seat][0]
@@ -416,8 +422,8 @@ func TestLegacyRoomsResetUnderSeatRules(t *testing.T) {
 	// 旧版虎牢关回到等待房间，吕布仍在末席。
 	gate := room{Version: roomVersion - 1, Phase: playing, Hulao: &hulaoBattle{Stage: 2}, Players: players}
 	normalizeRoom(&gate)
-	if gate.Phase != waiting || gate.Hulao == nil || gate.Hulao.Stage != 0 || !gate.isComputer(hulaoBossSeat) ||
-		gate.Players[hulaoBossSeat].Role != hulaoBossRole || gate.seatCount() != 4 || gate.seatOf(11) != 0 {
+	if gate.Phase != waiting || gate.Hulao == nil || gate.Hulao.Stage != 0 || !gate.isComputer(hulaoLobbyBossSeat) ||
+		gate.Players[hulaoLobbyBossSeat].Role != hulaoBossRole || gate.seatCount() != 4 || gate.seatOf(11) != 0 {
 		t.Fatalf("旧版虎牢关应回到等待房间并保留守将: %+v", gate.Players)
 	}
 	// 旧版单人房间席位齐全，直接重新掷骰分座并进入选将。

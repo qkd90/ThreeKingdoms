@@ -321,6 +321,11 @@ func (g *room) aiPromptAnswer(seat int) (move, bool) {
 	if !ok {
 		return move{Action: "accept"}, true
 	}
+	if answer, decided := g.aiSupportPrompt(*spec); decided {
+		if action, valid := g.promptMove(*spec, handler, answer); valid {
+			return action, true
+		}
+	}
 	if handler.AI != nil {
 		if answer, decided := handler.AI(g, *spec); decided {
 			if action, valid := g.promptMove(*spec, handler, answer); valid {
@@ -338,14 +343,28 @@ func (g *room) aiPromptAnswer(seat int) (move, bool) {
 
 func (g *room) promptMove(spec promptSpec, handler promptHandler, answer promptAnswer) (move, bool) {
 	if answer.Declined {
-		return move{Action: "accept"}, true
+		return move{Action: "accept"}, spec.Skip
+	}
+	// 电脑给出的选项必须在本次询问的选项里，否则改试下一个候选答案。
+	if len(spec.Options) == 0 && answer.Option != "" || len(spec.Options) > 0 && !slices.Contains(spec.Options, answer.Option) {
+		return move{}, false
 	}
 	ids := make([]int, 0, len(answer.Cards))
 	for _, c := range answer.Cards {
 		ids = append(ids, c.ID)
 	}
+	if n, ok := spec.OptionCards[answer.Option]; ok && len(ids) != n {
+		return move{}, false
+	}
 	if _, err := g.promptCards(spec.Seat, spec, ids); err != nil {
 		return move{Action: "accept"}, false
+	}
+	targetSpec := spec
+	if n, ok := spec.OptionTargets[answer.Option]; ok {
+		targetSpec.MinTargets, targetSpec.MaxTargets = n, n
+	}
+	if err := g.promptTargets(targetSpec, answer.Targets); err != nil {
+		return move{}, false
 	}
 	target := -1
 	if len(answer.Targets) > 0 {

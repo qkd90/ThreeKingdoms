@@ -1,10 +1,128 @@
 package main
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"testing"
 )
+
+func TestHaoshiDrawCountAndThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		hand, deck, turn   int
+		wantHand, wantGive int
+	}{
+		{"正好五张", 1, 4, 2, 5, 0},
+		{"七张给三张", 3, 4, 2, 7, 3},
+		{"首回合在一张基础上多摸两张", 3, 4, 1, 6, 3},
+		{"牌堆不足时按实际手牌数", 3, 2, 2, 5, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := testRoom("lusu", "zhangfei")
+			g.TurnNumber, g.TablePhase = tc.turn, "draw"
+			for range tc.hand {
+				g.Players[0].Hand = append(g.Players[0].Hand, testCard("peach", heart, 3))
+			}
+			for range tc.deck {
+				g.Deck = append(g.Deck, testCard("slash", spade, 7))
+			}
+			g.beginDrawStage(0)
+			testApply(t, &g, 0, move{Action: "skill", Skill: "haoshi", Choice: "draw"})
+			if len(g.Players[0].Hand) != tc.wantHand || g.AwaitingDraw || len(g.Players[1].Hand) != 0 {
+				t.Fatalf("应先摸完牌再处理交牌，鲁肃现有 %d 张手牌", len(g.Players[0].Hand))
+			}
+			if tc.wantGive == 0 {
+				if g.Pending || g.TablePhase != "play" {
+					t.Fatal("手牌数没有超过 5 时应直接进入出牌阶段")
+				}
+				return
+			}
+			if p := g.Prompt; p == nil || p.Key != "haoshi-give" || p.Skip || p.MinCards != tc.wantGive || p.MaxCards != tc.wantGive ||
+				!slices.Equal(p.Eligible, []int{1}) || g.TablePhase != "draw" {
+				t.Fatalf("单挑时应在进入出牌阶段前选 %d 张交给对手: %+v", tc.wantGive, p)
+			}
+			ids := []int{g.Players[0].Hand[0].ID, g.Players[0].Hand[3].ID, g.Players[0].Hand[4].ID}
+			testApply(t, &g, 0, move{Action: "skill", Skill: promptKind, Choice: "交牌", CardIDs: ids, Targets: []int{1}})
+			if g.Pending || g.TablePhase != "play" || len(g.Players[0].Hand) != tc.wantHand-tc.wantGive || len(g.Players[1].Hand) != tc.wantGive {
+				t.Fatal("完成交牌后应只转移选中的手牌并进入出牌阶段")
+			}
+		})
+	}
+}
+
+func TestHaoshiRequiresRecipientWithFewestHandCards(t *testing.T) {
+	g := teamRoom("lusu", "zhangfei", "caocao", "sunquan")
+	g.Players[0].Hand = []card{testCard("peach", heart, 3), testCard("jink", diamond, 2)}
+	g.Players[1].Hand = []card{testCard("slash", spade, 7)}
+	g.Players[2].Hand = []card{testCard("slash", club, 4), testCard("peach", heart, 6)}
+	g.Players[3].Dead = true
+	for range 4 {
+		g.Deck = append(g.Deck, testCard("jink", diamond, 8))
+	}
+	g.beginDrawStage(0)
+	testApply(t, &g, 0, move{Action: "skill", Skill: "haoshi", Choice: "draw"})
+	if g.Prompt == nil || !slices.Equal(g.Prompt.Eligible, []int{1}) {
+		t.Fatalf("对手手牌最少时，应只有对手可接收: %+v", g.Prompt)
+	}
+	hand := g.Players[0].Hand
+	give := move{Action: "skill", Skill: promptKind, Choice: "交牌", CardIDs: []int{hand[0].ID, hand[1].ID, hand[2].ID}, Targets: []int{2}}
+	if err := g.apply(0, give); err == nil || !g.Pending || len(g.Players[0].Hand) != 6 {
+		t.Fatalf("拒绝交牌给手牌更多的队友，同时保留询问: %v", err)
+	}
+	give.Targets = []int{1}
+	testApply(t, &g, 0, give)
+	if g.Pending || len(g.Players[1].Hand) != 4 || len(g.Players[2].Hand) != 2 {
+		t.Fatal("三张牌应全部交给手牌最少的对手")
+	}
+}
+
+func TestHaoshiTargetsAndRequiredChoiceAfterReload(t *testing.T) {
+	g := teamRoom("lusu", "zhangfei", "caocao", "sunquan")
+	g.Players[0].Hand = []card{testCard("jink", heart, 2), testCard("peach", heart, 3), testCard("slash", spade, 7)}
+	weapon := testCard("blade", spade, 5)
+	g.Players[0].Weapon = &weapon
+	g.Players[1].Hand = []card{testCard("slash", club, 4)}
+	g.Players[2].Hand = []card{testCard("peach", heart, 6)}
+	g.Players[3].Dead = true
+	for range 4 {
+		g.Deck = append(g.Deck, testCard("jink", diamond, 8))
+	}
+	g.beginDrawStage(0)
+	testApply(t, &g, 0, move{Action: "skill", Skill: "haoshi", Choice: "draw"})
+	if g.Prompt == nil || !slices.Equal(g.Prompt.Eligible, []int{1, 2}) {
+		t.Fatalf("只有并列手牌最少的存活对手和队友可接收: %+v", g.Prompt)
+	}
+	saved, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reloaded room
+	if err := json.Unmarshal(saved, &reloaded); err != nil {
+		t.Fatal(err)
+	}
+	hand := reloaded.Players[0].Hand
+	chosen := []card{hand[1], hand[4], hand[6]}
+	ids := []int{chosen[0].ID, chosen[1].ID, chosen[2].ID}
+	for _, bad := range []move{
+		{Action: "accept"},
+		{Action: "skill", Skill: promptKind, Choice: "交牌", CardIDs: ids[:2], Targets: []int{1}},
+		{Action: "skill", Skill: promptKind, Choice: "交牌", CardIDs: []int{ids[0], ids[1], weapon.ID}, Targets: []int{1}},
+		{Action: "skill", Skill: promptKind, Choice: "交牌", CardIDs: ids, Targets: []int{3}},
+	} {
+		if err := reloaded.apply(0, bad); err == nil || !reloaded.Pending || len(reloaded.Players[0].Hand) != 7 {
+			t.Fatalf("不能放弃、少交、交装备或选已阵亡的角色: %+v, %v", bad, err)
+		}
+	}
+	testApply(t, &reloaded, 0, move{Action: "skill", Skill: promptKind, Choice: "交牌", CardIDs: ids, Targets: []int{1}})
+	if !slices.Equal(reloaded.Players[1].Hand[1:], chosen) || len(reloaded.Players[2].Hand) != 1 {
+		t.Fatal("并列时应把选中的三张牌都交给鲁肃选中的对手")
+	}
+	event := reloaded.CombatEvents[len(reloaded.CombatEvents)-1]
+	if event.Type != "give" || event.Skill != "haoshi" || event.Source != 0 || event.Target != 1 || event.Count != 3 || len(event.Cards) != 0 {
+		t.Fatalf("交牌事件应广播双方和张数: %+v", event)
+	}
+}
 
 func TestNiepanCanBeDeclinedAndUsedInALaterRescue(t *testing.T) {
 	g := testRoom("caoren", "pangtong")
@@ -64,8 +182,8 @@ func TestAINiepanCanKeepItForWhenCardsCannotSave(t *testing.T) {
 }
 
 func TestSkillsRoleCatalog(t *testing.T) {
-	if len(roles) != 148 {
-		t.Fatalf("武将数量为 %d，期望 148", len(roles))
+	if len(roles) != 249 {
+		t.Fatalf("武将数量为 %d，期望 249", len(roles))
 	}
 	ids := make(map[string]bool, len(roles))
 	packs := make(map[string]int)
@@ -91,8 +209,8 @@ func TestSkillsRoleCatalog(t *testing.T) {
 	if packs["standard"] != 28 {
 		t.Errorf("标准包包含 %d 名武将，期望 28 名", packs["standard"])
 	}
-	if packs["jie"] != 14 || packs["sp"] != 1 {
-		t.Errorf("界限突破 %d 名、SP %d 名，期望 14 名与 1 名", packs["jie"], packs["sp"])
+	if packs["jie"] != 91 || packs["sp"] != 25 {
+		t.Errorf("界限突破 %d 名、SP %d 名，期望 91 名与 25 名", packs["jie"], packs["sp"])
 	}
 	for pack, want := range map[string]int{"wind": 9, "woods": 8, "fire": 8, "mountain": 8} {
 		if packs[pack] != want {
@@ -123,6 +241,89 @@ func TestGuzhengOnlyRetrievesCardsStillInDiscard(t *testing.T) {
 	g.resolveGuzheng(0)
 	if !slices.Equal(g.Players[0].Hand, []card{alreadyMoved, returned}) || !slices.Equal(g.Players[1].Hand, []card{obtained}) || len(g.Discard) != 0 {
 		t.Fatal("固政应忽略已离开弃牌堆的牌")
+	}
+}
+
+func TestGudingBladeBoostsDirectSlashDamage(t *testing.T) {
+	for _, tc := range []struct {
+		name, slash, armor string
+		keepsHand          bool
+		wantDamage         int
+	}{
+		{name: "普通杀", slash: "slash", wantDamage: 2},
+		{name: "火杀", slash: "fire_slash", wantDamage: 2},
+		{name: "雷杀", slash: "thunder_slash", wantDamage: 2},
+		{name: "目标有手牌", slash: "thunder_slash", keepsHand: true, wantDamage: 1},
+		{name: "白银狮子限制伤害", slash: "thunder_slash", armor: "silver_lion", wantDamage: 1},
+		{name: "藤甲叠加火焰伤害", slash: "fire_slash", armor: "vine", wantDamage: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := testRoom("sunquan", "xuchu")
+			blade, attack := testCard("guding_blade", spade, 1), testCard(tc.slash, spade, 8)
+			g.Players[0].Weapon, g.Players[0].Hand = &blade, []card{attack}
+			if tc.keepsHand {
+				g.Players[1].Hand = []card{testCard("peach", heart, 3)}
+			}
+			if tc.armor != "" {
+				armor := testCard(tc.armor, club, 2)
+				g.Players[1].Armor = &armor
+			}
+			hp := g.Players[1].HP
+			testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
+			if g.PendingKind == "strike" {
+				testApply(t, &g, 1, move{Action: "accept"})
+			}
+			if got := hp - g.Players[1].HP; got != tc.wantDamage {
+				t.Fatalf("伤害 = %d，预期 %d，战报 %v", got, tc.wantDamage, g.Log)
+			}
+		})
+	}
+	t.Run("技能雷电伤害", func(t *testing.T) {
+		g := testRoom("sunquan", "xuchu")
+		blade := testCard("guding_blade", spade, 1)
+		g.Players[0].Weapon = &blade
+		hp := g.Players[1].HP
+		g.damage(0, 1, 1, "thunder")
+		if g.Players[1].HP != hp-1 {
+			t.Fatalf("技能造成的雷电伤害应为 1 点，战报 %v", g.Log)
+		}
+	})
+}
+
+func TestGudingBladeChainUsesFinalDamageOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		silverLion bool
+		shield     int
+		wantDamage int
+	}{
+		{name: "命中空手角色后传导两点", wantDamage: 2},
+		{name: "白银狮子限制后传导一点", silverLion: true, wantDamage: 1},
+		{name: "护甲全挡下时保持连环", shield: 2, wantDamage: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := teamRoom("sunquan", "xuchu", "zhangliao", "zhangfei")
+			blade, attack := testCard("guding_blade", spade, 1), testCard("thunder_slash", spade, 8)
+			g.Players[0].Weapon, g.Players[0].Hand = &blade, []card{attack}
+			g.Players[1].Chained, g.Players[2].Chained = true, true
+			g.Players[1].Shield = tc.shield
+			if tc.silverLion {
+				armor := testCard("silver_lion", club, 1)
+				g.Players[1].Armor = &armor
+			}
+			hp1, hp2 := g.Players[1].HP, g.Players[2].HP
+			testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
+			if g.PendingKind == "strike" {
+				testApply(t, &g, 1, move{Action: "accept"})
+			}
+			if hit, chain := hp1-g.Players[1].HP, hp2-g.Players[2].HP; hit != tc.wantDamage || chain != tc.wantDamage {
+				t.Fatalf("直接伤害 %d，传导伤害 %d，两者预期均为 %d，战报 %v", hit, chain, tc.wantDamage, g.Log)
+			}
+			stayChained := tc.wantDamage == 0
+			if g.Players[1].Chained != stayChained || g.Players[2].Chained != stayChained {
+				t.Fatalf("连环保留应为 %t，战报 %v", stayChained, g.Log)
+			}
+		})
 	}
 }
 
@@ -311,6 +512,11 @@ func TestFenweiKeepsAmazingGracePayment(t *testing.T) {
 	if g.Pending || !slices.Contains(g.Discard, trick) || !slices.Contains(g.Discard, second) || len(g.Discard) != 2 {
 		t.Fatalf("选牌结束后应弃置原锦囊及未选牌: %v", g.Discard)
 	}
+	take := slices.IndexFunc(g.CombatEvents, func(e combatEvent) bool { return e.Type == "take" && e.Against == "amazing_grace" })
+	clear := slices.IndexFunc(g.CombatEvents, func(e combatEvent) bool { return e.Type == "grace-clear" })
+	if take < 0 || clear <= take || g.CombatEvents[clear].Count != 1 {
+		t.Fatal("跳过一名角色时，应在其他角色选牌完成后广播弃置剩余一张")
+	}
 }
 
 func TestTianyiSlashResolvesTwoTargetsInOrder(t *testing.T) {
@@ -458,6 +664,13 @@ func TestBotuCountsDiscardedSuitsAndLimitsExtraTurns(t *testing.T) {
 		}
 		g.discardPublic(testCard("slash", club, 4), testCard("jink", diamond, 5))
 		testApply(t, &g, 0, move{Action: "end", DiscardID: g.autoDiscardIDs(0)})
+		if g.Prompt != nil && g.Prompt.Name == "克己" {
+			testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
+		}
+		// 弃牌阶段被克己跳过后手牌累积，结束阶段可能觉醒勤学。
+		if g.Prompt != nil && g.Prompt.Name == "勤学" {
+			testApply(t, &g, 0, move{Action: "skill", Skill: promptKind, Choice: g.Prompt.Options[0]})
+		}
 	}
 	for i := 1; i <= 2; i++ {
 		endWithFourSuits()
@@ -836,10 +1049,10 @@ func TestZhaoyunVariants(t *testing.T) {
 	if classic == nil || len(classic.Skills) != 1 || classic.Skills[0].ID != "longdan" {
 		t.Fatalf("赵云应只有龙胆: %+v", classic)
 	}
-	if jie == nil || jie.Pack != "jie" || len(jie.Skills) != 2 || jie.Skills[1].ID != "yajiao" {
-		t.Fatalf("界赵云应为界限突破包的龙胆+涯角: %+v", jie)
+	if jie == nil || jie.Pack != "jie" || len(jie.Skills) != 2 || jie.Skills[0].ID != "yajiao_jie" || jie.Skills[1].ID != "longdan_jie" {
+		t.Fatalf("界赵云应为界限突破包的涯角+龙胆: %+v", jie)
 	}
-	if sp == nil || sp.Pack != "sp" || sp.Kingdom != "qun" || sp.HP != 3 || len(sp.Skills) != 2 || sp.Skills[1].ID != "chongzhen" {
+	if sp == nil || sp.Pack != "sp" || sp.Kingdom != "qun" || sp.HP != 3 || len(sp.Skills) != 2 || sp.Skills[1].ID != "sp_chongzhen" {
 		t.Fatalf("SP赵云应为 SP 包群势力 3 体力、龙胆+冲阵: %+v", sp)
 	}
 }
@@ -851,6 +1064,10 @@ func TestChongzhenStealsOnLongdan(t *testing.T) {
 	g.Players[1].Hand = []card{testCard("slash", spade, 7), testCard("peach", heart, 2)}
 	g.Deck = []card{testCard("jink", club, 3)}
 	testApply(t, &g, 0, move{Action: "skill", Skill: "longdan", Choice: "slash", CardIDs: []int{g.Players[0].Hand[0].ID}, Target: 1})
+	if g.Prompt == nil || g.Prompt.Key != "sp_chongzhen" {
+		t.Fatalf("发动龙胆后应询问冲阵: %+v", g.Prompt)
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
 	if len(g.Players[0].Hand) != 1 || len(g.Players[1].Hand) != 1 {
 		t.Fatalf("冲阵应从对手处获得一张手牌: 我方 %d 张，对方 %d 张", len(g.Players[0].Hand), len(g.Players[1].Hand))
 	}
@@ -941,6 +1158,10 @@ func TestChongzhenOnLongdanResponse(t *testing.T) {
 	g.Players[1].Hand = []card{testCard("slash", diamond, 5)}
 	testApply(t, &g, 0, move{Action: "play", CardID: g.Players[0].Hand[0].ID, Target: 1})
 	testApply(t, &g, 1, move{Action: "play", CardID: g.Players[1].Hand[0].ID})
+	if g.Prompt == nil || g.Prompt.Key != "sp_chongzhen" {
+		t.Fatalf("用杀当闪响应时应询问冲阵: %+v", g.Prompt)
+	}
+	testApply(t, &g, 1, move{Action: "skill", Skill: promptKind})
 	if len(g.Players[1].Hand) != 1 || g.Players[1].Hand[0].Kind != "peach" {
 		t.Fatalf("用杀当闪响应时冲阵应获得对方一张手牌: %+v", g.Players[1].Hand)
 	}

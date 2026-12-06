@@ -17,7 +17,7 @@ import (
 
 func TestRoleSkinsHaveAssets(t *testing.T) {
 	for _, role := range roles {
-		if len(role.Skins) == 0 {
+		if len(role.Skins) == 0 && !role.MediaPending {
 			t.Fatalf("%s 没有皮肤，请重新运行 python scripts/fetch-skins.py", role.ID)
 		}
 		for _, skin := range role.Skins {

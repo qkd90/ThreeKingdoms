@@ -48,9 +48,10 @@ func registerPackSkills(entries map[string]skillInfo) {
 
 // packRole 登记一名武将：locked 为锁定技，noClone 为限定技、觉醒技、主公技等不可被化身继承的技能。
 type packRole struct {
-	role    roleInfo
-	locked  []string
-	noClone []string
+	role         roleInfo
+	locked       []string
+	noClone      []string
+	mediaPending bool
 }
 
 func (r packRole) register() {
@@ -73,7 +74,28 @@ func (r packRole) register() {
 	for _, id := range r.noClone {
 		incarnationExcluded[id] = true
 	}
+	r.role.MediaPending = r.mediaPending
 	roles = append(roles, r.role)
+}
+
+// pendingArt 记录需要沿用同一武将立绘、但来源武将尚未登记（inits 先于一将成名名册执行）的武将。
+var pendingArt []struct{ role, base string }
+
+// registerWithPortrait 在专属素材到位前，沿用仓库里同一武将已有的立绘和皮肤。
+// 来源武将可能由别的文件在稍后的 init 里登记，此时先记下来，由 zz_pack_art.go 的 init 补齐。
+func (r packRole) registerWithPortrait(base string) {
+	original := roleByID(base)
+	r.register()
+	if original == nil {
+		pendingArt = append(pendingArt, struct{ role, base string }{r.role.ID, base})
+		return
+	}
+	role := roleByID(r.role.ID)
+	role.ArtRole = original.ArtRole
+	if role.ArtRole == "" {
+		role.ArtRole = original.ID
+	}
+	role.Skins = original.Skins
 }
 
 /* ---------- 主动技（按钮） ---------- */
@@ -123,7 +145,8 @@ func (g *room) packActions(seat int, kind string) []skillAction {
 	var actions []skillAction
 	for _, id := range packSkillOrder {
 		skill := packSkills[id]
-		if skill.Actions == nil || kind == "draw" && !skill.Draw || kind == "play" && skill.Draw || kind == "respond" && !skill.Respond {
+		if skill.Actions == nil || skill.Once && slices.Contains(g.Players[seat].UsedSkills, id) ||
+			kind == "draw" && !skill.Draw || kind == "play" && skill.Draw || kind == "respond" && !skill.Respond {
 			continue
 		}
 		actions = append(actions, skill.Actions(g, seat)...)
@@ -141,8 +164,8 @@ func (g *room) packResolveTargets(seat int, info skillAction, action move) ([]in
 		if len(action.Targets) < minTargets || len(action.Targets) > info.Targets {
 			return nil, requestError{http.StatusBadRequest, "请选择正确数量的目标"}
 		}
-		for _, candidate := range action.Targets {
-			if slices.Contains(action.Targets[:slices.Index(action.Targets, candidate)], candidate) ||
+		for i, candidate := range action.Targets {
+			if slices.Contains(action.Targets[:i], candidate) ||
 				len(info.EligibleTargets) > 0 && !slices.Contains(info.EligibleTargets, candidate) ||
 				len(info.EligibleTargets) == 0 && (candidate == seat || !g.alive(candidate)) {
 				return nil, requestError{http.StatusBadRequest, "请选择不同且合法的目标"}
@@ -238,19 +261,31 @@ func (g *room) packAIPlay(t aiTactics, actions []skillAction) (move, bool) {
 			continue
 		}
 		m := move{Action: "skill", Skill: info.ID, Choice: info.Choice, CardIDs: ids, Target: -1}
+		candidates := info.EligibleTargets
 		if info.Targets > 0 {
-			count := min(info.Targets, len(info.EligibleTargets))
-			if info.MinTargets > 0 {
-				count = min(count, info.MinTargets)
+			if len(candidates) == 0 {
+				candidates = g.livingTargets(func(other int) bool { return other != seat })
 			}
-			m.Targets = slices.Clone(info.EligibleTargets[:max(1, count)])
-			m.Target = m.Targets[0]
-		} else {
-			m.Target = g.aiSkillTarget(seat, info)
+			count := info.Targets
+			if info.MinTargets > 0 {
+				count = info.MinTargets
+			}
+			if len(candidates) < count {
+				continue
+			}
+			m.Targets = slices.Clone(candidates[:count])
+			candidates = candidates[:1]
+		} else if len(candidates) == 0 {
+			candidates = []int{g.aiSkillTarget(seat, info)}
 		}
-		score, ok := skill.Score(g, t, info, selected, &m)
-		if ok && score > bestScore {
-			best, bestScore = m, score
+		for _, target := range candidates {
+			option := m
+			option.Target = target
+			if score, ok := skill.Score(g, t, info, selected, &option); ok && score > bestScore {
+				if _, err := g.packResolveTargets(seat, info, option); err == nil {
+					best, bestScore = option, score
+				}
+			}
 		}
 	}
 	return best, best.Action != ""

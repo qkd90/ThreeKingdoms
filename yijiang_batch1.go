@@ -394,8 +394,14 @@ func init() {
 		},
 		AI: func(g *room, spec promptSpec) (promptAnswer, bool) {
 			answer := promptAnswer{}.base(spec)
+			p := &g.Players[spec.Seat]
+			if g.seatCount() == 2 && p.HP > 1 && p.HP >= g.Players[1-spec.Seat].HP {
+				// 单挑体力占优时保留进攻回合，即使进攻牌要等本次摸到。
+				answer.Declined = true
+				return answer, true
+			}
 			// 自守会防止本回合造成的伤害，手里有进攻牌时不发动。
-			for _, c := range g.Players[spec.Seat].Hand {
+			for _, c := range p.Hand {
 				switch c.Kind {
 				case "slash", "fire_slash", "thunder_slash", "duel", "savage_assault", "archery_attack", "fire_attack":
 					answer.Declined = true

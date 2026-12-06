@@ -68,7 +68,7 @@ func (g *room) moveLobbySeat(seat int, action move) error {
 		if target < 0 || target >= g.seatCount() || target == seat {
 			return requestError{http.StatusBadRequest, "请选择另一方的席位"}
 		}
-		if g.Hulao != nil && target == hulaoBossSeat || g.TwoVTwo && g.teamIndex(target) != 0 {
+		if g.Hulao != nil && target == g.Hulao.bossSeat() || g.TwoVTwo && g.teamIndex(target) != 0 {
 			return conflict("该席位只安排电脑")
 		}
 		if g.teamIndex(target) == g.teamIndex(seat) {
@@ -129,7 +129,7 @@ func (g *room) startRoom(seat int) error {
 	}
 	g.OwnerID = g.ownerID()
 	g.Phase, g.SeatSwap = choosing, nil
-	// 开局才分配座位：两方掷骰定先手，再交叉入座。
+	// 开局才确定先手和座位号。
 	g.record("所有席位已就座")
 	g.seatMembers()
 	g.dealChoices()
@@ -139,10 +139,10 @@ func (g *room) startRoom(seat int) error {
 
 func (g *room) returnToLobby(message string) {
 	lobby := room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: waiting, OwnerID: g.ownerID(),
-		Solo: g.Solo, TwoVTwo: g.TwoVTwo, DebugEnabled: g.DebugEnabled, DisabledHeroes: g.DisabledHeroes, matchTrace: g.matchTrace}
+		Solo: g.Solo, TwoVTwo: g.TwoVTwo, Hulao: g.Hulao, DebugEnabled: g.DebugEnabled, DisabledHeroes: g.DisabledHeroes, matchTrace: g.matchTrace}
 	if g.Hulao != nil {
 		for i := range g.seatCount() {
-			if p := g.Players[i]; p.ID > 0 {
+			if p := g.Players[i]; p.ID > 0 || i == g.Hulao.bossSeat() {
 				lobby.Players[i] = player{ID: p.ID, Name: p.Name, LobbyAvatar: p.LobbyAvatar}
 			}
 		}
@@ -244,6 +244,10 @@ func storeRoomSeats(ctx context.Context, tx *sql.Tx, game *room) error {
 func (g *room) save(ctx context.Context, tx *sql.Tx, command matchCommand) error {
 	now := time.Now().UnixMilli()
 	g.assignLobbyAvatars()
+	g.FeibianDeadlineAt = 0
+	if seconds := g.feibianPlaySeconds(); seconds > 0 {
+		g.FeibianDeadlineAt = now + int64(seconds*1000+g.combatPaceMS)
+	}
 	g.AINextAt = 0
 	if g.timedAISeat() >= 0 {
 		// 逐步展示电脑选将，再按房主设置的间隔结算对战行动。
@@ -292,7 +296,7 @@ func (s *server) currentRoom(w http.ResponseWriter, r *http.Request, account use
 	var response roomResponse
 	if game != nil {
 		etag := fmt.Sprintf(`"%s-%d-%d"`, game.Code, game.Revision, seat)
-		if skins := game.skinTag(); skins != "" {
+		if skins := game.skinTag(seat); skins != "" {
 			etag = fmt.Sprintf(`"%s-%d-%d-%s"`, game.Code, game.Revision, seat, skins)
 		}
 		w.Header().Set("ETag", etag)
@@ -451,7 +455,7 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) 
 	} else {
 		joinable := 2
 		if game.Hulao != nil {
-			joinable = hulaoBossSeat
+			joinable = hulaoAllyCount
 		}
 		for candidate := range joinable {
 			if game.Players[candidate].ID == 0 {
@@ -495,13 +499,18 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		return err
 	}
 	aiStep := action.Action == "advance-ai"
+	playTimedOut := game != nil && game.Code == action.Code && game.Revision == action.Revision &&
+		game.FeibianDeadlineAt > 0 && game.FeibianDeadlineAt <= time.Now().UnixMilli() && game.feibianPlaySeconds() > 0 &&
+		(aiStep || action.Action == "play" || action.Action == "recast" || action.Action == "skill" || action.Action == "end")
 	stepSeat := -1
 	forcedResponse := false
 	if aiStep {
 		var current *roomView
 		if game != nil && game.Code == action.Code && game.Revision == action.Revision {
 			forcedResponse = game.canAutoPassResponse()
-			if forcedResponse {
+			if playTimedOut {
+				stepSeat = game.Turn
+			} else if forcedResponse {
 				stepSeat = game.PendingTarget
 			} else if game.AINextAt <= time.Now().UnixMilli() {
 				stepSeat = game.timedAISeat()
@@ -527,6 +536,9 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		if forcedResponse {
 			command.Action = "auto-response"
 		}
+	}
+	if playTimedOut {
+		command.Action, command.Seat = "timeout", game.Turn
 	}
 	var response roomResponse
 	if action.Action == "end-game" {
@@ -617,6 +629,12 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 				if err := loadSeatSkins(ctx, tx, game); err != nil {
 					return err
 				}
+			}
+		} else if playTimedOut {
+			game.Players[game.Turn].mark("feibian-timeout", game.TurnNumber+1)
+			game.record(game.battleLogName(game.Turn) + " 出牌超时")
+			if err := game.aiEndTurn(game.Turn); err != nil {
+				return err
 			}
 		} else if aiStep && !forcedResponse {
 			if err := game.stepAI(stepSeat, difficulty); err != nil {

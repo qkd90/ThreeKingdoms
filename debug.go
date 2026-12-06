@@ -142,8 +142,8 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 			if g.Turn == seat {
 				return requestError{http.StatusConflict, "当前已是你的回合"}
 			}
-			if m := g.Hulao; m != nil {
-				m.RegularSeat, m.NextAlly = seat, (seat+1)%hulaoBossSeat
+			if m := g.Hulao; m.legacyTurns() {
+				m.RegularSeat, m.NextAlly = seat, (seat+1)%hulaoAllyCount
 			}
 			g.ExtraTurnTarget, g.ExtraTurnReturns = 0, nil
 			g.record("房主已切换到自己的回合")
@@ -164,10 +164,12 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		previousName := p.battleLogName()
 		g.discardPublic(p.Fields...)
 		g.discardPublic(p.Buqu...)
+		g.discardPublic(p.Xuan...)
 		// 保留普通牌区和当前阶段，武将牌及其技能状态按新武将初始化。
 		*p = player{ID: p.ID, Name: p.Name, Role: role.ID, HP: role.HP, MaxHP: role.HP,
 			Hand: p.Hand, Weapon: p.Weapon, Armor: p.Armor, HorsePlus: p.HorsePlus, HorseMinus: p.HorseMinus,
-			Delayed: p.Delayed, FaceDown: p.FaceDown, Chained: p.Chained, SlashUsed: p.SlashUsed,
+			Treasure: p.Treasure,
+			Delayed:  p.Delayed, FaceDown: p.FaceDown, Chained: p.Chained, SlashUsed: p.SlashUsed,
 			SlashPlayed: p.SlashPlayed, DealtDamage: p.DealtDamage, SkipDraw: p.SkipDraw, SkipPlay: p.SkipPlay,
 			SkipDiscard: p.SkipDiscard, YijueTurn: p.YijueTurn, TiejiTurn: p.TiejiTurn}
 		delete(g.PublicPasses, seat)

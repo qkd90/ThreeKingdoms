@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """从三国杀 OL Wiki 抓取每名武将的技能与阵亡配音。
 
-用法：python scripts/fetch-voices.py [--dry-run]
---dry-run 只打印匹配结果，不下载；正式运行会重新下载全部配音，并列出清单外的旧文件。
+用法：python scripts/fetch-voices.py [--pack jie --pack sp] [--dry-run]
+--pack 可重复指定，只更新所选武将包；--dry-run 只打印匹配结果，不下载。
 产物：web/assets/sfx/generals/<武将ID>/<技能ID>_<序号>.mp3、death_<序号>.mp3 与 voices.json（台词清单）。
 技能按中文名对应 Wiki 记录；OL 本体没有的技能回退到同一武将的其他版本（如界版）。
 """
+import argparse
 import json
 import os
 import re
@@ -40,9 +41,14 @@ def fetch(url):
 def mp3_seconds(data):
     """逐帧校验 MPEG Layer III 并返回时长（秒），不是有效音频时返回 None。"""
     offset = 0
-    if data[:3] == b"ID3":
+    if data[:3] == b"ID3" and len(data) >= 10:
         size = data[6:10]
         offset = 10 + (size[0] << 21 | size[1] << 14 | size[2] << 7 | size[3])
+        # 有些旧录音的 ID3 长度偏短，向后找到第一个 MPEG Layer III 帧。
+        for frame in range(offset, min(offset + 4096, len(data) - 3)):
+            if data[frame] == 0xFF and data[frame + 1] & 0xE6 == 0xE2:
+                offset = frame
+                break
     seconds, frames = 0.0, 0
     while offset + 4 <= len(data) and data[offset] == 0xFF and data[offset + 1] & 0xE0 == 0xE0:
         version, layer = data[offset + 1] >> 3 & 3, data[offset + 1] >> 1 & 3
@@ -57,7 +63,7 @@ def mp3_seconds(data):
             offset += 72 * kbps * 1000 // hz + padding
             seconds += 576 / hz
         frames += 1
-    return seconds if frames else None
+    return seconds if frames >= 2 and offset <= len(data) else None
 
 
 def skill_names():
@@ -101,13 +107,19 @@ def pool(catalog, name, pack):
         return general.get("status") != "available", wanted not in collections, general["id"]
 
     own = sorted((g for g in catalog["generals"] if g["name"] == name), key=lambda g: rank(g, PACK_COLLECTION[pack]))
+    own = [g for g in own if g.get("status") == "available"] or own
     base = own[0].get("baseName") if own else None
-    others = sorted((g for g in catalog["generals"] if base and g.get("baseName") == base and g["name"] != name), key=lambda g: rank(g, "界限突破"))
+    others = sorted((g for g in catalog["generals"] if base and g.get("baseName") == base and g["name"] != name
+                     and g.get("status") == "available"), key=lambda g: rank(g, "界限突破"))
     return [(True, g) for g in own] + [(False, g) for g in others]
 
 
 def main():
-    dry_run = "--dry-run" in sys.argv[1:]
+    parser = argparse.ArgumentParser(description="同步三国杀 OL 武将配音")
+    parser.add_argument("--pack", action="append", choices=PACK_COLLECTION, help="只同步指定的武将包，可重复指定")
+    parser.add_argument("--dry-run", action="store_true", help="只打印匹配结果")
+    args = parser.parse_args()
+    dry_run = args.dry_run
     names = skill_names()
     by_name = {}
     for skill_id, skill_name in names.items():
@@ -115,9 +127,14 @@ def main():
     catalog = json.loads(fetch(CATALOG_URL))
     if not dry_run:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-    manifest, planned = {}, set()
+    manifest_path = OUT_DIR / "voices.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if args.pack and manifest_path.exists() else {}
+    planned, updated = set(), set()
     counts, bytes_total, gaps = {"skill": 0, "extra": 0, "death": 0}, 0, []
     for role_id, name, pack, skills in roster(names):
+        if args.pack and pack not in args.pack:
+            continue
+        updated.add(role_id)
         # 依次查看 Wiki 记录，直到凑齐全部技能与阵亡配音，顺带收下项目技能库里已有的其他技能配音；
         # 音源与本武将已有配音相同的条目（如挂在别的技能上的锁定技）不算独立配音。
         found, death, pending, claimed = {}, None, dict(skills), set()
@@ -161,7 +178,9 @@ def main():
         groups += [(skill_id, "extra", found[skill_id]) for skill_id in extras]
         for key, kind, (source, voice) in groups:
             items = []
-            for index, (line, url) in enumerate(zip(voice.get("lines", []), voice.get("sources", [])), 1):
+            lines = voice.get("lines", [])
+            for index, url in enumerate(voice["sources"], 1):
+                line = lines[index - 1] if index <= len(lines) else ""
                 filename = f"{key}_{index}.mp3"
                 planned.add(f"{role_id}/{filename}")
                 if not dry_run:
@@ -176,9 +195,10 @@ def main():
                         print(f"    跳过 {url}: 不是有效的 MP3", file=sys.stderr)
                         continue
                     target = OUT_DIR / role_id / filename
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.with_suffix(".part").write_bytes(data)
-                    os.replace(target.with_suffix(".part"), target)
+                    if not target.exists() or target.read_bytes() != data:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.with_suffix(".part").write_bytes(data)
+                        os.replace(target.with_suffix(".part"), target)
                     bytes_total += len(data)
                 items.append({"file": filename, "line": line, **({"from": source} if source != name else {})})
             if key == "death":
@@ -193,8 +213,9 @@ def main():
     if dry_run:
         print(summary)
         return
-    (OUT_DIR / "voices.json").write_bytes((json.dumps(manifest, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
-    stale = sorted(p.relative_to(OUT_DIR).as_posix() for p in OUT_DIR.rglob("*.mp3") if p.relative_to(OUT_DIR).as_posix() not in planned)
+    manifest_path.write_bytes((json.dumps(manifest, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    local_files = (p.relative_to(OUT_DIR) for p in OUT_DIR.rglob("*.mp3"))
+    stale = sorted(p.as_posix() for p in local_files if (not args.pack or p.parts[0] in updated) and p.as_posix() not in planned)
     if stale:
         summary += f"；清单外的旧配音 {len(stale)} 个可手动删除：" + " ".join(stale)
     print(f"{summary}，{bytes_total / 1e6:.0f} MB")

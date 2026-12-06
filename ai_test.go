@@ -10,6 +10,137 @@ import (
 	"testing"
 )
 
+func TestAIFazhengCombinesXuanhuoAndEnyuan(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		kill    bool
+		armored bool
+	}{
+		{name: "敌方藤甲时多拿一张", armored: true},
+		{name: "普通命中与多摸一张相当时优先拿牌"},
+		{name: "对一血敌人优先出杀", kill: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := teamRoom("fazheng", "caoren", "zhangfei", "sunquan")
+			g.AwaitingDraw, g.DrawCount, g.TablePhase = true, 2, "draw"
+			first, second, bonus := testCard("slash", spade, 7), testCard("jink", diamond, 2), testCard("peach", heart, 3)
+			g.Deck = []card{bonus, second, first}
+			vine := testCard("vine", club, 2)
+			g.Players[3].Armor = &vine
+			if tc.kill {
+				g.Players[1].HP = 1
+			} else if tc.armored {
+				armor := testCard("vine", spade, 2)
+				g.Players[1].Armor = &armor
+			}
+			if err := g.stepAI(0, aiStandard); err != nil {
+				t.Fatal(err)
+			}
+			if g.Prompt == nil || g.Prompt.Key != "xuanhuo-aim" || g.Prompt.Aim != 2 || !slices.Equal(g.Players[2].Hand, []card{first, second}) || len(g.Players[0].Hand) != 0 {
+				t.Fatalf("应让队友摸两张并指定杀的目标: %v，%+v", g.Log, g.Prompt)
+			}
+			if err := g.stepAI(0, aiStandard); err != nil {
+				t.Fatal(err)
+			}
+			if g.Prompt == nil || g.Prompt.Key != "xuanhuo-choice" || g.Prompt.Aim != 1 {
+				t.Fatalf("应指定可被队友攻击的敌方角色: %+v", g.Prompt)
+			}
+			if err := g.stepAI(2, aiStandard); err != nil {
+				t.Fatal(err)
+			}
+			if tc.kill {
+				if g.PendingKind != "strike" || g.PendingSource != 2 || g.PendingTarget != 1 || len(g.Players[2].Hand) != 2 {
+					t.Fatalf("有击杀机会时，队友应出杀并保留摸到的牌: %v", g.Log)
+				}
+				return
+			}
+			if g.PendingKind != "area-pick" || g.PendingAim != 2 {
+				t.Fatalf("出杀收益不超过额外摸牌时应选交牌: %v", g.Log)
+			}
+			for range 2 {
+				if err := g.stepAI(0, aiStandard); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if g.Prompt == nil || g.Prompt.Key != "enyuan-draw" || g.Prompt.Aim != 2 {
+				t.Fatalf("法正获得两张牌后应触发恩怨: %+v", g.Prompt)
+			}
+			if err := g.stepAI(0, aiStandard); err != nil {
+				t.Fatal(err)
+			}
+			if g.Pending || g.TablePhase != "play" || len(g.Players[0].Hand) != 2 || !slices.Equal(g.Players[2].Hand, []card{bonus}) {
+				t.Fatalf("眩惑加恩怨应让己方共获得三张牌并进入出牌阶段: %v", g.Log)
+			}
+		})
+	}
+}
+
+func TestAIFazhengKeepsOrdinaryDrawAgainstEnemy(t *testing.T) {
+	g := testRoom("fazheng", "caocao")
+	g.AwaitingDraw, g.DrawCount, g.TablePhase = true, 2, "draw"
+	g.Deck = []card{testCard("slash", spade, 7), testCard("jink", diamond, 2)}
+	if err := g.stepAI(0, aiExpert); err != nil {
+		t.Fatal(err)
+	}
+	if g.Pending || len(g.Players[0].Hand) != 2 || len(g.Players[1].Hand) != 0 {
+		t.Fatalf("对手能反过来攻击法正时应正常摸牌: %v", g.Log)
+	}
+}
+
+func TestAIDrawPrefersTakingFromEnemy(t *testing.T) {
+	for _, enemyHasCards := range []bool{true, false} {
+		g := teamRoom("zhangliao", "caocao", "zhaoyun", "sunquan")
+		g.AwaitingDraw, g.DrawCount, g.TablePhase = true, 2, "draw"
+		g.Deck = []card{testCard("slash", spade, 7), testCard("jink", diamond, 2)}
+		friendCard, enemyCard := testCard("peach", heart, 3), testCard("duel", club, 1)
+		g.Players[2].Hand = []card{friendCard}
+		if enemyHasCards {
+			g.Players[1].Hand = []card{enemyCard}
+		}
+		if err := g.stepAI(0, aiStandard); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Players[0].Hand) != 2 || !slices.Equal(g.Players[2].Hand, []card{friendCard}) ||
+			slices.Contains(g.Players[0].Hand, enemyCard) != enemyHasCards {
+			t.Fatalf("突袭应从敌方拿牌，只有队友有牌时正常摸牌: %v", g.Log)
+		}
+	}
+}
+
+func TestAIHaoshiKeepsExtraCardsOnItsTeam(t *testing.T) {
+	for _, receiver := range []int{1, 2} {
+		g := teamRoom("lusu", "caocao", "zhaoyun", "sunquan")
+		g.AwaitingDraw, g.DrawCount, g.TablePhase = true, 2, "draw"
+		for range 4 {
+			g.Players[0].Hand = append(g.Players[0].Hand, testCard("slash", club, 3))
+			g.Deck = append(g.Deck, testCard("jink", heart, 4))
+		}
+		for _, seat := range []int{1, 2, 3} {
+			if seat != receiver {
+				g.Players[seat].Hand = []card{testCard("slash", spade, 5)}
+			}
+		}
+		if err := g.stepAI(0, aiExpert); err != nil {
+			t.Fatal(err)
+		}
+		if receiver == 1 {
+			if g.Pending || len(g.Players[0].Hand) != 6 || len(g.Players[1].Hand) != 0 {
+				t.Fatalf("好施只能交给对手时应正常摸两张: %v", g.Log)
+			}
+			continue
+		}
+		if g.Prompt == nil || g.Prompt.Key != "haoshi-give" || !slices.Equal(g.Prompt.Eligible, []int{2}) {
+			t.Fatalf("额外摸牌可以留在己方时应发动好施: %+v", g.Prompt)
+		}
+		if err := g.stepAI(0, aiExpert); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Players[0].Hand) != 4 || len(g.Players[2].Hand) != 4 || g.Pending {
+			t.Fatalf("己方应保留好施摸到的四张牌: %v", g.Log)
+		}
+	}
+}
+
 func TestAIBeigeConsidersAttackerAndVictimTeams(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
@@ -225,11 +356,12 @@ func TestAITeammatesKeepAttackingTheSameSupport(t *testing.T) {
 func TestAIHulaoBossFocusesSupport(t *testing.T) {
 	for difficulty := aiStandard; difficulty <= aiHell; difficulty++ {
 		g := hulaoTestBattle()
-		g.Turn = hulaoBossSeat
+		bossSeat := g.Hulao.bossSeat()
+		g.Turn = bossSeat
 		g.Players[0].Role, g.Players[0].HP = "guojia", 2
 		g.Players[2].Role = "liubei"
-		g.Players[hulaoBossSeat].Hand = []card{testCard("slash", spade, 7)}
-		if err := g.stepAI(hulaoBossSeat, difficulty); err != nil {
+		g.Players[bossSeat].Hand = []card{testCard("slash", spade, 7)}
+		if err := g.stepAI(bossSeat, difficulty); err != nil {
 			t.Fatal(err)
 		}
 		if !g.Pending || g.PendingKind != "strike" || g.PendingTarget != 2 {

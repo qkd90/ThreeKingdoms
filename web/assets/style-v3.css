@@ -10,8 +10,22 @@
 }
 .hand-dock { background: linear-gradient(180deg, transparent 0%, #2414095c 42%, #1f100a9e 100%); }
 
-.self-zone { min-width: 0; }
-.self-portrait { position: relative; }
+.self-zone { display: grid; grid-template-columns: minmax(0, 1fr) var(--your-width); align-items: end; min-width: 0; }
+.self-portrait { grid-column: 2; position: relative; min-width: 0; }
+.self-skills {
+  flex-flow: column nowrap; align-items: stretch; gap: 4px; padding: 2px 6px 2px 1px;
+  max-height: min(22svh, 182px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.self-skills .skill-btn {
+  flex: 0 0 auto; min-width: 0; padding: 4px; border-color: #8a6a35; border-radius: 4px;
+  background: linear-gradient(180deg, #f2e3bd, #d3b688); color: #2b1c0e;
+  font: 700 clamp(11px, 1vw, 13px) / 1.25 var(--font-display); overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+.self-skills .skill-btn:is(.active, :hover:not(:disabled)) {
+  border-color: #edcf85; background: linear-gradient(180deg, #ffe9b6, #d8a95c); color: #241807;
+}
+.self-skills .skill-card-count { display: block; font: 400 10px / 1.25 system-ui, sans-serif; }
 
 /* 出牌弹入 */
 .played-card.pop { animation: played-pop .38s ease-out; }

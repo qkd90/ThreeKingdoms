@@ -165,9 +165,28 @@ func TestThreeVThreeRoomChooseAndReconnect(t *testing.T) {
 	}
 	act(0, move{Action: startThree}, http.StatusConflict)
 	act(1, move{Action: moveRoomSeat, Target: 3}, http.StatusConflict)
-	act(1, move{Action: "choose", Role: get(1).Choices[0]}, http.StatusOK)
+	lockedRole := get(1).Choices[0]
+	act(1, move{Action: "choose", Role: lockedRole}, http.StatusOK)
 	if after := get(1); after.Phase != choosing || !after.You.Ready || len(after.Hand) != 0 {
 		t.Fatal("锁定武将后应等待其余席位")
+	}
+	stored, lockedSeat, err := findMembership(t.Context(), app.db, players[1])
+	if err != nil || stored == nil || lockedSeat < 0 {
+		t.Fatalf("读取已锁将的席位失败: %v", err)
+	}
+	stored.Players[lockedSeat].Skin = "123"
+	for i, account := range players {
+		wantRole, wantSkin := "", ""
+		if accountTeams[i] == accountTeams[1] {
+			wantRole, wantSkin = lockedRole, "123"
+		}
+		if shown := get(i).Seats[lockedSeat]; !shown.Ready || shown.Role != wantRole {
+			t.Fatalf("选将期间账号 %d 看到的锁将席位错误: %+v，期望武将 %q", i, shown, wantRole)
+		}
+		viewer := stored.seatOf(account.ID)
+		if skin := stored.view(viewer).Seats[lockedSeat].Skin; skin != wantSkin || (stored.skinTag(viewer) != "") != (wantSkin != "") {
+			t.Fatalf("选将期间账号 %d 的皮肤可见性错误: %q，期望 %q", i, skin, wantSkin)
+		}
 	}
 	act(1, move{Action: "choose", Role: get(1).Choices[1]}, http.StatusConflict)
 	for account := 2; account < len(players); account++ {

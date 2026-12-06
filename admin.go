@@ -96,19 +96,32 @@ func (s *server) adminHeroes(w http.ResponseWriter, r *http.Request, _ user) err
 	return nil
 }
 
-func (s *server) adminSetHero(w http.ResponseWriter, r *http.Request, _ user) error {
-	id := r.PathValue("id")
-	if roleByID(id) == nil {
-		return requestError{http.StatusNotFound, "武将不存在"}
-	}
+func (s *server) adminSetHeroes(w http.ResponseWriter, r *http.Request, _ user) error {
 	var input struct {
-		Enabled *bool `json:"enabled"`
+		IDs     []string `json:"ids"`
+		Enabled *bool    `json:"enabled"`
 	}
 	if err := readJSON(w, r, &input); err != nil {
 		return err
 	}
+	if id := r.PathValue("id"); id != "" {
+		if len(input.IDs) > 0 {
+			return requestError{http.StatusBadRequest, "单个武将操作不能同时提交批量名单"}
+		}
+		input.IDs = []string{id}
+	}
 	if input.Enabled == nil {
 		return requestError{http.StatusBadRequest, "请选择启用或停用"}
+	}
+	if len(input.IDs) == 0 {
+		return requestError{http.StatusBadRequest, "请选择要调整的武将"}
+	}
+	slices.Sort(input.IDs)
+	ids := slices.Compact(input.IDs)
+	for _, id := range ids {
+		if roleByID(id) == nil {
+			return requestError{http.StatusNotFound, "武将不存在"}
+		}
 	}
 	ctx := r.Context()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -120,19 +133,31 @@ func (s *server) adminSetHero(w http.ResponseWriter, r *http.Request, _ user) er
 	if *input.Enabled {
 		query = `DELETE FROM disabled_heroes WHERE role_id = ?`
 	}
-	result, err := tx.ExecContext(ctx, query, id)
-	if err != nil {
-		return err
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return err
+	var changed []string
+	for _, id := range ids {
+		result, err := tx.ExecContext(ctx, query, id)
+		if err != nil {
+			return err
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected > 0 {
+			changed = append(changed, id)
+		}
 	}
 	disabled, err := loadDisabledHeroes(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if changed > 0 {
+	if len(changed) > 0 {
+		availability := move{Choice: strconv.FormatBool(*input.Enabled)}
+		if len(changed) == 1 {
+			availability.Role = changed[0]
+		} else {
+			availability.Roles = changed
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT state FROM rooms WHERE json_extract(CAST(state AS TEXT), '$.Phase') = ?`, choosing)
 		if err != nil {
 			return err
@@ -169,8 +194,7 @@ func (s *server) adminSetHero(w http.ResponseWriter, r *http.Request, _ user) er
 					}
 				}
 			}
-			if err := game.save(ctx, tx, matchCommand{Action: "hero-availability", Seat: -1,
-				Input: &move{Role: id, Choice: strconv.FormatBool(*input.Enabled)}}); err != nil {
+			if err := game.save(ctx, tx, matchCommand{Action: "hero-availability", Seat: -1, Input: &availability}); err != nil {
 				return err
 			}
 		}

@@ -294,6 +294,13 @@ func TestTeamRoomFlow(t *testing.T) {
 		t.Fatalf("2v2 选将应各分发 %d 名候选: owner=%v guest=%v", maxHeroChoices, ownerPick.Choices, guestPick.Choices)
 	}
 	act(owner, get(owner), move{Action: "choose", Role: ownerPick.Choices[0]})
+	if draft := get(guest); draft.Phase != choosing || draft.You.Ready || !slices.ContainsFunc(draft.Seats, func(s seatView) bool {
+		return s.IsAlly && s.Ready && s.Role == ownerPick.Choices[0]
+	}) || slices.ContainsFunc(draft.Seats, func(s seatView) bool {
+		return !s.IsYou && !s.IsAlly && s.Role != ""
+	}) {
+		t.Fatalf("未锁将的队友应看到房主武将，敌方保持隐藏: %+v", draft.Seats)
+	}
 	act(guest, get(guest), move{Action: "choose", Role: guestPick.Choices[0]})
 	ownerView, guestView := get(owner), get(guest)
 	if ownerView.Phase != playing || len(ownerView.Seats) != 4 || len(guestView.Seats) != 4 {

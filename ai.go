@@ -17,11 +17,12 @@ func (g *room) rememberPublicDiscards(cards ...card) {
 }
 
 func (g *room) discardPublic(cards ...card) {
+	before := len(g.Discard)
 	for _, c := range cards {
 		g.putInDiscard(c.physical())
 	}
-	if len(cards) > 0 {
-		g.rememberPublicDiscards(g.Discard[len(g.Discard)-len(cards):]...)
+	if len(g.Discard) > before {
+		g.rememberPublicDiscards(g.Discard[before:]...)
 	}
 }
 
@@ -53,7 +54,9 @@ func (g *room) aiTactics(seat, difficulty int) aiTactics {
 		}
 	}
 	for _, c := range g.Players[seat].Hand {
-		subtract(c.Kind)
+		if c.ForgedBy == 0 {
+			subtract(c.Kind)
+		}
 	}
 	if t.countCards {
 		for _, kind := range g.PublicDiscards {
@@ -63,7 +66,9 @@ func (g *room) aiTactics(seat, difficulty int) aiTactics {
 			p := &g.Players[i]
 			for _, zone := range [][]card{p.equipment(), p.Delayed, p.Fields, p.Buqu} {
 				for _, c := range zone {
-					subtract(c.Kind)
+					if c.ForgedBy == 0 {
+						subtract(c.Kind)
+					}
 				}
 			}
 		}
@@ -220,11 +225,15 @@ func (t aiTactics) attackValue(target, damage int) float64 {
 }
 
 func (t aiTactics) slashValue(used *card, target, damage int) float64 {
-	g, seat := t.game, t.seat
+	return t.slashValueFrom(t.seat, used, target, damage)
+}
+
+func (t aiTactics) slashValueFrom(seat int, used *card, target, damage int) float64 {
+	g := t.game
 	self, foe := &g.Players[seat], &g.Players[target]
 	ignoreArmor := g.xianzhenAgainst(seat, target) || self.Weapon != nil && self.Weapon.Kind == "qinggang_sword"
 	red := used != nil && g.isRed(seat, *used)
-	if !ignoreArmor && foe.Armor != nil && foe.Armor.Kind == "renwang_shield" && used != nil && !red {
+	if !ignoreArmor && foe.Armor != nil && foe.Armor.Kind == "renwang_shield" && used != nil && g.isBlack(seat, *used) {
 		return 0
 	}
 	if !ignoreArmor && foe.Armor != nil && foe.Armor.Kind == "vine" {
@@ -244,7 +253,8 @@ func (t aiTactics) slashValue(used *card, target, damage int) float64 {
 	}
 	cost := 0.0
 	if g.hasSkill(target, "xiangle") {
-		if !slices.ContainsFunc(self.Hand, func(c card) bool {
+		// 替队友估算时只知道手牌数，不能检查其手中有没有基本牌。
+		if len(self.Hand) == 0 || seat == t.seat && !slices.ContainsFunc(self.Hand, func(c card) bool {
 			return isBasic(c.Kind) && (used == nil || c.ID != used.ID)
 		}) {
 			return 0
@@ -284,6 +294,113 @@ func (t aiTactics) slashValue(used *card, target, damage int) float64 {
 		value -= 1.5
 	}
 	return value
+}
+
+// 一张额外摸牌的收益按一次普通命中的杀估算，收益相同时优先摸牌。
+const aiXuanhuoCardValue = 4.0
+
+func (t aiTactics) xuanhuoAim(source int, candidates []int) (int, float64) {
+	g := t.game
+	best, bestScore := -1, 0.0
+	virtual := card{Kind: "slash", Suit: "none"}
+	for _, target := range candidates {
+		if g.sameTeam(t.seat, target) {
+			continue
+		}
+		score := 0.0
+		if !g.Players[source].NoSlash {
+			score = t.slashValueFrom(source, &virtual, target, 1)
+		}
+		if best < 0 || score > bestScore {
+			best, bestScore = target, score
+		}
+	}
+	return best, bestScore
+}
+
+// drawGainAction 用相对敌方的牌差比较可选摸牌技和正常摸牌。
+func (t aiTactics) drawGainAction(actions []skillAction) (move, bool) {
+	g, seat := t.game, t.seat
+	self := &g.Players[seat]
+	drawable := len(g.Deck) + len(g.Discard)
+	bestScore := float64(min(g.DrawCount, drawable))
+	var best move
+	consider := func(action move, score float64) {
+		if score > bestScore {
+			best, bestScore = action, score
+		}
+	}
+	for _, option := range actions {
+		if option.Choice != "draw" {
+			continue
+		}
+		action := move{Action: "skill", Skill: option.ID, Choice: option.Choice}
+		switch option.ID {
+		case "xuanhuo":
+			drawn := min(2, drawable)
+			recipients := g.livingTargets(func(other int) bool { return other != seat })
+			slices.SortStableFunc(recipients, func(a, b int) int {
+				if allyA, allyB := g.sameTeam(seat, a), g.sameTeam(seat, b); allyA != allyB {
+					if allyA {
+						return -1
+					}
+					return 1
+				}
+				return len(g.Players[a].Hand) - len(g.Players[b].Hand)
+			})
+			for _, target := range recipients {
+				p := &g.Players[target]
+				victims := g.collateralVictims(target)
+				taken := min(2, len(p.Hand)+len(p.equipment())+drawn)
+				action.Target = target
+				if !g.sameTeam(seat, target) {
+					if p.NoSlash || len(victims) == 0 {
+						consider(action, float64(2*taken-drawn))
+					}
+					continue
+				}
+				_, attack := t.xuanhuoAim(target, victims)
+				extraDraw := 0.0
+				if taken == 2 && drawable > drawn && g.hasSkill(seat, "enyuan") {
+					extraDraw = 1
+				}
+				consider(action, float64(drawn)+max(extraDraw, attack/aiXuanhuoCardValue))
+			}
+		case "haoshi":
+			drawn := min(g.DrawCount+2, drawable)
+			score := drawn
+			if hand := len(self.Hand) + drawn; hand > 5 {
+				recipients := g.haoshiRecipients(seat)
+				if len(recipients) > 0 && !slices.ContainsFunc(recipients, func(other int) bool { return g.sameTeam(seat, other) }) {
+					score -= 2 * (hand / 2)
+				}
+			}
+			consider(action, float64(score))
+		case "tuxi", "tuxi_jie", "qiaobian":
+			for _, enemy := range option.EligibleTargets {
+				if !g.sameTeam(seat, enemy) {
+					action.Targets = append(action.Targets, enemy)
+				}
+			}
+			if len(action.Targets) == 0 {
+				continue
+			}
+			slices.SortStableFunc(action.Targets, func(a, b int) int { return len(g.Players[a].Hand) - len(g.Players[b].Hand) })
+			action.Targets = action.Targets[:min(len(action.Targets), max(1, option.Targets))]
+			action.Target = action.Targets[0]
+			taken := len(action.Targets)
+			if option.ID == "qiaobian" {
+				action.CardIDs = g.aiSkillCards(seat, option)
+				if len(action.CardIDs) == 0 {
+					continue
+				}
+				consider(action, float64(2*taken-len(action.CardIDs)))
+			} else {
+				consider(action, float64(2*taken+min(g.DrawCount-taken, drawable)))
+			}
+		}
+	}
+	return best, best.Action != ""
 }
 
 // areaValue 估算群体锦囊的收益。clockwise 为 true 时按顺时针（座位号递减）的结算顺序计算。
@@ -395,8 +512,11 @@ func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 	self := &g.Players[seat]
 	foes := g.enemies(seat)
 	var best move
-	bestScore := 0.0
+	bestScore, drawBonus := 0.0, 0.0
 	consider := func(m move, score float64) {
+		if score > 0 || isEquipKind(g.effectiveCard(seat, cardFromHand(self.Hand, m.CardID)).Kind) {
+			score += drawBonus
+		}
 		if score > bestScore {
 			best, bestScore = m, score
 		}
@@ -447,6 +567,7 @@ func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 			continue
 		}
 		c = g.effectiveCard(seat, c)
+		drawBonus = g.aiCardDrawBonus(seat, c)
 		m := move{Action: "play", CardID: c.ID}
 		switch c.Kind {
 		case "ex_nihilo":
@@ -554,30 +675,17 @@ func (t aiTactics) play() move {
 	self := &g.Players[seat]
 	delayPeach, beforeDiscard := g.aiPeachPlan(seat)
 	best, bestScore := t.cardMove(delayPeach)
-	for _, option := range g.skillActions(seat) {
-		if slices.Contains(self.UsedSkills, option.ID) {
+	actions := g.skillActions(seat)
+	if support, score := t.supportMove(actions, bestScore); support.Action != "" {
+		best, bestScore = support, score
+	}
+	for _, option := range actions {
+		if aiSupplyAction(option.ID) || slices.Contains(self.UsedSkills, option.ID) {
 			continue
 		}
-		ids := g.aiSkillCards(seat, option)
-		switch option.ID {
-		case "zhiheng", "rende":
-			hand := slices.Clone(self.Hand)
-			slices.SortStableFunc(hand, func(a, b card) int { return aiCardValue(a) - aiCardValue(b) })
-			ids = nil
-			for _, c := range hand {
-				if option.ID == "rende" && len(ids) == max(1, 2-self.HandGiven) {
-					break
-				}
-				if c.Kind == "ex_nihilo" || c.Kind == "peach" || c.Kind == "jink" || c.Kind == "nullification" {
-					continue
-				}
-				if option.ID == "rende" || aiCardValue(c) <= 5 || isSlashKind(c.Kind) && !g.canPlay(seat, c) {
-					ids = append(ids, c.ID)
-				}
-			}
-		}
+		ids := g.packAICards(seat, option)
 		selected, valid := g.validSkillCards(seat, option, ids)
-		if !valid {
+		if !valid || packSkills[option.ID] != nil && packSkills[option.ID].Valid != nil && !packSkills[option.ID].Valid(g, seat, option, selected) {
 			continue
 		}
 		cost := 0.0
@@ -611,33 +719,9 @@ func (t aiTactics) play() move {
 				if !ally && len(self.Hand) >= 2 && slices.ContainsFunc(self.Hand, func(c card) bool { return c.rank() >= 10 }) {
 					score = 6.5
 				}
-			case "mingce":
-				if ally {
-					score = 5 - cost
-				}
 			case "sanyao":
 				if !ally {
 					score = t.attackValue(target, 1) - cost
-				}
-			case "ganlu", "anxu":
-				if !ally {
-					continue
-				}
-				for _, other := range option.EligibleTargets {
-					if other == target || g.sameTeam(seat, other) {
-						continue
-					}
-					otherPlayer := &g.Players[other]
-					if option.ID == "ganlu" && g.canGanlu(seat, target, other) && len(otherPlayer.equipment()) > len(p.equipment()) {
-						score = 7
-					}
-					if option.ID == "anxu" && len(p.Hand) < len(otherPlayer.Hand) {
-						score = 8
-					}
-					if score > 0 {
-						m.Targets = []int{target, other}
-						break
-					}
 				}
 			case "qice":
 				qiceCost := cost
@@ -699,7 +783,7 @@ func (t aiTactics) play() move {
 				if !ally && !p.FaceDown {
 					score = 4 - cost
 				}
-			case "mieji", "danshou", "duliang":
+			case "mieji", "danshou":
 				if !ally {
 					score = 4 - cost
 				}
@@ -725,36 +809,12 @@ func (t aiTactics) play() move {
 						score = t.slashValue(nil, target, 1) - cost
 					}
 				}
-			case "pindi":
-				if ally && option.Choice == "摸牌" || !ally && option.Choice == "弃牌" && len(p.handAndGear()) > 0 {
-					score = 4 + float64(self.Counters["pindi"]) - cost
-				}
-			case "mingjian":
-				if ally && len(p.Hand) < len(self.Hand) {
-					score = 3.5
-				}
-			case "yanzhu":
-				if !ally {
-					score = 4
-				}
-			case "jishe":
-				if len(self.Hand) < g.handLimitFor(seat) {
-					score = 4.5
-				}
-			case "zhige":
-				if !ally && len(p.equipment()) > 0 {
-					score = 4
-				}
-			case "wengua":
-				if ally {
-					score = 4 - cost
-				}
 			case "wusheng", "longdan", "spear":
 				var used *card
 				c := card{Kind: "slash", Suit: club}
 				if option.ID != "spear" {
 					c = selected[0]
-					c.Kind = "slash"
+					c.Kind, c.OriginalKind, c.ConvertedBy = "slash", selected[0].Kind, option.ID
 					used = &c
 				}
 				if resolved, err := g.cardTarget(seat, c, target); err == nil && resolved == target {
@@ -771,25 +831,6 @@ func (t aiTactics) play() move {
 					if self.HP < self.MaxHP {
 						score += 5
 					}
-				}
-			case "rende":
-				if self.HP < self.MaxHP && self.HandGiven < 2 && self.HandGiven+len(ids) >= 2 {
-					score = 6.0 - cost/2
-				} else if len(self.Hand) > g.handLimitFor(seat) && len(p.Hand) < 2 {
-					score = 2.5
-				}
-				if score > 0 {
-					score += 1 / float64(1+len(p.Hand))
-				}
-			case "zhijian":
-				if ally && !p.hasEquip(selected[0].Kind) {
-					score = 6.0 - cost/2
-				}
-			case "zhiheng":
-				score = 3.5 + 0.6*float64(len(ids))
-			case "paiyi":
-				if target == seat {
-					score = 2.5 * float64(min(2, len(g.Deck)+len(g.Discard)+1))
 				}
 			case "kurou":
 				if self.HP >= 3 || self.HP == 2 && g.hasSkill(seat, "zhaxiang") && len(g.allies(seat)) > 0 {
@@ -936,7 +977,9 @@ func (t aiTactics) play() move {
 					}
 				}
 			default:
-				score, _ = g.packSkillScore(t, option, selected, &m)
+				if value, ok := g.packSkillScore(t, option, selected, &m); ok {
+					score = value
+				}
 			}
 			if score > bestScore {
 				best, bestScore = m, score

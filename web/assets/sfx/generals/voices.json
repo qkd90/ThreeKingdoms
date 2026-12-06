@@ -495,6 +495,16 @@
      "line": "勤以修身，学以报国。",
      "from": "界吕蒙"
     }
+   ],
+   "botu": [
+    {
+     "file": "botu_1.mp3",
+     "line": "今日起兵，渡江攻敌！"
+    },
+    {
+     "file": "botu_2.mp3",
+     "line": "时机已到，全军出击！"
+    }
    ]
   },
   "death": [
@@ -814,24 +824,24 @@
  },
  "jie_zhaoyun": {
   "skills": {
-   "longdan": [
+   "yajiao_jie": [
     {
-     "file": "longdan_1.mp3",
-     "line": "进退自如，游刃有余！"
-    },
-    {
-     "file": "longdan_2.mp3",
-     "line": "龙威虎胆，斩敌破阵！"
-    }
-   ],
-   "yajiao": [
-    {
-     "file": "yajiao_1.mp3",
+     "file": "yajiao_jie_1.mp3",
      "line": "遍寻天下，但求一败！"
     },
     {
-     "file": "yajiao_2.mp3",
+     "file": "yajiao_jie_2.mp3",
      "line": "策马趋前，斩敌当先！"
+    }
+   ],
+   "longdan_jie": [
+    {
+     "file": "longdan_jie_1.mp3",
+     "line": "进退自如，游刃有余！"
+    },
+    {
+     "file": "longdan_jie_2.mp3",
+     "line": "龙威虎胆，斩敌破阵！"
     }
    ]
   },
@@ -844,23 +854,23 @@
  },
  "jie_caocao": {
   "skills": {
-   "jianxiong_jie": [
+   "jianxiong_jie2": [
     {
-     "file": "jianxiong_jie_1.mp3",
+     "file": "jianxiong_jie2_1.mp3",
      "line": "夫英雄者，胸怀大志，腹有良谋！"
     },
     {
-     "file": "jianxiong_jie_2.mp3",
+     "file": "jianxiong_jie2_2.mp3",
      "line": "燕雀安知鸿鹄之志！"
     }
    ],
-   "hujia": [
+   "hujia_jie": [
     {
-     "file": "hujia_1.mp3",
+     "file": "hujia_jie_1.mp3",
      "line": "大胆逆贼，谁可擒之！"
     },
     {
-     "file": "hujia_2.mp3",
+     "file": "hujia_jie_2.mp3",
      "line": "护卫何在！"
     }
    ]
@@ -874,13 +884,13 @@
  },
  "jie_simayi": {
   "skills": {
-   "fankui_jie": [
+   "fankui_jie2": [
     {
-     "file": "fankui_jie_1.mp3",
+     "file": "fankui_jie2_1.mp3",
      "line": "哼！正中下怀！"
     },
     {
-     "file": "fankui_jie_2.mp3",
+     "file": "fankui_jie2_2.mp3",
      "line": "哼！自孽不可活！"
     }
    ],
@@ -934,13 +944,13 @@
      "line": "延颈秀项，皓质呈露。"
     }
    ],
-   "luoshen_jie": [
+   "luoshen_jie2": [
     {
-     "file": "luoshen_jie_1.mp3",
+     "file": "luoshen_jie2_1.mp3",
      "line": "冯夷鸣鼓，女娲清歌。"
     },
     {
-     "file": "luoshen_jie_2.mp3",
+     "file": "luoshen_jie2_2.mp3",
      "line": "屏翳[yì]收风，川后静波。"
     }
    ]
@@ -964,13 +974,13 @@
      "line": "谁还敢过来一战！"
     }
    ],
-   "paoxiao_jie": [
+   "paoxiao_jie2": [
     {
-     "file": "paoxiao_jie_1.mp3",
+     "file": "paoxiao_jie2_1.mp3",
      "line": "哈！"
     },
     {
-     "file": "paoxiao_jie_2.mp3",
+     "file": "paoxiao_jie2_2.mp3",
      "line": "今必斩汝马下！"
     }
    ]
@@ -994,13 +1004,13 @@
      "line": "制衡互牵，大局可安。"
     }
    ],
-   "jiuyuan": [
+   "jiuyuan_jie": [
     {
-     "file": "jiuyuan_1.mp3",
+     "file": "jiuyuan_jie_1.mp3",
      "line": "你们真是朕的得力干将。"
     },
     {
-     "file": "jiuyuan_2.mp3",
+     "file": "jiuyuan_jie_2.mp3",
      "line": "有爱卿在，朕无烦忧。"
     }
    ]
@@ -1009,6 +1019,56 @@
    {
     "file": "death_1.mp3",
     "line": "锦绣江东，岂能失于我手？"
+   }
+  ]
+ },
+ "jie_lvmeng": {
+  "skills": {
+   "keji_jie": [
+    {
+     "file": "keji_jie_1.mp3",
+     "line": "蓄力待时，不争首功。"
+    },
+    {
+     "file": "keji_jie_2.mp3",
+     "line": "最好的机会，还在等着我。"
+    }
+   ],
+   "qinxue_jie": [
+    {
+     "file": "qinxue_jie_1.mp3",
+     "line": "兵书熟读，了然于胸。"
+    },
+    {
+     "file": "qinxue_jie_2.mp3",
+     "line": "勤以修身，学以报国。"
+    }
+   ],
+   "botu": [
+    {
+     "file": "botu_1.mp3",
+     "line": "今日起兵，渡江攻敌！"
+    },
+    {
+     "file": "botu_2.mp3",
+     "line": "时机已到，全军出击！"
+    }
+   ],
+   "gongxin": [
+    {
+     "file": "gongxin_1.mp3",
+     "line": "洞若观火，运筹帷幄。"
+    },
+    {
+     "file": "gongxin_2.mp3",
+     "line": "哼，早知如此。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "你，给我等着。"
    }
   ]
  },
@@ -1024,13 +1084,13 @@
      "line": "这场比赛，将军可要赢哦~"
     }
    ],
-   "biyue_jie": [
+   "biyue_jie2": [
     {
-     "file": "biyue_jie_1.mp3",
+     "file": "biyue_jie2_1.mp3",
      "line": "梦蝶幻月，如沫虚妄。"
     },
     {
-     "file": "biyue_jie_2.mp3",
+     "file": "biyue_jie2_2.mp3",
      "line": "水映月明，芙蓉照倩影。"
     }
    ]
@@ -1084,13 +1144,13 @@
      "line": "能进能退，乃真正法器！"
     }
    ],
-   "chongzhen": [
+   "sp_chongzhen": [
     {
-     "file": "chongzhen_1.mp3",
+     "file": "sp_chongzhen_1.mp3",
      "line": "陷阵杀敌，一马当先。"
     },
     {
-     "file": "chongzhen_2.mp3",
+     "file": "sp_chongzhen_2.mp3",
      "line": "贼将休走，可敢与我一战？"
     }
    ]
@@ -4167,6 +4227,3342 @@
    {
     "file": "death_1.mp3",
     "line": "感叹时事，何罪之有？"
+   }
+  ]
+ },
+ "jie_machao": {
+  "skills": {
+   "tieji": [
+    {
+     "file": "tieji_1.mp3",
+     "line": "敌人阵型已乱！随我杀！"
+    },
+    {
+     "file": "tieji_2.mp3",
+     "line": "目标敌阵，全军突击！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "请将我葬在西凉。"
+   }
+  ]
+ },
+ "jie_gongsunzan": {
+  "skills": {
+   "yicong": [
+    {
+     "file": "yicong_1.mp3",
+     "line": "变阵冲轭，以守代攻。"
+    },
+    {
+     "file": "yicong_2.mp3",
+     "line": "列阵锋矢，直取要害。"
+    }
+   ],
+   "qiaomeng": [
+    {
+     "file": "qiaomeng_1.mp3",
+     "line": "夺敌辎[zī]重，以为己用。"
+    },
+    {
+     "file": "qiaomeng_2.mp3",
+     "line": "秣[mò]马厉兵，枕戈待战。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "皇图霸业梦，付之一炬中……"
+   }
+  ]
+ },
+ "jie_huangzhong": {
+  "skills": {
+   "liegong_jie": [
+    {
+     "file": "liegong_jie_1.mp3",
+     "line": "中！"
+    },
+    {
+     "file": "liegong_jie_2.mp3",
+     "line": "百步穿杨！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "不得不服老了……"
+   }
+  ]
+ },
+ "jie_xusheng": {
+  "skills": {
+   "pojun_jie": [
+    {
+     "file": "pojun_jie_1.mp3",
+     "line": "犯大吴疆土者，盛必击而破之"
+    },
+    {
+     "file": "pojun_jie_2.mp3",
+     "line": "若敢来犯，必叫你大败而归"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "盛只恨，不能再为主公，破敌致胜了"
+   }
+  ]
+ },
+ "jie_dongzhuo": {
+  "skills": {
+   "roulin": [
+    {
+     "file": "roulin_1.mp3",
+     "line": "醇酒美人，幸甚乐甚！"
+    },
+    {
+     "file": "roulin_2.mp3",
+     "line": "这些美人，都可进贡"
+    }
+   ],
+   "benghuai_jie": [
+    {
+     "file": "benghuai_jie_1.mp3",
+     "line": "何人伤我？"
+    },
+    {
+     "file": "benghuai_jie_2.mp3",
+     "line": "酒色伤身哪……"
+    }
+   ],
+   "jiuchi_jie": [
+    {
+     "file": "jiuchi_jie_1.mp3",
+     "line": "好酒，痛快"
+    },
+    {
+     "file": "jiuchi_jie_2.mp3",
+     "line": "某，千杯不醉！"
+    }
+   ],
+   "baonue": [
+    {
+     "file": "baonue_1.mp3",
+     "line": "天下群雄，唯我独尊"
+    },
+    {
+     "file": "baonue_2.mp3",
+     "line": "吾乃人屠，当以兵为贡。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "地府，可有美人乎？"
+   }
+  ]
+ },
+ "jie_dengai": {
+  "skills": {
+   "tuntian_jie": [
+    {
+     "file": "tuntian_jie_1.mp3",
+     "line": "兵农一体，以屯养战。"
+    },
+    {
+     "file": "tuntian_jie_2.mp3",
+     "line": "垦田南山，志在西川。"
+    }
+   ],
+   "zaoxian_jie": [
+    {
+     "file": "zaoxian_jie_1.mp3",
+     "line": "良田厚土，足平蜀道之难。"
+    },
+    {
+     "file": "zaoxian_jie_2.mp3",
+     "line": "效仿五丁开川，赢粮直捣黄龙。"
+    }
+   ],
+   "jixi": [
+    {
+     "file": "jixi_1.mp3",
+     "line": "良田为济，神兵天降。"
+    },
+    {
+     "file": "jixi_2.mp3",
+     "line": "明至剑阁，暗袭蜀都。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "钟会，你为何害我……"
+   }
+  ]
+ },
+ "jie_zhurong": {
+  "skills": {
+   "juxiang": [
+    {
+     "file": "juxiang_1.mp3",
+     "line": "巨象冲锋，踏平敌阵！"
+    },
+    {
+     "file": "juxiang_2.mp3",
+     "line": "南兵象阵，刀枪不入！"
+    }
+   ],
+   "lieren_jie": [
+    {
+     "file": "lieren_jie_1.mp3",
+     "line": "烈火飞刃，例无虚发！"
+    },
+    {
+     "file": "lieren_jie_2.mp3",
+     "line": "烈刃一出，谁与争锋？"
+    }
+   ],
+   "changbiao_jie": [
+    {
+     "file": "changbiao_jie_1.mp3",
+     "line": "长标如虹，以伐蜀汉！"
+    },
+    {
+     "file": "changbiao_jie_2.mp3",
+     "line": "长标在此，谁敢拦我？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "这汉人，竟……如此厉害……"
+   }
+  ]
+ },
+ "jie_jiangwei": {
+  "skills": {
+   "tiaoxin_jie": [
+    {
+     "file": "tiaoxin_jie_1.mp3",
+     "line": "会闻用师，观衅而动。"
+    },
+    {
+     "file": "tiaoxin_jie_2.mp3",
+     "line": "宜乘其衅会，以挑敌将。"
+    }
+   ],
+   "zhiji_jie": [
+    {
+     "file": "zhiji_jie_1.mp3",
+     "line": "丞相遗志，不死不休！"
+    },
+    {
+     "file": "zhiji_jie_2.mp3",
+     "line": "大业未成，矢志不渝！"
+    }
+   ],
+   "guanxing": [
+    {
+     "file": "guanxing_1.mp3",
+     "line": "星象相衔，此乃吉兆！"
+    },
+    {
+     "file": "guanxing_2.mp3",
+     "line": "星之分野，各有所属。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "星散流离……"
+   }
+  ]
+ },
+ "jie_jiaxu": {
+  "skills": {
+   "weimu_jie": [
+    {
+     "file": "weimu_jie_1.mp3",
+     "line": "此伤与我无关。"
+    },
+    {
+     "file": "weimu_jie_2.mp3",
+     "line": "还是另寻他法吧！"
+    }
+   ],
+   "luanwu_jie": [
+    {
+     "file": "luanwu_jie_1.mp3",
+     "line": "一切都在我的掌控中！"
+    },
+    {
+     "file": "luanwu_jie_2.mp3",
+     "line": "这乱世还不够乱！"
+    }
+   ],
+   "wansha_jie": [
+    {
+     "file": "wansha_jie_1.mp3",
+     "line": "有谁敢试试"
+    },
+    {
+     "file": "wansha_jie_2.mp3",
+     "line": "斩草务尽，以绝后患。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "此劫我亦有所算！"
+   }
+  ]
+ },
+ "jie_lusu": {
+  "skills": {
+   "haoshi_jie": [
+    {
+     "file": "haoshi_jie_1.mp3",
+     "line": "仗义疏财，深得人心。"
+    },
+    {
+     "file": "haoshi_jie_2.mp3",
+     "line": "招聚少年，给其衣食。"
+    }
+   ],
+   "dimeng_jie": [
+    {
+     "file": "dimeng_jie_1.mp3",
+     "line": "深知其奇，相与亲结。"
+    },
+    {
+     "file": "dimeng_jie_2.mp3",
+     "line": "同盟之人，言归于好。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "一生为国，纵死无憾！"
+   }
+  ]
+ },
+ "jie_zhanghe": {
+  "skills": {
+   "qiaobian_jie": [
+    {
+     "file": "qiaobian_jie_1.mp3",
+     "line": "顺势而变，则胜矣。"
+    },
+    {
+     "file": "qiaobian_jie_2.mp3",
+     "line": "万物变化，固无休息。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "何处之流矢……"
+   }
+  ]
+ },
+ "jie_menghuo": {
+  "skills": {
+   "huoshou": [
+    {
+     "file": "huoshou_1.mp3",
+     "line": "啸据哀牢，闻祸而喜！"
+    },
+    {
+     "file": "huoshou_2.mp3",
+     "line": "坐据三山，蛮霸四野！"
+    }
+   ],
+   "zaiqi_jie": [
+    {
+     "file": "zaiqi_jie_1.mp3",
+     "line": "挫而弥坚，战而弥勇！"
+    },
+    {
+     "file": "zaiqi_jie_2.mp3",
+     "line": "蛮人骨硬，其势复来！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "勿再放我，但求速死！"
+   }
+  ]
+ },
+ "jie_xuhuang": {
+  "skills": {
+   "duanliang_jie": [
+    {
+     "file": "duanliang_jie_1.mp3",
+     "line": "兵行无常，计行断粮。"
+    },
+    {
+     "file": "duanliang_jie_2.mp3",
+     "line": "焚其粮营，断其粮道。"
+    }
+   ],
+   "jiezhi_jie": [
+    {
+     "file": "jiezhi_jie_1.mp3",
+     "line": "剪径截辎[zī]，惠泽同袍。"
+    },
+    {
+     "file": "jiezhi_jie_2.mp3",
+     "line": "截敌粮草，以资袍泽。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "亚夫易老，李广难封。"
+   }
+  ]
+ },
+ "jie_caiwenji": {
+  "skills": {
+   "duanchang": [
+    {
+     "file": "duanchang_1.mp3",
+     "line": "红颜留塞外，愁思欲断肠。"
+    },
+    {
+     "file": "duanchang_2.mp3",
+     "line": "莫吟苦辛曲，此生谁忍闻。"
+    }
+   ],
+   "beige_jie": [
+    {
+     "file": "beige_jie_1.mp3",
+     "line": "箜篌鸣九霄，闻者心俱伤。"
+    },
+    {
+     "file": "beige_jie_2.mp3",
+     "line": "琴弹十八拍，听此双泪流。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "飘飘外域里，何日能归乡？"
+   }
+  ]
+ },
+ "jie_xunyu": {
+  "skills": {
+   "quhu": [
+    {
+     "file": "quhu_1.mp3",
+     "line": "两虎相斗，旁观成败。"
+    },
+    {
+     "file": "quhu_2.mp3",
+     "line": "驱兽相争，坐收渔利。"
+    }
+   ],
+   "jieming_jie": [
+    {
+     "file": "jieming_jie_1.mp3",
+     "line": "含气在胸，有进无退。"
+    },
+    {
+     "file": "jieming_jie_2.mp3",
+     "line": "蕴节于形，生死无惧。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "一着[zhāo]不慎，为虎所噬。"
+   }
+  ]
+ },
+ "jie_dianwei": {
+  "skills": {
+   "qiangxi_jie": [
+    {
+     "file": "qiangxi_jie_1.mp3",
+     "line": "典韦来也，谁敢一战。"
+    },
+    {
+     "file": "qiangxi_jie_2.mp3",
+     "line": "双戟青罡，百死无生。"
+    }
+   ],
+   "ninge_jie": [
+    {
+     "file": "ninge_jie_1.mp3",
+     "line": "古之恶来，今之典韦。"
+    },
+    {
+     "file": "ninge_jie_2.mp3",
+     "line": "宁为刀俎，不为鱼肉。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "为将者，怎可徒手而亡？"
+   }
+  ]
+ },
+ "jie_yanliangwenchou": {
+  "skills": {
+   "shuangxiong_jie": [
+    {
+     "file": "shuangxiong_jie_1.mp3",
+     "line": "吾执矛，君执槊[shuò]，|此天下可有挡我者。"
+    },
+    {
+     "file": "shuangxiong_jie_2.mp3",
+     "line": "兄弟协力，定可于乱世纵横。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "双雄皆陨，徒隆武圣之名。"
+   }
+  ]
+ },
+ "jie_erzhang": {
+  "skills": {
+   "zhijian_jie": [
+    {
+     "file": "zhijian_jie_1.mp3",
+     "line": "君有恙，臣者当舍命除之。"
+    },
+    {
+     "file": "zhijian_jie_2.mp3",
+     "line": "臣有言在喉，不吐不快。"
+    }
+   ],
+   "guzheng_jie": [
+    {
+     "file": "guzheng_jie_1.mp3",
+     "line": "兴国为任，可驱百里之行。"
+    },
+    {
+     "file": "guzheng_jie_2.mp3",
+     "line": "固政之责，在君亦在臣。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "老臣年迈，无力为继。"
+   }
+  ]
+ },
+ "jie_lingtong": {
+  "skills": {
+   "xuanfeng_jie": [
+    {
+     "file": "xuanfeng_jie_1.mp3",
+     "line": "短兵相接，让敌人丢盔弃甲。"
+    },
+    {
+     "file": "xuanfeng_jie_2.mp3",
+     "line": "攻敌不备，看他们闻风而逃。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "先停一下吧……"
+   }
+  ]
+ },
+ "jie_chengong": {
+  "skills": {
+   "zhichi": [
+    {
+     "file": "zhichi_1.mp3",
+     "line": "不若先行退避，再做打算。"
+    },
+    {
+     "file": "zhichi_2.mp3",
+     "line": "敌势汹汹，不宜与其交锋。"
+    }
+   ],
+   "mingce_jie": [
+    {
+     "file": "mingce_jie_1.mp3",
+     "line": "阁下若纳此谋，则大业可成也！"
+    },
+    {
+     "file": "mingce_jie_2.mp3",
+     "line": "形势如此，将军可按计行事。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "一步迟，步步迟啊……"
+   }
+  ]
+ },
+ "jie_caozhang": {
+  "skills": {
+   "jiangchi_jie": [
+    {
+     "file": "jiangchi_jie_1.mp3",
+     "line": "策马扬鞭，奔驰万里。"
+    },
+    {
+     "file": "jiangchi_jie_2.mp3",
+     "line": "将飞翼伏，三军整肃。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "黄须金甲，也难敌骨肉毒心……"
+   }
+  ]
+ },
+ "jie_jianyong": {
+  "skills": {
+   "zongshi_jianyong": [
+    {
+     "file": "zongshi_jianyong_1.mp3",
+     "line": "能断大事者，不拘小节。"
+    },
+    {
+     "file": "zongshi_jianyong_2.mp3",
+     "line": "闲暇自得，威仪不肃。"
+    }
+   ],
+   "qiaoshuo_jie": [
+    {
+     "file": "qiaoshuo_jie_1.mp3",
+     "line": "慧心妙舌，难题可解！"
+    },
+    {
+     "file": "qiaoshuo_jie_2.mp3",
+     "line": "巧言善辩，应对自如。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "此景竟无言以对！"
+   }
+  ]
+ },
+ "jie_yufan": {
+  "skills": {
+   "zongxuan_jie": [
+    {
+     "file": "zongxuan_jie_1.mp3",
+     "line": "易字从日下月，此乃自然之理。"
+    },
+    {
+     "file": "zongxuan_jie_2.mp3",
+     "line": "笔著太玄十四卷，继往圣之学。"
+    }
+   ],
+   "zhiyan_jie": [
+    {
+     "file": "zhiyan_jie_1.mp3",
+     "line": "尔降虏，何敢与吾君齐马首乎！"
+    },
+    {
+     "file": "zhiyan_jie_2.mp3",
+     "line": "当闭反开，当开反闭，匹夫何故反复？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "彼皆死人，何语神仙？"
+   }
+  ]
+ },
+ "jie_gaoshun": {
+  "skills": {
+   "xianzhen_jie": [
+    {
+     "file": "xianzhen_jie_1.mp3",
+     "line": "攻则破城，战则克敌。"
+    },
+    {
+     "file": "xianzhen_jie_2.mp3",
+     "line": "陷阵之志，有死无生！"
+    }
+   ],
+   "jinjiu_jie": [
+    {
+     "file": "jinjiu_jie_1.mp3",
+     "line": "耽此黄汤，岂不误事？"
+    },
+    {
+     "file": "jinjiu_jie_2.mp3",
+     "line": "陷阵营中，不可饮酒。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "可叹主公知而不用啊！"
+   }
+  ]
+ },
+ "jie_fazheng": {
+  "skills": {
+   "xuanhuo_jie": [
+    {
+     "file": "xuanhuo_jie_1.mp3",
+     "line": "眩惑之术，非为迷惑，乃为明辨贤愚。"
+    },
+    {
+     "file": "xuanhuo_jie_2.mp3",
+     "line": "以眩惑试人心，以真情待贤才，方能得天下。"
+    }
+   ],
+   "enyuan_jie": [
+    {
+     "file": "enyuan_jie_1.mp3",
+     "line": "恩重如山，必报之以雷霆之势！"
+    },
+    {
+     "file": "enyuan_jie_2.mp3",
+     "line": "怨深似海，必还之以烈火之怒！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "孝直不忠，不能佑主公复汉室了……"
+   }
+  ]
+ },
+ "jie_chengpu": {
+  "skills": {
+   "lihuo_jie": [
+    {
+     "file": "lihuo_jie_1.mp3",
+     "line": "此火只为全歼敌寇，无需妇人之仁。"
+    },
+    {
+     "file": "lihuo_jie_2.mp3",
+     "line": "战胜攻取，以火修功。"
+    }
+   ],
+   "chunlao_jie": [
+    {
+     "file": "chunlao_jie_1.mp3",
+     "line": "备下佳酿，以做庆功之用。"
+    },
+    {
+     "file": "chunlao_jie_2.mp3",
+     "line": "饮此壮行酒，当立先头功。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "以暴讨贼，竟遭报应么……"
+   }
+  ]
+ },
+ "jie_wangyi": {
+  "skills": {
+   "zhenlie_jie": [
+    {
+     "file": "zhenlie_jie_1.mp3",
+     "line": "女子有节，宁死不折！"
+    },
+    {
+     "file": "zhenlie_jie_2.mp3",
+     "line": "伤在我身，痛在谁心？"
+    }
+   ],
+   "miji_jie": [
+    {
+     "file": "miji_jie_1.mp3",
+     "line": "身入虎穴，但谋虎子。"
+    },
+    {
+     "file": "miji_jie_2.mp3",
+     "line": "以身为饵，必擒马儿。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "匹夫，还我儿命来！"
+   }
+  ]
+ },
+ "jie_zhangchunhua": {
+  "skills": {
+   "jueqing": [
+    {
+     "file": "jueqing_1.mp3",
+     "line": "情丝如雪，难当暖阳。"
+    },
+    {
+     "file": "jueqing_2.mp3",
+     "line": "有情总被无情负，绝情方无软肋生。"
+    }
+   ],
+   "shangshi": [
+    {
+     "file": "shangshi_1.mp3",
+     "line": "伤我最深的，竟是你司马懿。"
+    },
+    {
+     "file": "shangshi_2.mp3",
+     "line": "世间刀剑数万，何以情字伤人？"
+    }
+   ],
+   "jianmie_jie": [
+    {
+     "file": "jianmie_jie_1.mp3",
+     "line": "莫说是你，天潢贵胄亦可杀得！"
+    },
+    {
+     "file": "jianmie_jie_2.mp3",
+     "line": "你我不到黄泉，不复相见！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "我不负懿，懿负我。"
+   }
+  ]
+ },
+ "jie_liubiao": {
+  "skills": {
+   "zishou_jie": [
+    {
+     "file": "zishou_jie_1.mp3",
+     "line": "九州烽烟起，此地犹姓刘。"
+    },
+    {
+     "file": "zishou_jie_2.mp3",
+     "line": "守一方水土，定乱世太平。"
+    }
+   ],
+   "zongshi_jie": [
+    {
+     "file": "zongshi_jie_1.mp3",
+     "line": "非刘姓者，不可为王。"
+    },
+    {
+     "file": "zongshi_jie_2.mp3",
+     "line": "万千志士，皆为一姓天下。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "乱世无义，尽是失德之徒。"
+   }
+  ]
+ },
+ "jie_caifuren": {
+  "skills": {
+   "xianzhou_jie": [
+    {
+     "file": "xianzhou_jie_1.mp3",
+     "line": "今献州以降，请丞相善待我孤儿寡母。"
+    },
+    {
+     "file": "xianzhou_jie_2.mp3",
+     "line": "我儿志短才疏，只求方寸之地安享富贵。"
+    }
+   ],
+   "qieting_jie": [
+    {
+     "file": "qieting_jie_1.mp3",
+     "line": "好你个刘玄德，敢坏我儿大事。"
+    },
+    {
+     "file": "qieting_jie_2.mp3",
+     "line": "两个大男人窃窃私语，定没有好事。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "这哪里是青州，分明是黄泉。"
+   }
+  ]
+ },
+ "jie_caochong": {
+  "skills": {
+   "chengxiang_jie": [
+    {
+     "file": "chengxiang_jie_1.mp3",
+     "line": "谁知道称大象需要几步？"
+    },
+    {
+     "file": "chengxiang_jie_2.mp3",
+     "line": "象虽大，然可并舟称之。"
+    }
+   ],
+   "renxin_jie": [
+    {
+     "file": "renxin_jie_1.mp3",
+     "line": "待三日中，然后自归。"
+    },
+    {
+     "file": "renxin_jie_2.mp3",
+     "line": "王者仁心，尚性善之本。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "性慧早夭，为之奈何？"
+   }
+  ]
+ },
+ "jie_caozhi": {
+  "skills": {
+   "luoying": [
+    {
+     "file": "luoying_1.mp3",
+     "line": "绿蚁洗墨锋，入喉酒香浓。"
+    },
+    {
+     "file": "luoying_2.mp3",
+     "line": "新酒赋旧词，墨香正醉人。"
+    }
+   ],
+   "jiushi_jie": [
+    {
+     "file": "jiushi_jie_1.mp3",
+     "line": "花落白宣上，秉笔有天工。"
+    },
+    {
+     "file": "jiushi_jie_2.mp3",
+     "line": "泼墨染秋意，落花亦有情。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "酒醉不知归路，唯见星河漫天。"
+   }
+  ]
+ },
+ "jie_wuguotai": {
+  "skills": {
+   "ganlu_jie": [
+    {
+     "file": "ganlu_jie_1.mp3",
+     "line": "今见玄德，真佳婿也。"
+    },
+    {
+     "file": "ganlu_jie_2.mp3",
+     "line": "吾家有女，当择良婿。"
+    }
+   ],
+   "buyi_jie": [
+    {
+     "file": "buyi_jie_1.mp3",
+     "line": "补气凝神，百邪不侵。"
+    },
+    {
+     "file": "buyi_jie_2.mp3",
+     "line": "今植桑梧，可荫来者。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "竖子，何以胞妹为饵乎？"
+   }
+  ]
+ },
+ "jie_liaohua": {
+  "skills": {
+   "dangxian_jie": [
+    {
+     "file": "dangxian_jie_1.mp3",
+     "line": "老将临战，亦可一马当先。"
+    },
+    {
+     "file": "dangxian_jie_2.mp3",
+     "line": "我乃昭烈旧将，岂能居小辈之后！"
+    }
+   ],
+   "fuli_jie": [
+    {
+     "file": "fuli_jie_1.mp3",
+     "line": "廉颇尚能古稀挂帅，我如何不能？"
+    },
+    {
+     "file": "fuli_jie_2.mp3",
+     "line": "吾虽老，然能食饭三斗、开弓五石！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "国破家亡，老卒死有余辜。"
+   }
+  ]
+ },
+ "jie_huangyueying": {
+  "skills": {
+   "jizhi_jie": [
+    {
+     "file": "jizhi_jie_1.mp3",
+     "line": "得上通，智集心。"
+    },
+    {
+     "file": "jizhi_jie_2.mp3",
+     "line": "集万千才智，致巧趣鲜用。"
+    }
+   ],
+   "qicai_jie": [
+    {
+     "file": "qicai_jie_1.mp3",
+     "line": "哼~",
+     "from": "黄月英"
+    },
+    {
+     "file": "qicai_jie_2.mp3",
+     "line": "哼哼~",
+     "from": "黄月英"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "我的面容，有吓到你吗？"
+   }
+  ]
+ },
+ "jie_sunshangxiang": {
+  "skills": {
+   "xiaoji": [
+    {
+     "file": "xiaoji_1.mp3",
+     "line": "剑利弓疾，你可打不过我！"
+    },
+    {
+     "file": "xiaoji_2.mp3",
+     "line": "我会的武器可多着呢！"
+    }
+   ],
+   "jieyin_jie": [
+    {
+     "file": "jieyin_jie_1.mp3",
+     "line": "得遇夫君，妾身福分。"
+    },
+    {
+     "file": "jieyin_jie_2.mp3",
+     "line": "随夫嫁娶，宜室宜家。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "哎呀，这次弓箭射歪了。"
+   }
+  ]
+ },
+ "jie_pangde": {
+  "skills": {
+   "jianchu_jie": [
+    {
+     "file": "jianchu_jie_1.mp3",
+     "line": "你这身躯，怎么能快过我？"
+    },
+    {
+     "file": "jianchu_jie_2.mp3",
+     "line": "这些，怎么能挡住我的威力！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "人亡马倒，命之所归。"
+   }
+  ]
+ },
+ "jie_handang": {
+  "skills": {
+   "gongqi_jie": [
+    {
+     "file": "gongqi_jie_1.mp3",
+     "line": "马踏飞箭，弓骑无双！"
+    },
+    {
+     "file": "gongqi_jie_2.mp3",
+     "line": "提弓上马，箭砺八方！"
+    }
+   ],
+   "jiefan_jie": [
+    {
+     "file": "jiefan_jie_1.mp3",
+     "line": "烦忧千万，且看我一刀解之！"
+    },
+    {
+     "file": "jiefan_jie_2.mp3",
+     "line": "莫道雄兵属北地，解烦威名天下扬！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "三石雕弓今犹在，不见当年挽弓人。"
+   }
+  ]
+ },
+ "jie_madai": {
+  "skills": {
+   "qianxi_jie": [
+    {
+     "file": "qianxi_jie_1.mp3",
+     "line": "藏锋弑血头上刀，须臾剑影斩麒麟！"
+    },
+    {
+     "file": "qianxi_jie_2.mp3",
+     "line": "长史为其外，余暗为其内，魏延足定。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "文长，君何兀自回头？"
+   }
+  ]
+ },
+ "jie_guohuanghou": {
+  "skills": {
+   "jiaozhao_jie": [
+    {
+     "file": "jiaozhao_jie_1.mp3",
+     "line": "此诏予卿，愿不负帝室之望。"
+    },
+    {
+     "file": "jiaozhao_jie_2.mp3",
+     "line": "幸有先帝遗诏，保家族俱荣。"
+    }
+   ],
+   "danxin_jie": [
+    {
+     "file": "danxin_jie_1.mp3",
+     "line": "据府库，戮忠良，此命臣之所为？"
+    },
+    {
+     "file": "danxin_jie_2.mp3",
+     "line": "有子不孝，今岂复成人主邪？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "五刑之罪，莫大于不孝。"
+   }
+  ]
+ },
+ "jie_jushou": {
+  "skills": {
+   "shibei_jie": [
+    {
+     "file": "shibei_jie_1.mp3",
+     "line": "心向袁氏，绝无背离可言。"
+    },
+    {
+     "file": "shibei_jie_2.mp3",
+     "line": "只有杀身士，绝无降曹夫！"
+    }
+   ],
+   "jianying_jie": [
+    {
+     "file": "jianying_jie_1.mp3",
+     "line": "佳策数成，破敌垂手可得"
+    },
+    {
+     "file": "jianying_jie_2.mp3",
+     "line": "良谋百出，渐定决战胜势。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "授，无愧主公之恩！"
+   }
+  ]
+ },
+ "jie_taishici": {
+  "skills": {
+   "tianyi": [
+    {
+     "file": "tianyi_1.mp3",
+     "line": "天降大任，速战解围！"
+    },
+    {
+     "file": "tianyi_2.mp3",
+     "line": "义不从之，天必不佑！"
+    }
+   ],
+   "hanzhan_jie": [
+    {
+     "file": "hanzhan_jie_1.mp3",
+     "line": "伯符，且与我一战！"
+    },
+    {
+     "file": "hanzhan_jie_2.mp3",
+     "line": "与君酣战，快哉快哉！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "无妄之灾，难以避免。"
+   }
+  ]
+ },
+ "jie_zhangjiao": {
+  "skills": {
+   "leiji_jie": [
+    {
+     "file": "leiji_jie_1.mp3",
+     "line": "疾雷迅电，不可趋避！"
+    },
+    {
+     "file": "leiji_jie_2.mp3",
+     "line": "雷霆之诛，灭军毁城！"
+    }
+   ],
+   "guidao_jie": [
+    {
+     "file": "guidao_jie_1.mp3",
+     "line": "鬼道运行，由我把控！"
+    },
+    {
+     "file": "guidao_jie_2.mp3",
+     "line": "汝之命运，吾来改之！"
+    }
+   ],
+   "huangtian": [
+    {
+     "file": "huangtian_1.mp3",
+     "line": "黄天法力，万军可灭！"
+    },
+    {
+     "file": "huangtian_2.mp3",
+     "line": "天书庇佑，黄巾可兴！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "天书无效，人心难聚。"
+   }
+  ]
+ },
+ "jie_xushu": {
+  "skills": {
+   "zhuhai_jie": [
+    {
+     "file": "zhuhai_jie_1.mp3",
+     "line": "善恶有报，天道轮回。"
+    },
+    {
+     "file": "zhuhai_jie_2.mp3",
+     "line": "早至今日何必当初。"
+    }
+   ],
+   "qianxin_jie": [
+    {
+     "file": "qianxin_jie_1.mp3",
+     "line": "寄予民主天下可图。"
+    },
+    {
+     "file": "qianxin_jie_2.mp3",
+     "line": "弃武从文，安邦为国。"
+    }
+   ],
+   "jianyan_jie": [
+    {
+     "file": "jianyan_jie_1.mp3",
+     "line": "开言纳谏，社稷之福。"
+    },
+    {
+     "file": "jianyan_jie_2.mp3",
+     "line": "如此如此，敌军自破！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "母亲孩儿尽孝来了。"
+   }
+  ]
+ },
+ "jie_xiahoushi": {
+  "skills": {
+   "qiaoshi_jie": [
+    {
+     "file": "qiaoshi_jie_1.mp3",
+     "line": "穿林觅干柴，满目松竹梅兰。"
+    },
+    {
+     "file": "qiaoshi_jie_2.mp3",
+     "line": "晚凉抬担归，艳艳野花插鬓。"
+    }
+   ],
+   "yanyu_jie": [
+    {
+     "file": "yanyu_jie_1.mp3",
+     "line": "默听莺儿啼，云林一叚松花满。"
+    },
+    {
+     "file": "yanyu_jie_2.mp3",
+     "line": "闲看燕子归，耳畔不闻干戈声。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "好似听得，那日伐木丁声……"
+   }
+  ]
+ },
+ "jie_liru": {
+  "skills": {
+   "mieji_jie": [
+    {
+     "file": "mieji_jie_1.mp3",
+     "line": "喝了这杯酒，别再理这世间事！"
+    },
+    {
+     "file": "mieji_jie_2.mp3",
+     "line": "我欲借陛下性命一用。"
+    }
+   ],
+   "fencheng_jie": [
+    {
+     "file": "fencheng_jie_1.mp3",
+     "line": "愿这火光，照亮董公西行之路！"
+    },
+    {
+     "file": "fencheng_jie_2.mp3",
+     "line": "诸公且看，此火可戏天下诸侯否？"
+    }
+   ],
+   "juece_jie": [
+    {
+     "file": "juece_jie_1.mp3",
+     "line": "汝为孤家寡人，生死自当由我。"
+    },
+    {
+     "file": "juece_jie_2.mp3",
+     "line": "我以拳殴帝，帝可有还手之力？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "火熄人亡，都结束了。"
+   }
+  ]
+ },
+ "jie_zhonghui": {
+  "skills": {
+   "quanji_jie": [
+    {
+     "file": "quanji_jie_1.mp3",
+     "line": "矛戟参列于心，才理精秀于权。"
+    },
+    {
+     "file": "quanji_jie_2.mp3",
+     "line": "身兼通达之资，能施卓谲之策。"
+    }
+   ],
+   "zili_jie": [
+    {
+     "file": "zili_jie_1.mp3",
+     "line": "临蜀道之巍巍，方知往者之可追。"
+    },
+    {
+     "file": "zili_jie_2.mp3",
+     "line": "深鉴之下，履效陈王之途，立命高帝之业。"
+    }
+   ],
+   "paiyi": [
+    {
+     "file": "paiyi_1.mp3",
+     "line": "群鸱环腐鼠，警鹤独高吟。"
+    },
+    {
+     "file": "paiyi_2.mp3",
+     "line": "艾孛傲如斯，该槛车禽收。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "弓藏犬烹，我有何罪……"
+   }
+  ]
+ },
+ "jie_bulianshi": {
+  "skills": {
+   "anxu_jie": [
+    {
+     "file": "anxu_jie_1.mp3",
+     "line": "施仁以济恤，清心而安神。"
+    },
+    {
+     "file": "anxu_jie_2.mp3",
+     "line": "写心之舒悦，展容之解颐。"
+    }
+   ],
+   "zhuiyi_jie": [
+    {
+     "file": "zhuiyi_jie_1.mp3",
+     "line": "夜阑听呓语，凉风慰相思。"
+    },
+    {
+     "file": "zhuiyi_jie_2.mp3",
+     "line": "朱颜随流水，一忆一段愁。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "朔风如解意，容易莫摧残……"
+   }
+  ]
+ },
+ "jie_liubei": {
+  "skills": {
+   "rende_jie": [
+    {
+     "file": "rende_jie_1.mp3",
+     "line": "施仁布泽，乃我大汉立国之本！"
+    },
+    {
+     "file": "rende_jie_2.mp3",
+     "line": "同心同德，救困扶危！"
+    }
+   ],
+   "jijiang": [
+    {
+     "file": "jijiang_1.mp3",
+     "line": "哪位将军，替我拿下此贼！"
+    },
+    {
+     "file": "jijiang_2.mp3",
+     "line": "欺我军无人乎？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "汉室未兴，祖宗未耀，朕实不忍此时西去……"
+   }
+  ]
+ },
+ "jie_zhugeliang": {
+  "skills": {
+   "kongcheng": [
+    {
+     "file": "kongcheng_1.mp3",
+     "line": "淡然相对，转危为安。"
+    },
+    {
+     "file": "kongcheng_2.mp3",
+     "line": "绝处逢生，此招慎用。"
+    }
+   ],
+   "guanxing_jie": [
+    {
+     "file": "guanxing_jie_1.mp3",
+     "line": "天星之变，吾窥探一二。"
+    },
+    {
+     "file": "guanxing_jie_2.mp3",
+     "line": "星途莫测，细细推敲。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "穷尽毕生，有憾无悔。"
+   }
+  ]
+ },
+ "jie_lidian": {
+  "skills": {
+   "xunxun_jie": [
+    {
+     "file": "xunxun_jie_1.mp3",
+     "line": "众将死战，非我之功。"
+    },
+    {
+     "file": "xunxun_jie_2.mp3",
+     "line": "爱兵如子，胜乃可全。"
+    }
+   ],
+   "wangxi_jie": [
+    {
+     "file": "wangxi_jie_1.mp3",
+     "line": "大丈夫，何拘小节。"
+    },
+    {
+     "file": "wangxi_jie_2.mp3",
+     "line": "前尘往事，莫再提起。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "报国杀敌，虽死犹荣……"
+   }
+  ]
+ },
+ "jie_liushan": {
+  "skills": {
+   "xiangle": [
+    {
+     "file": "xiangle_1.mp3",
+     "line": "美好的日子，应该好好享受。"
+    },
+    {
+     "file": "xiangle_2.mp3",
+     "line": "嘿嘿嘿，还是玩耍快乐~"
+    }
+   ],
+   "fangquan_jie": [
+    {
+     "file": "fangquan_jie_1.mp3",
+     "line": "蜀汉有相父在，我可安心。"
+    },
+    {
+     "file": "fangquan_jie_2.mp3",
+     "line": "这些事情，你们安排就好。"
+    }
+   ],
+   "ruoyu": [
+    {
+     "file": "ruoyu_1.mp3",
+     "line": "若愚故泰，巧骗众人。"
+    },
+    {
+     "file": "ruoyu_2.mp3",
+     "line": "愚昧者，非真傻也。"
+    }
+   ],
+   "jijiang": [
+    {
+     "file": "jijiang_1.mp3",
+     "line": "爱卿爱卿，快来护驾！"
+    },
+    {
+     "file": "jijiang_2.mp3",
+     "line": "将军快替我，拦下此贼！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "将军英勇，我，我投降。"
+   }
+  ]
+ },
+ "jie_guohuai": {
+  "skills": {
+   "jingce": [
+    {
+     "file": "jingce_1.mp3",
+     "line": "此地薄弱，当加强防御。"
+    },
+    {
+     "file": "jingce_2.mp3",
+     "line": "诸葛小计，吾早已预料。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "无五子，亦无淮也"
+   }
+  ]
+ },
+ "jie_weiyan": {
+  "skills": {
+   "kuanggu_jie": [
+    {
+     "file": "kuanggu_jie_1.mp3",
+     "line": "反骨狂傲，彰显本色！"
+    },
+    {
+     "file": "kuanggu_jie_2.mp3",
+     "line": "只有战场，能让我感到兴奋。"
+    }
+   ],
+   "qimou_jie": [
+    {
+     "file": "qimou_jie_1.mp3",
+     "line": "为了胜利，可以出其不意。"
+    },
+    {
+     "file": "qimou_jie_2.mp3",
+     "line": "勇战不如奇谋。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "这次失败，意料之中。"
+   }
+  ]
+ },
+ "jie_sunjian": {
+  "skills": {
+   "yinghun": [
+    {
+     "file": "yinghun_1.mp3",
+     "line": "提刀奔走，灭敌不休！"
+    },
+    {
+     "file": "yinghun_2.mp3",
+     "line": "贼寇草莽，我且出战！"
+    }
+   ],
+   "wulie_jie": [
+    {
+     "file": "wulie_jie_1.mp3",
+     "line": "孙武之后，英烈勇战！"
+    },
+    {
+     "file": "wulie_jie_2.mp3",
+     "line": "兴义之中，忠烈之名。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "袁术之辈，不可共谋！"
+   }
+  ]
+ },
+ "jie_xiaoqiao": {
+  "skills": {
+   "hongyan_jie": [
+    {
+     "file": "hongyan_jie_1.mp3",
+     "line": "红颜娇花好，折花门前盼。"
+    },
+    {
+     "file": "hongyan_jie_2.mp3",
+     "line": "我的容貌，让你心动了吗？"
+    }
+   ],
+   "tianxiang": [
+    {
+     "file": "tianxiang_1.mp3",
+     "line": "碧玉闺秀，只可远观。"
+    },
+    {
+     "file": "tianxiang_2.mp3",
+     "line": "你岂会懂我的美丽？"
+    }
+   ],
+   "piaoling_jie": [
+    {
+     "file": "piaoling_jie_1.mp3",
+     "line": "花自飘零水自流。"
+    },
+    {
+     "file": "piaoling_jie_2.mp3",
+     "line": "清风拂君，落花飘零。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "同心而离居，忧伤以终老。"
+   }
+  ]
+ },
+ "jie_sunce": {
+  "skills": {
+   "zhiba": [
+    {
+     "file": "zhiba_1.mp3",
+     "line": "让将军在此恭候多时了。"
+    },
+    {
+     "file": "zhiba_2.mp3",
+     "line": "有诸位将军在，此战岂会不胜？"
+    }
+   ],
+   "jiang_jie": [
+    {
+     "file": "jiang_jie_1.mp3",
+     "line": "策虽暗稚，窃有微志。"
+    },
+    {
+     "file": "jiang_jie_2.mp3",
+     "line": "收合流散，东据吴会。"
+    }
+   ],
+   "hunzi_jie": [
+    {
+     "file": "hunzi_jie_1.mp3",
+     "line": "江东新秀，由此崛起。"
+    },
+    {
+     "file": "hunzi_jie_2.mp3",
+     "line": "看汝等大展英气！"
+    }
+   ],
+   "yingzi": [
+    {
+     "file": "yingzi_1.mp3",
+     "line": "得公瑾辅助，策必当一战！"
+    },
+    {
+     "file": "yingzi_2.mp3",
+     "line": "公瑾在此，此战无忧！"
+    }
+   ],
+   "yinghun": [
+    {
+     "file": "yinghun_1.mp3",
+     "line": "东吴繁盛，望父亲可知。"
+    },
+    {
+     "file": "yinghun_2.mp3",
+     "line": "父亲，吾定不负你期望！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "汝等，怎能受于吉蛊惑？"
+   }
+  ]
+ },
+ "jie_yujin": {
+  "skills": {
+   "zhenjun_jie": [
+    {
+     "file": "zhenjun_jie_1.mp3",
+     "line": "奉令无犯，当敌制决，靡有遗失！"
+    },
+    {
+     "file": "zhenjun_jie_2.mp3",
+     "line": "军令在此，围而后降者皆不赦。"
+    }
+   ],
+   "yizhong_jie": [
+    {
+     "file": "yizhong_jie_1.mp3",
+     "line": "在乱能整，讨暴克坚，此毅重也。"
+    },
+    {
+     "file": "yizhong_jie_2.mp3",
+     "line": "质忠性一，守执节义，自当无坚不陷。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "这漫天大雨，终究是忘不掉吗？"
+   }
+  ]
+ },
+ "jie_guanxingzhangbao": {
+  "skills": {
+   "fuhun_jie": [
+    {
+     "file": "fuhun_jie_1.mp3",
+     "line": "东吴锦帆何处寻？且到我兄弟刀下问亡魂！"
+    },
+    {
+     "file": "fuhun_jie_2.mp3",
+     "line": "青龙啸西川，蛇矛震祁山，此刃当饮仇雠血！"
+    }
+   ],
+   "wusheng": [
+    {
+     "file": "wusheng_1.mp3",
+     "line": "水淹七军犹在目，今化陇上断后锋！"
+    }
+   ],
+   "paoxiao": [
+    {
+     "file": "paoxiao_1.mp3",
+     "line": "当阳桥头雷未绝，祁山阵前再显威！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "兴（苞）死无碍，惟汉志长存。"
+   }
+  ]
+ },
+ "jie_yuanshao": {
+  "skills": {
+   "luanji_jie": [
+    {
+     "file": "luanji_jie_1.mp3",
+     "line": "我的箭支，准备颇多！"
+    },
+    {
+     "file": "luanji_jie_2.mp3",
+     "line": "谁都挡不住我的箭阵！"
+    }
+   ],
+   "xueyi": [
+    {
+     "file": "xueyi_1.mp3",
+     "line": "高贵名门，族裔盛名。"
+    },
+    {
+     "file": "xueyi_2.mp3",
+     "line": "贵裔之脉，后起之秀！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "孟德此计，防不胜防。"
+   }
+  ]
+ },
+ "jie_guanyu": {
+  "skills": {
+   "yijue": [
+    {
+     "file": "yijue_1.mp3",
+     "line": "恩已断，义当绝！"
+    },
+    {
+     "file": "yijue_2.mp3",
+     "line": "关某向来恩怨分明！"
+    }
+   ],
+   "wusheng": [
+    {
+     "file": "wusheng_1.mp3",
+     "line": "刀锋所向，战无不克！"
+    },
+    {
+     "file": "wusheng_2.mp3",
+     "line": "逆贼！哪里走！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "桃园一拜，恩义常在！"
+   }
+  ]
+ },
+ "jie_ganning": {
+  "skills": {
+   "qixi": [
+    {
+     "file": "qixi_1.mp3",
+     "line": "弟兄们，准备动手。"
+    },
+    {
+     "file": "qixi_2.mp3",
+     "line": "你用不了这么多了。"
+    }
+   ],
+   "fenwei": [
+    {
+     "file": "fenwei_1.mp3",
+     "line": "奋勇当先，威名远扬！"
+    },
+    {
+     "file": "fenwei_2.mp3",
+     "line": "哼，敢欺我东吴无人！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "别管我继续上。"
+   }
+  ]
+ },
+ "jie_huanggai": {
+  "skills": {
+   "kurou_jie": [
+    {
+     "file": "kurou_jie_1.mp3",
+     "line": "我这把老骨头不算什么！"
+    },
+    {
+     "file": "kurou_jie_2.mp3",
+     "line": "为成大义，死不足惜！"
+    }
+   ],
+   "zhaxiang": [
+    {
+     "file": "zhaxiang_1.mp3",
+     "line": "铁索连舟而行，东吴水师可破！"
+    },
+    {
+     "file": "zhaxiang_2.mp3",
+     "line": "两军阵前，不斩降将！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "盖，有负公瑾重托。"
+   }
+  ]
+ },
+ "jie_zhouyu": {
+  "skills": {
+   "yingzi": [
+    {
+     "file": "yingzi_1.mp3",
+     "line": "伯符，且看我这一手！"
+    },
+    {
+     "file": "yingzi_2.mp3",
+     "line": "哈哈哈哈哈哈哈哈！"
+    }
+   ],
+   "fanjian": [
+    {
+     "file": "fanjian_1.mp3",
+     "line": "抉择吧，在苦与痛的地狱中！"
+    },
+    {
+     "file": "fanjian_2.mp3",
+     "line": "与我为敌，就当这般生不如死！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "既生瑜，何生亮！既生瑜，何生亮！"
+   }
+  ]
+ },
+ "jie_daqiao": {
+  "skills": {
+   "liuli": [
+    {
+     "file": "liuli_1.mp3",
+     "line": "帮帮人家嘛~"
+    },
+    {
+     "file": "liuli_2.mp3",
+     "line": "伯符不在身边，我要自己保重！"
+    }
+   ],
+   "guose_jie": [
+    {
+     "file": "guose_jie_1.mp3",
+     "line": "旅途劳顿，请下马休整吧~"
+    },
+    {
+     "file": "guose_jie_2.mp3",
+     "line": "还没到休息的时候！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "伯符，再也没人能欺负我了……"
+   }
+  ]
+ },
+ "jie_xiahoudun": {
+  "skills": {
+   "ganglie_jie": [
+    {
+     "file": "ganglie_jie_1.mp3",
+     "line": "哪个敢动我！"
+    },
+    {
+     "file": "ganglie_jie_2.mp3",
+     "line": "伤我者，十倍奉还！"
+    }
+   ],
+   "qingjian": [
+    {
+     "file": "qingjian_1.mp3",
+     "line": "福生于清俭，德生于卑退！"
+    },
+    {
+     "file": "qingjian_2.mp3",
+     "line": "钱财，乃身外之物！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "诸多败绩，有负丞相重托！"
+   }
+  ]
+ },
+ "jie_xuchu": {
+  "skills": {
+   "luoyi_jie": [
+    {
+     "file": "luoyi_jie_1.mp3",
+     "line": "废话少说，放马过来吧！"
+    },
+    {
+     "file": "luoyi_jie_2.mp3",
+     "line": "过来打一架，对，就是你！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "丞相！末将尽力了！"
+   }
+  ]
+ },
+ "jie_guojia": {
+  "skills": {
+   "tiandu": [
+    {
+     "file": "tiandu_1.mp3",
+     "line": "那，就这样吧。"
+    },
+    {
+     "file": "tiandu_2.mp3",
+     "line": "天意如此嘛。"
+    }
+   ],
+   "yiji_jie": [
+    {
+     "file": "yiji_jie_1.mp3",
+     "line": "锦囊妙策，终定社稷。"
+    },
+    {
+     "file": "yiji_jie_2.mp3",
+     "line": "依此计行，辽东可定。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "咳咳咳咳咳……"
+   }
+  ]
+ },
+ "jie_huatuo": {
+  "skills": {
+   "jijiu": [
+    {
+     "file": "jijiu_1.mp3",
+     "line": "救死扶伤，悬壶济世。"
+    },
+    {
+     "file": "jijiu_2.mp3",
+     "line": "妙手仁心，药到病除。"
+    }
+   ],
+   "chuli": [
+    {
+     "file": "chuli_1.mp3",
+     "line": "病去，如抽丝。"
+    },
+    {
+     "file": "chuli_2.mp3",
+     "line": "病入膏肓，需下猛药。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "生老病死，命不可违。"
+   }
+  ]
+ },
+ "jie_lvbu": {
+  "skills": {
+   "wushuang": [
+    {
+     "file": "wushuang_1.mp3",
+     "line": "还有哪个，敢挑战我！"
+    },
+    {
+     "file": "wushuang_2.mp3",
+     "line": "三个齐上，也不是我的对手！"
+    }
+   ],
+   "liyu": [
+    {
+     "file": "liyu_1.mp3",
+     "line": "大丈夫相时而动。"
+    },
+    {
+     "file": "liyu_2.mp3",
+     "line": "人不为已，天诛地灭。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "我竟然输了！不可能！"
+   }
+  ]
+ },
+ "jie_zhangsong": {
+  "skills": {
+   "qiangshi_jie": [
+    {
+     "file": "qiangshi_jie_1.mp3",
+     "line": "今观丞相之威，可比当年董卓英雄十倍。"
+    },
+    {
+     "file": "qiangshi_jie_2.mp3",
+     "line": "丞相有情有义，吾等西川陋人岂敢比之？"
+    }
+   ],
+   "xiantu_jie": [
+    {
+     "file": "xiantu_jie_1.mp3",
+     "line": "既入汉中，皇叔得川乃是天意。"
+    },
+    {
+     "file": "xiantu_jie_2.mp3",
+     "line": "入川在即，皇叔何拒吾等仁义之谏？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "在下真是庄松啊！"
+   }
+  ]
+ },
+ "jie_liufeng": {
+  "skills": {
+   "xiansi_jie": [
+    {
+     "file": "xiansi_jie_1.mp3",
+     "line": "势成骑虎，唯有勉力。"
+    },
+    {
+     "file": "xiansi_jie_2.mp3",
+     "line": "既临嫌疑之地，大丈夫当有所作为！"
+    }
+   ],
+   "qinling_jie": [
+    {
+     "file": "qinling_jie_1.mp3",
+     "line": "摆尾摇风之人，也配加此礼仪？"
+    },
+    {
+     "file": "qinling_jie_2.mp3",
+     "line": "大军侵凌之处，贼众望风披靡。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "唉……寄身舅氏，终罹此难。"
+   }
+  ]
+ },
+ "jie_luxun": {
+  "skills": {
+   "qianxun_jie": [
+    {
+     "file": "qianxun_jie_1.mp3",
+     "line": "满招损，谦受益。"
+    },
+    {
+     "file": "qianxun_jie_2.mp3",
+     "line": "谦谦君子，温润如玉。"
+    }
+   ],
+   "lianying_jie": [
+    {
+     "file": "lianying_jie_1.mp3",
+     "line": "生生不息，源源不绝。"
+    },
+    {
+     "file": "lianying_jie_2.mp3",
+     "line": "失之淡然，得之坦然。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "我的未竟之业……"
+   }
+  ]
+ },
+ "jie_xiahouyuan": {
+  "skills": {
+   "shensu": [
+    {
+     "file": "shensu_1.mp3",
+     "line": "奔轶绝尘，不留踪影！"
+    },
+    {
+     "file": "shensu_2.mp3",
+     "line": "健步如飞，破敌不备！"
+    }
+   ],
+   "shebian_jie": [
+    {
+     "file": "shebian_jie_1.mp3",
+     "line": "设变力战，虏[lǔ]敌千万！"
+    },
+    {
+     "file": "shebian_jie_2.mp3",
+     "line": "随机应变，临机设变。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "我的速度，还是不够。"
+   }
+  ]
+ },
+ "jie_fuhuanghou": {
+  "skills": {
+   "zhuikong_jie": [
+    {
+     "file": "zhuikong_jie_1.mp3",
+     "line": "曹贼一日不除，旦夕如不终日。"
+    },
+    {
+     "file": "zhuikong_jie_2.mp3",
+     "line": "见许田曹瞒骖乘，叫人如芒在背。"
+    }
+   ],
+   "qiuyuan_jie": [
+    {
+     "file": "qiuyuan_jie_1.mp3",
+     "line": "我父伏完常有杀操之心，今当修书一封，秘密图之。"
+    },
+    {
+     "file": "qiuyuan_jie_2.mp3",
+     "line": "中朝能称忠义者，莫当黄门穆顺。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "只恨邪风不静，不能杀了老贼……"
+   }
+  ]
+ },
+ "jie_caojie": {
+  "skills": {
+   "shouxi_jie": [
+    {
+     "file": "shouxi_jie_1.mp3",
+     "line": "皇天在上，必不佑尔佞臣贼子。"
+    },
+    {
+     "file": "shouxi_jie_2.mp3",
+     "line": "昔父执鞭以安天下，今兄何功得御九州？"
+    }
+   ],
+   "huimin_jie": [
+    {
+     "file": "huimin_jie_1.mp3",
+     "line": "百姓饥馑，吾岂安心见之？"
+    },
+    {
+     "file": "huimin_jie_2.mp3",
+     "line": "汉泽惠布，分赈仓廪以济民乏。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "父子溘然，此为天罚！"
+   }
+  ]
+ },
+ "jie_wolong": {
+  "skills": {
+   "bazhen": [
+    {
+     "file": "bazhen_1.mp3",
+     "line": "八阵连星，日月同辉。"
+    },
+    {
+     "file": "bazhen_2.mp3",
+     "line": "此阵变化，岂是汝等可解？"
+    }
+   ],
+   "cangzhuo_jie": [
+    {
+     "file": "cangzhuo_jie_1.mp3",
+     "line": "藏巧于拙，用晦而明。"
+    },
+    {
+     "file": "cangzhuo_jie_2.mp3",
+     "line": "寓清于浊，以屈为伸。"
+    }
+   ],
+   "huoji_jie": [
+    {
+     "file": "huoji_jie_1.mp3",
+     "line": "赤壁借东风，燃火灭魏军。"
+    },
+    {
+     "file": "huoji_jie_2.mp3",
+     "line": "东风，让这火烧得再猛烈些吧！"
+    }
+   ],
+   "kanpo_jie": [
+    {
+     "file": "kanpo_jie_1.mp3",
+     "line": "此计奥妙，我已看破。"
+    },
+    {
+     "file": "kanpo_jie_2.mp3",
+     "line": "还有什么是我看不破的呢？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "星途半废，夙愿未完。"
+   }
+  ]
+ },
+ "jie_pangtong": {
+  "skills": {
+   "lianhuan_jie": [
+    {
+     "file": "lianhuan_jie_1.mp3",
+     "line": "连环之策，攻敌之计。"
+    },
+    {
+     "file": "lianhuan_jie_2.mp3",
+     "line": "锁链连舟，困步难行。"
+    }
+   ],
+   "niepan_jie": [
+    {
+     "file": "niepan_jie_1.mp3",
+     "line": "烈火脱胎，涅槃重生。"
+    },
+    {
+     "file": "niepan_jie_2.mp3",
+     "line": "破而后立，方有大成。"
+    }
+   ],
+   "bazhen": [
+    {
+     "file": "bazhen_1.mp3",
+     "line": "八卦四象，阴阳运转。"
+    },
+    {
+     "file": "bazhen_2.mp3",
+     "line": "离火艮[gèn]山，皆随我用。"
+    }
+   ],
+   "huoji": [
+    {
+     "file": "huoji_1.mp3",
+     "line": "火计诱敌，江水助势。"
+    },
+    {
+     "file": "huoji_2.mp3",
+     "line": "火烧赤壁，曹贼必败。"
+    }
+   ],
+   "kanpo": [
+    {
+     "file": "kanpo_1.mp3",
+     "line": "卧龙之才，吾也略懂。"
+    },
+    {
+     "file": "kanpo_2.mp3",
+     "line": "这些小伎俩，逃不出我的眼睛。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "鸡飞羽落，坡道归尘。"
+   }
+  ]
+ },
+ "jie_yuji": {
+  "skills": {
+   "guhuo_jie": [
+    {
+     "file": "guhuo_jie_1.mp3",
+     "line": "这牌，猜对了吗？"
+    },
+    {
+     "file": "guhuo_jie_2.mp3",
+     "line": "真真假假，虚实难测。"
+    }
+   ],
+   "chanyuan_jie": [
+    {
+     "file": "chanyuan_jie_1.mp3",
+     "line": "不信吾法，无福之缘。"
+    },
+    {
+     "file": "chanyuan_jie_2.mp3",
+     "line": "此咒甚重，怨念缠身。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "符水失效，此病难医。"
+   }
+  ]
+ },
+ "jie_zuoci": {
+  "skills": {
+   "huashen_jie": [
+    {
+     "file": "huashen_jie_1.mp3",
+     "line": "容貌发肤，不过浮尘。"
+    },
+    {
+     "file": "huashen_jie_2.mp3",
+     "line": "皮囊万千，吾皆可化。"
+    }
+   ],
+   "xinsheng_jie": [
+    {
+     "file": "xinsheng_jie_1.mp3",
+     "line": "风靡云涌，万丈光芒。"
+    },
+    {
+     "file": "xinsheng_jie_2.mp3",
+     "line": "枯木发荣，朽木逢春。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "红尘看破，驾鹤仙升。"
+   }
+  ]
+ },
+ "sp_menghuo": {
+  "skills": {
+   "sp_manwang": [
+    {
+     "file": "sp_manwang_1.mp3",
+     "line": "不服王命，纵兵凶战危，|也应以血相偿！"
+    },
+    {
+     "file": "sp_manwang_2.mp3",
+     "line": "夷汉所服，据南中诸郡，|当以蛮王为号！"
+    }
+   ],
+   "sp_panqin": [
+    {
+     "file": "sp_panqin_1.mp3",
+     "line": "百兽嘶鸣筋骨振，|蛮王起兮万人随！"
+    },
+    {
+     "file": "sp_panqin_2.mp3",
+     "line": "呼勒格诗惹之民，|召南中群雄复起！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "有材而得生，无材而得纵……"
+   }
+  ]
+ },
+ "sp_sunce": {
+  "skills": {
+   "sp_liantao": [
+    {
+     "file": "sp_liantao_1.mp3",
+     "line": "沙场百战疾，争衡天下间。"
+    },
+    {
+     "file": "sp_liantao_2.mp3",
+     "line": "征战无休，决胜千里。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "身受百创，力难从心。"
+   }
+  ]
+ },
+ "sp_caiwenji": {
+  "skills": {
+   "sp_chenqing": [
+    {
+     "file": "sp_chenqing_1.mp3",
+     "line": "陈生死离别之苦，悲乱世之跌宕[dàng]。"
+    },
+    {
+     "file": "sp_chenqing_2.mp3",
+     "line": "乱世陈情，字字血泪。"
+    }
+   ],
+   "sp_moshi": [
+    {
+     "file": "sp_moshi_1.mp3",
+     "line": "博闻强识，不辱才女之名。"
+    },
+    {
+     "file": "sp_moshi_2.mp3",
+     "line": "今日默书，方恨千卷诗书未能全记。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "命运……弄人……"
+   }
+  ]
+ },
+ "sp_zhangliao": {
+  "skills": {
+   "sp_mubing": [
+    {
+     "file": "sp_mubing_1.mp3",
+     "line": "兵者，不唯在精，亦在广。"
+    },
+    {
+     "file": "sp_mubing_2.mp3",
+     "line": "男儿当从军，功名马上取。"
+    }
+   ],
+   "sp_ziqu": [
+    {
+     "file": "sp_ziqu_1.mp3",
+     "line": "兵马已动，尔等速将粮草缴来。"
+    },
+    {
+     "file": "sp_ziqu_2.mp3",
+     "line": "留财不留命，留命不留财。"
+    }
+   ],
+   "sp_diaoling": [
+    {
+     "file": "sp_diaoling_1.mp3",
+     "line": "兵甲已足，当汇集三军。"
+    },
+    {
+     "file": "sp_diaoling_2.mp3",
+     "line": "临军告急，当遣将急援。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "孤军难鸣，进退维谷。"
+   }
+  ]
+ },
+ "sp_liubei": {
+  "skills": {
+   "sp_xudai": [
+    {
+     "file": "sp_xudai_1.mp3",
+     "line": "曹公之邀，备莫敢辞。"
+    },
+    {
+     "file": "sp_xudai_2.mp3",
+     "line": "孟德兄以礼相待，备岂有不应之理。"
+    }
+   ],
+   "sp_zhujiu": [
+    {
+     "file": "sp_zhujiu_1.mp3",
+     "line": "当下青梅正好，可为佐酒之资。"
+    },
+    {
+     "file": "sp_zhujiu_2.mp3",
+     "line": "枝头梅子青青，值煮酒正熟，不可不赏。"
+    }
+   ],
+   "sp_jinglei": [
+    {
+     "file": "sp_jinglei_1.mp3",
+     "line": "备得仕于朝，天下英雄，实有未知。"
+    },
+    {
+     "file": "sp_jinglei_2.mp3",
+     "line": "闻惊雷而颤，备肉眼安识英雄？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "一介凡夫俗子，不识龙为何物。"
+   }
+  ]
+ },
+ "sp_caocao": {
+  "skills": {
+   "sp_xixiang": [
+    {
+     "file": "sp_xixiang_1.mp3",
+     "line": "挥剑断浮云，诸君共西向！"
+    },
+    {
+     "file": "sp_xixiang_2.mp3",
+     "line": "西望故都，何忍君父辱于匹夫之手！"
+    }
+   ],
+   "sp_aige": [
+    {
+     "file": "sp_aige_1.mp3",
+     "line": "奈何力不齐，踌躇而雁行。"
+    },
+    {
+     "file": "sp_aige_2.mp3",
+     "line": "生民百遗一，念之断人肠。"
+    }
+   ],
+   "sp_zhubei": [
+    {
+     "file": "sp_zhubei_1.mp3",
+     "line": "虎踞青兖，欲补薄暮苍天。"
+    },
+    {
+     "file": "sp_zhubei_2.mp3",
+     "line": "欲止戈，必先执戈！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "尔等，算什么大汉忠臣！"
+   }
+  ]
+ },
+ "sp_guanyu": {
+  "skills": {
+   "sp_danqi": [
+    {
+     "file": "sp_danqi_1.mp3",
+     "line": "单骑护嫂千里，只为桃园之义！"
+    },
+    {
+     "file": "sp_danqi_2.mp3",
+     "line": "独身远涉，赤心归国！"
+    }
+   ],
+   "wusheng": [
+    {
+     "file": "wusheng_1.mp3",
+     "line": "以义传魂，以武入圣！"
+    },
+    {
+     "file": "wusheng_2.mp3",
+     "line": "义击逆流，武安黎庶！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "樊城一去，死亦无惧！"
+   }
+  ]
+ },
+ "sp_zhanghe": {
+  "skills": {
+   "sp_zhouxuan": [
+    {
+     "file": "sp_zhouxuan_1.mp3",
+     "line": "详勘细察，洞若观火！"
+    },
+    {
+     "file": "sp_zhouxuan_2.mp3",
+     "line": "知敌底细，方能百战百胜！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "我终究是看不透这人心。"
+   }
+  ]
+ },
+ "sp_caoren": {
+  "skills": {
+   "sp_weikui": [
+    {
+     "file": "sp_weikui_1.mp3",
+     "line": "骑兵列队，准备突围！"
+    },
+    {
+     "file": "sp_weikui_2.mp3",
+     "line": "休整片刻，且随我杀出一条血路！"
+    }
+   ],
+   "sp_lizhan": [
+    {
+     "file": "sp_lizhan_1.mp3",
+     "line": "敌军围困万千重，我自岿然不动！"
+    },
+    {
+     "file": "sp_lizhan_2.mp3",
+     "line": "行伍严整，百战不殆！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "城在人在，城破人亡……"
+   }
+  ]
+ },
+ "sp_pangtong": {
+  "skills": {
+   "sp_guolun": [
+    {
+     "file": "sp_guolun_1.mp3",
+     "line": "品过是非，讨评好坏。"
+    },
+    {
+     "file": "sp_guolun_2.mp3",
+     "line": "若有天下太平时，必讨四海之内才。"
+    }
+   ],
+   "sp_songsang": [
+    {
+     "file": "sp_songsang_1.mp3",
+     "line": "送丧至东吴，使命已完。"
+    },
+    {
+     "file": "sp_songsang_2.mp3",
+     "line": "送丧虽至，吾与孝则得相交。"
+    }
+   ],
+   "sp_zhanji": [
+    {
+     "file": "sp_zhanji_1.mp3",
+     "line": "功曹之恩，吾必有展骥之机。"
+    },
+    {
+     "file": "sp_zhanji_2.mp3",
+     "line": "公瑾安全至吴，心安之。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "哎，我终究不得东吴赏识。"
+   }
+  ]
+ },
+ "sp_jiaxu": {
+  "skills": {
+   "sp_jianshu": [
+    {
+     "file": "sp_jianshu_1.mp3",
+     "line": "来，让我看一出好戏吧。"
+    },
+    {
+     "file": "sp_jianshu_2.mp3",
+     "line": "纵有千军万马，离心，则难成大事。"
+    }
+   ],
+   "sp_yongdi": [
+    {
+     "file": "sp_yongdi_1.mp3",
+     "line": "臣，愿为世子肝脑涂地。"
+    },
+    {
+     "file": "sp_yongdi_2.mp3",
+     "line": "嫡庶有别，尊卑有序。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "立嫡之事，真是取祸之道。"
+   }
+  ]
+ },
+ "sp_sunshangxiang": {
+  "skills": {
+   "sp_liangzhu": [
+    {
+     "file": "sp_liangzhu_1.mp3",
+     "line": "吾愿携弩征战沙场，助君一战。"
+    },
+    {
+     "file": "sp_liangzhu_2.mp3",
+     "line": "两国结盟，你我都是一家人。"
+    }
+   ],
+   "sp_fanxiang": [
+    {
+     "file": "sp_fanxiang_1.mp3",
+     "line": "兄命难违，从此两别。"
+    },
+    {
+     "file": "sp_fanxiang_2.mp3",
+     "line": "今夕一别，不知何日再见？"
+    }
+   ],
+   "xiaoji": [
+    {
+     "file": "xiaoji_1.mp3",
+     "line": "弓马何须忌红装！"
+    },
+    {
+     "file": "xiaoji_2.mp3",
+     "line": "双剑夸巧，不让须眉！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "东途难归，初心难追……"
+   }
+  ]
+ },
+ "sp_pangde": {
+  "skills": {
+   "sp_juesi": [
+    {
+     "file": "sp_juesi_1.mp3",
+     "line": "死都不怕，还能怕你？"
+    },
+    {
+     "file": "sp_juesi_2.mp3",
+     "line": "抬棺而战，不死不休！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "受魏王厚恩，唯以死报之。"
+   }
+  ]
+ },
+ "sp_machao": {
+  "skills": {
+   "sp_shichou": [
+    {
+     "file": "sp_shichou_1.mp3",
+     "line": "灭族之恨，不共戴天！"
+    },
+    {
+     "file": "sp_shichou_2.mp3",
+     "line": "休想跑！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "西凉……回不去了……"
+   }
+  ]
+ },
+ "sp_diaochan": {
+  "skills": {
+   "sp_lihun": [
+    {
+     "file": "sp_lihun_1.mp3",
+     "line": "将军，这些都赏给妾身好不好嘛~"
+    },
+    {
+     "file": "sp_lihun_2.mp3",
+     "line": "这些人家不喜欢嘛，还给你吧！"
+    }
+   ],
+   "biyue_jie2": [
+    {
+     "file": "biyue_jie2_1.mp3",
+     "line": "失礼了~"
+    },
+    {
+     "file": "biyue_jie2_2.mp3",
+     "line": "羡慕吧~"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "父亲大人，对不起……"
+   }
+  ]
+ },
+ "sp_jiangwei": {
+  "skills": {
+   "sp_kunfen": [
+    {
+     "file": "sp_kunfen_1.mp3",
+     "line": "纵使困顿难行，亦当砥砺奋进！"
+    },
+    {
+     "file": "sp_kunfen_2.mp3",
+     "line": "兴蜀需时，众将切勿备怠！"
+    }
+   ],
+   "sp_fengliang": [
+    {
+     "file": "sp_fengliang_1.mp3",
+     "line": "得遇丞相，再生之德！"
+    },
+    {
+     "file": "sp_fengliang_2.mp3",
+     "line": "丞相大义，维岂有不从之理？"
+    }
+   ],
+   "tiaoxin": [
+    {
+     "file": "tiaoxin_1.mp3",
+     "line": "今日天公作美，怎能不战而退？"
+    },
+    {
+     "file": "tiaoxin_2.mp3",
+     "line": "贼将无胆，何不早降？"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "伯约已尽力而为，奈何大汉国运衰微……"
+   }
+  ]
+ },
+ "sp_huangyueying": {
+  "skills": {
+   "sp_jiqiao": [
+    {
+     "file": "sp_jiqiao_1.mp3",
+     "line": "驭巧器，以取先机。"
+    },
+    {
+     "file": "sp_jiqiao_2.mp3",
+     "line": "颖悟之人，不以拙力取胜。"
+    }
+   ],
+   "sp_linglong": [
+    {
+     "file": "sp_linglong_1.mp3",
+     "line": "哼~书中自有玲珑心~"
+    },
+    {
+     "file": "sp_linglong_2.mp3",
+     "line": "哼~自然是多多益善咯~"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "哎~只恨，不能再助夫君了……"
+   }
+  ]
+ },
+ "jie_guanping": {
+  "skills": {
+   "longyin": [
+    {
+     "file": "longyin_1.mp3",
+     "line": "鼠辈怎敢？"
+    },
+    {
+     "file": "longyin_2.mp3",
+     "line": "吴狗何在！"
+    }
+   ],
+   "jieyong": [
+    {
+     "file": "jieyong_1.mp3",
+     "line": "退！退！退！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "父亲..."
+   }
+  ]
+ },
+ "wanglang": {
+  "skills": {
+   "gushe": [
+    {
+     "file": "gushe_1.mp3",
+     "line": "公既知天命，识时务，|为何要兴无名之师，犯我疆界？"
+    },
+    {
+     "file": "gushe_2.mp3",
+     "line": "你若倒戈卸甲，以礼来降，仍不失封侯之位。|国安民乐，岂不美哉？"
+    }
+   ],
+   "jici": [
+    {
+     "file": "jici_1.mp3",
+     "line": "量尔等腐草之萤光，如何比得上天空之皓月？"
+    },
+    {
+     "file": "jici_2.mp3",
+     "line": "你！诸葛村夫，你敢……"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "你！你！"
+   }
+  ]
+ },
+ "zhouqun": {
+  "skills": {
+   "chenshuo": [
+    {
+     "file": "chenshuo_1.mp3",
+     "line": "命数玄奥，然吾可言之。"
+    },
+    {
+     "file": "chenshuo_2.mp3",
+     "line": "天地神鬼之辩，在吾唇舌之间。"
+    }
+   ],
+   "tianhou": [
+    {
+     "file": "tianhou_1.mp3",
+     "line": "雷霆雨露，皆为君恩。"
+    },
+    {
+     "file": "tianhou_2.mp3",
+     "line": "天象之所显，世事之所为。"
+    }
+   ],
+   "lieshu": [
+    {
+     "file": "lieshu_1.mp3",
+     "line": "七月流火，涸我山泽。"
+    }
+   ],
+   "ningwu": [
+    {
+     "file": "ningwu_1.mp3",
+     "line": "云雾弥野，如夜之幽。"
+    }
+   ],
+   "zhouyu_weather": [
+    {
+     "file": "zhouyu_weather_1.mp3",
+     "line": "月离于毕，俾滂沱矣。"
+    }
+   ],
+   "yanshuang": [
+    {
+     "file": "yanshuang_1.mp3",
+     "line": "雪瀑寒霜落，霜下可折竹。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "知万物而不知己命，大谬也。"
+   }
+  ]
+ },
+ "miheng": {
+  "skills": {
+   "kuangjuan": [
+    {
+     "file": "kuangjuan_1.mp3",
+     "line": "规矩？那是给庸人定的！"
+    },
+    {
+     "file": "kuangjuan_2.mp3",
+     "line": "哈哈哈哈，世人皆迷，唯我独醒！"
+    }
+   ],
+   "feibian": [
+    {
+     "file": "feibian_1.mp3",
+     "line": "论辩之道，我可从未输过！"
+    },
+    {
+     "file": "feibian_2.mp3",
+     "line": "舌灿莲花，字字珠玑！"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "天地虽大，难容我狂……"
+   }
+  ]
+ },
+ "xushao": {
+  "skills": {
+   "shilun": [
+    {
+     "file": "shilun_1.mp3",
+     "line": "君之才学，不过吾口中三五字评耳。"
+    },
+    {
+     "file": "shilun_2.mp3",
+     "line": "月旦雅评，观行辨心，以定一世之论。"
+    }
+   ],
+   "zhuoming": [
+    {
+     "file": "zhuoming_1.mp3",
+     "line": "天下方乱，吾欲濯君清名，以长道业。"
+    },
+    {
+     "file": "zhuoming_2.mp3",
+     "line": "荐之，如龙之升；恶之，似堕于渊。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "一言难尽天下事，此身去后，谁复月旦评？"
+   }
+  ]
+ },
+ "nanhualaoxian": {
+  "skills": {
+   "qingshu": [
+    {
+     "file": "qingshu_1.mp3",
+     "line": "赤子青荒，唯记万变其一。"
+    },
+    {
+     "file": "qingshu_2.mp3",
+     "line": "天地万法，皆在此书之中。"
+    },
+    {
+     "file": "qingshu_3.mp3",
+     "line": "以小篆记大道，则道可道。"
+    }
+   ],
+   "shoushu": [
+    {
+     "file": "shoushu_1.mp3",
+     "line": "此书载天地至理，望汝珍视如命。"
+    },
+    {
+     "file": "shoushu_2.mp3",
+     "line": "天书非凡物，字字皆玄机。"
+    },
+    {
+     "file": "shoushu_3.mp3",
+     "line": "我得道成仙，当出世化生人中。"
+    }
+   ],
+   "hedao": [
+    {
+     "file": "hedao_1.mp3",
+     "line": "不参黄泉，难悟大道。"
+    },
+    {
+     "file": "hedao_2.mp3",
+     "line": "道者，亦置之死地而后生。"
+    },
+    {
+     "file": "hedao_3.mp3",
+     "line": "因果开茅塞，轮回似醍醐。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "尔生异心，必获恶报。"
+   }
+  ]
+ },
+ "peixiu": {
+  "skills": {
+   "maozhu": [
+    {
+     "file": "maozhu_1.mp3",
+     "line": "登东堂综文宣艺，忝作儒林之丈。"
+    },
+    {
+     "file": "maozhu_2.mp3",
+     "line": "身负可育之材，当以栋梁处之。"
+    }
+   ],
+   "jinlan": [
+    {
+     "file": "jinlan_1.mp3",
+     "line": "绘湖海于一苇，览山河于一叶。"
+    },
+    {
+     "file": "jinlan_2.mp3",
+     "line": "堪舆之经纬，国家之方圆。"
+    }
+   ],
+   "caifeng": [
+    {
+     "file": "caifeng_1.mp3",
+     "line": "世皆吾师，当道法自然。"
+    },
+    {
+     "file": "caifeng_2.mp3",
+     "line": "言天下之事，形四方之风，吾道不穷。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "此酒微寒，不妨入腹。"
+   }
+  ]
+ },
+ "puyuan": {
+  "skills": {
+   "shengong": [
+    {
+     "file": "shengong_1.mp3",
+     "line": "技艺若神，大巧不工。"
+    },
+    {
+     "file": "shengong_2.mp3",
+     "line": "千锤百炼，始得神兵。"
+    }
+   ],
+   "qisi": [
+    {
+     "file": "qisi_1.mp3",
+     "line": "匠作之道，当佐奇思。"
+    },
+    {
+     "file": "qisi_2.mp3",
+     "line": "世无同刃，不循凡矩。"
+    }
+   ]
+  },
+  "death": [
+   {
+    "file": "death_1.mp3",
+    "line": "锻兵万千，不及造屋二三。"
    }
   ]
  }

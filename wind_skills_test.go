@@ -17,8 +17,82 @@ func TestYongsiDrawsAndDiscardsByKingdomCount(t *testing.T) {
 		t.Fatalf("庸肆应按全场势力数多摸牌，两势力时 1 张起手加 4 张: %d", len(g.Players[0].Hand))
 	}
 	g.Players[0].HP, g.Players[0].MaxHP = 4, 4
-	if got := g.discardExcess(0); got != 2 {
-		t.Fatalf("庸肆应强制弃置势力数张牌: %d", got)
+	testApply(t, &g, 0, move{Action: "end"})
+	if g.Prompt == nil || g.Prompt.Key != "yongsi" || g.Prompt.MinCards != 2 || g.Prompt.MaxCards != 2 || !g.Prompt.Equipment {
+		t.Fatalf("庸肆应先要求从手牌及装备弃置势力数张牌: %+v", g.Prompt)
+	}
+}
+
+func TestYongsiDiscardsHandAndEquipmentTogether(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hand int
+		gear int
+		want int
+	}{
+		{name: "手牌与装备各一张", hand: 1, gear: 1, want: 2},
+		{name: "没有手牌", gear: 2, want: 2},
+		{name: "两区合计不足", gear: 1, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := testRoom("yuanshu", "simayi")
+			p := &g.Players[0]
+			p.HP, p.MaxHP = 3, 4
+			armor := testCard("silver_lion", club, 1)
+			p.Armor = &armor
+			if tc.gear == 2 {
+				weapon := testCard("blade", spade, 5)
+				p.Weapon = &weapon
+			}
+			if tc.hand > 0 {
+				p.Hand = []card{testCard("slash", spade, 7)}
+			}
+			delayed := testCard("indulgence", heart, 6)
+			p.Delayed = []card{delayed}
+			testApply(t, &g, 0, move{Action: "end"})
+			if g.Prompt == nil || g.Prompt.Key != "yongsi" || g.Prompt.MinCards != tc.want || g.Prompt.MaxCards != tc.want {
+				t.Fatalf("应按手牌和装备合计计数: %+v", g.Prompt)
+			}
+			if err := g.apply(0, move{Action: "accept"}); err == nil {
+				t.Fatal("庸肆弃牌不可跳过")
+			}
+			if err := g.apply(0, move{Action: "skill", Skill: promptKind, CardIDs: []int{armor.ID, delayed.ID}}); err == nil {
+				t.Fatal("庸肆不能弃置判定区的牌或多弃")
+			}
+			answer, ok := g.aiPromptAnswer(0)
+			if !ok || answer.Action != "skill" || len(answer.CardIDs) != tc.want {
+				t.Fatalf("电脑应能选出手牌和装备: %+v", answer)
+			}
+			testApply(t, &g, 0, answer)
+			if len(p.Hand) != 0 || len(p.equipment()) != 0 || p.HP != 4 || g.Pending || g.Turn != 1 {
+				t.Fatalf("应弃完选中的牌并结算白银狮子: 手牌 %d，装备 %d，体力 %d，当前席 %d", len(p.Hand), len(p.equipment()), p.HP, g.Turn)
+			}
+		})
+	}
+}
+
+func TestYongsiRechecksHandLimitAfterDiscardingEquipment(t *testing.T) {
+	g := testRoom("yuanshu", "simayi")
+	p := &g.Players[0]
+	p.HP, p.MaxHP = 3, 4
+	armor := testCard("silver_lion", club, 1)
+	weapon := testCard("blade", spade, 5)
+	horse := testCard("dilu", club, 5)
+	p.Armor, p.Weapon, p.HorsePlus = &armor, &weapon, &horse
+	for range 6 {
+		p.Hand = append(p.Hand, testCard("slash", spade, 7))
+	}
+	testApply(t, &g, 0, move{Action: "end"})
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind, CardIDs: []int{armor.ID, weapon.ID}})
+	if g.Prompt == nil || g.Prompt.Key != "hand-discard" || g.Prompt.MinCards != 2 || g.Prompt.Equipment || p.HP != 4 {
+		t.Fatalf("先结算失去装备，再按回复后的手牌上限弃两张手牌: %+v", g.Prompt)
+	}
+	if err := g.apply(0, move{Action: "skill", Skill: promptKind, CardIDs: []int{p.Hand[0].ID, horse.ID}}); err == nil {
+		t.Fatal("普通弃牌不能用装备替代超出的手牌")
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind, CardIDs: []int{p.Hand[0].ID, p.Hand[1].ID}})
+	if len(p.Hand) != 4 || p.HorsePlus == nil || g.Pending || g.Turn != 1 {
+		t.Fatalf("应保留四张手牌和未选装备后结束回合: %d，当前席 %d", len(p.Hand), g.Turn)
 	}
 }
 

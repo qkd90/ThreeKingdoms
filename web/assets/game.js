@@ -10,6 +10,7 @@ let room = null;
 let roomTag = "";
 let renderedBattleLog;
 let aiDueAt = null;
+let playDueAt = null;
 let roomSyncTimer;
 let roles = new Map();
 let cards = new Map();
@@ -29,6 +30,8 @@ let adminTab = "heroes";
 let adminUsers = [];
 let adminDisabledHeroes = null;
 let adminHeroesLoading = false;
+let adminHeroesSaving = false;
+const selectedHeroIDs = new Set();
 let adminPending = null;
 let adminUsersKey = "";
 let adminMatches = [];
@@ -61,9 +64,8 @@ const fireAttackChoices = new Map([["fire-attack-show", "展示"], ["fire-attack
 const directedCards = new Set(["savage_assault", "archery_attack", "god_salvation"]);
 const pacedActions = new Set(["play", "recast", "skill", "draw", "end", "accept", "grace", "question", "skip-trick-nullify", "debug-turn", "debug-step-response", "debug-deal"]);
 const teamNames = ["暖方", "冷方"];
-const hulaoBossSeat = 3;
-const typeNames = { basic: "基本牌", trick: "锦囊牌", delayed: "延时锦囊", weapon: "武器", armor: "防具", "horse+1": "+1 坐骑", "horse-1": "-1 坐骑" };
-const typeShort = { basic: "基本", trick: "锦囊", delayed: "延时", weapon: "武器", armor: "防具", "horse+1": "+1马", "horse-1": "-1马" };
+const typeNames = { basic: "基本牌", trick: "锦囊牌", delayed: "延时锦囊", weapon: "武器", armor: "防具", "horse+1": "+1 坐骑", "horse-1": "-1 坐骑", treasure: "宝物" };
+const typeShort = { basic: "基本", trick: "锦囊", delayed: "延时", weapon: "武器", armor: "防具", "horse+1": "+1马", "horse-1": "-1马", treasure: "宝物" };
 const responseTitles = {
   strike: "应对杀", archery: "应对万箭齐发", savage: "应对南蛮入侵", duel: "应对决斗",
   guhuo: "是否质疑蛊惑", luanwu: "响应乱武", tiaoxin: "响应挑衅", collateral: "应对借刀杀人",
@@ -80,6 +82,7 @@ const responseTitles = {
 };
 let noticeTimer;
 let calloutTimer;
+let heroTipHideTimer;
 let combatTimer = 0;
 let activeAutoPass = null;
 const cardFlights = [];
@@ -98,11 +101,16 @@ function skillDisplayName(id) {
   for (const role of roles.values()) {
     const skill = role.skills.find((item) => item.id === id);
     if (skill) return skill.name;
+    for (const grant of role.futureSkills ?? []) {
+      const gained = grant.skills.find((item) => item.id === id);
+      if (gained) return gained.name;
+    }
   }
   return id;
 }
 
 function skinURL(role, skin) {
+  if (role.mediaPending && !role.artRole && !skin) return "";
   const portrait = role.artRole || role.id;
   if (skin) return `/assets/skins/${portrait}-${skin}.jpg`;
   return `/assets/generals/${portrait}.jpg`;
@@ -197,6 +205,7 @@ function playingEffects() {
 function setRoom(next, tag = "", handOrigin = null) {
   const previous = room;
   aiDueAt = typeof next?.aiWaitMs === "number" ? performance.now() + next.aiWaitMs : null;
+  playDueAt = typeof next?.playWaitMs === "number" ? performance.now() + next.playWaitMs : null;
   roomTag = tag;
   if (profile && next?.isHost && !next.closed) profile.debugEnabled = Boolean(next.debugEnabled);
   if (previous && next && previous.code === next.code && previous.revision === next.revision
@@ -228,9 +237,11 @@ function setRoom(next, tag = "", handOrigin = null) {
   }
   room = next;
   const pileDialog = $("pile-dialog");
-  if (pileDialog.open) {
-    if (!hasBoard || previous?.code !== next.code) pileDialog.close();
-    else showPileDialog(Number(pileDialog.dataset.seat), pileDialog.dataset.kind);
+  if (pileDialog.open && (!hasBoard || previous?.code !== next.code)) pileDialog.close();
+  const incarnationDialog = $("incarnation-dialog");
+  if (incarnationDialog.open) {
+    if (!hasBoard || previous?.code !== next.code) incarnationDialog.close();
+    else showIncarnationDialog();
   }
   const events = next?.combatEvents ?? [];
   const freshStart = previous?.phase === "choosing" && previous.code === next?.code;
@@ -243,9 +254,11 @@ function setRoom(next, tag = "", handOrigin = null) {
     for (const flight of cardFlights.splice(0)) flight.cancel();
     $("combat-fx").replaceChildren();
     showCallout("");
+    renderGracePool([]);
     const shown = enteringBoard && !freshStart
-      ? events.findLast((event) => event.cards?.length || event.type === "discard" && event.count > 0 || event.card && (!event.type ||
-        ["area", "declare", "discard", "give", "take", "judge", "replace", "reveal", "move"].includes(event.type)))
+      ? events.findLast((event) => !(event.type === "pool" && event.card === "amazing_grace" || event.type === "take" && event.against === "amazing_grace") &&
+        (event.cards?.length || event.type === "discard" && event.count > 0 || event.card && (!event.type ||
+          ["area", "declare", "discard", "give", "take", "judge", "replace", "reveal", "move"].includes(event.type))))
       : null;
     renderPlayedCards(shown, { quiet: true });
   }
@@ -269,7 +282,8 @@ async function syncRoom() {
   const startedAt = mutation;
   let retry = false;
   try {
-    const aiReady = aiDueAt !== null && !playingEffects() && performance.now() >= aiDueAt;
+    const now = performance.now();
+    const aiReady = !playingEffects() && (aiDueAt !== null && now >= aiDueAt || playDueAt !== null && now >= playDueAt);
     const data = aiReady
       ? await request(`${roomsPath}/action`, { code: room.code, revision: room.revision, action: "advance-ai" })
       : await request(roomsPath, undefined, roomTag);
@@ -356,7 +370,7 @@ function targetCandidates(payload, aim) {
       }
       if (payload.skill === "chuli") return !factions.has(role?.kingdom);
       if (payload.skill === "lijian" && selected.length) {
-        return seat.handCount > 0 || !role?.skills?.some((skill) => skill.id === "kongcheng");
+        return seat.handCount > 0 || !(seat.skills ?? role?.skills ?? []).some((skill) => skill.id === "kongcheng");
       }
       return true;
     });
@@ -381,7 +395,7 @@ function targetCandidates(payload, aim) {
   const weaponKinds = new Set([...cards.values()].filter((c) => c.type === "weapon").map((c) => c.id));
   return list.filter((seat) => {
     const role = roles.get(seat.role);
-    const skillIds = new Set((role?.skills ?? []).map((skill) => skill.id));
+    const skillIds = new Set((seat.skills ?? role?.skills ?? []).map((skill) => skill.id));
     const gear = seat.gear ?? [];
     if (!slashKinds.has(kind) && skillIds.has("weimu") && ["spade", "club"].includes(handCard.suit)) return false;
     switch (kind) {
@@ -451,6 +465,10 @@ function updateTargetHint() {
     return;
   }
   if (selectedSkill?.targets) {
+    if (room.pendingDeclared === "haoshi-give") {
+      $("target-copy").textContent = `${selectedSkill.text} 已选 ${skillCards.size}/${selectedSkill.cards} 张手牌。`;
+      return;
+    }
     const min = targeting.minTargets ?? targeting.targetCount;
     const count = min === targeting.targetCount ? min : `${min} 至 ${targeting.targetCount}`;
     $("target-copy").textContent = `为「${targeting.label}」选 ${count} 名角色（已选 ${targeting.selectedTargets.length}）`;
@@ -581,12 +599,32 @@ function renderRoleControls() {
     details.replaceChildren();
     if (role) {
       const heading = element("p", "choose-role-title");
-      heading.append(element("strong", "", role.name), document.createTextNode(` · ${packNames[role.pack] ?? ""} · ${role.hp} 体力`));
+      const identity = element("span", "");
+      identity.append(element("strong", "", role.name), document.createTextNode(` · ${packNames[role.pack] ?? ""} · ${role.hp} 体力`));
+      heading.append(identity);
       details.append(heading);
-      for (const skill of role.skills) {
-        const description = element("p", "choose-role-skill");
-        description.append(element("strong", "", `${skill.name} `), document.createTextNode(skill.text));
-        details.append(description);
+      for (const group of [{ skills: role.skills }, ...(role.futureSkills ?? [])]) {
+        let section = details;
+        if (group.source) {
+          section = element("div", "choose-future");
+          section.append(element("p", "choose-future-source", `「${group.source}」${group.when}`));
+          details.append(section);
+        }
+        for (const skill of group.skills) {
+          const description = element("p", "choose-role-skill");
+          description.append(element("strong", "", `${skill.name} `), document.createTextNode(skill.text));
+          section.append(description);
+        }
+      }
+      const future = details.querySelector(".choose-future");
+      if (future) {
+        const jump = element("button", "choose-future-link", "后续技能");
+        jump.type = "button";
+        jump.addEventListener("click", () => {
+          details.focus({ preventScroll: true });
+          details.scrollTop = future.offsetTop;
+        });
+        heading.append(jump);
       }
       details.scrollTop = 0;
     }
@@ -613,9 +651,9 @@ function renderTopbar() {
 function renderPreGame() {
   const { hulao, threeVThree, twoVTwo, solo, seats, seatCount, isHost, seatSwap } = room;
   const full = seats.length === seatCount;
-  const bots = seats.filter((seat) => seat.bot && (!hulao || seat.seat !== hulaoBossSeat));
+  const bots = seats.filter((seat) => seat.bot && seat.seat !== hulao?.bossSeat);
   $("pre-heading").textContent = hulao ? "虎牢关" : threeVThree ? "3v3 组队" : twoVTwo ? "2v2 组队" : solo ? "1v1 单人对弈" : "1v1 好友对战";
-  $("pre-status").textContent = hulao ? `联军 ${seats.length - 1} / ${hulaoBossSeat} 席已入座` : `${seats.length} / ${seatCount} 席已入座`;
+  $("pre-status").textContent = hulao ? `联军 ${seats.length - 1} / ${seatCount - 1} 席已入座` : `${seats.length} / ${seatCount} 席已入座`;
   $("invite-strip").hidden = Boolean(solo);
   $("invite-code-text").textContent = room.code;
   $("leave-early").disabled = busy;
@@ -629,7 +667,7 @@ function renderPreGame() {
   $("start-room").disabled = busy || !full;
   // 等待房间只按阵营入座，不指定位次。座位在开局时随机分配并由掷骰决定先手。
   const seatingHint = hulao
-    ? "联军的座位在开局时随机分配。吕布固定守在末席，联军一号位先行动。"
+    ? "联军座位在开局时随机分配。吕布坐二号位，联军一号位先行动。"
     : "座位在开局时随机分配，两方交叉入座，并掷骰决定哪一方坐一号位先出。";
   const moveHint = threeVThree ? "点击另一方的席位可以换队，与真人换队需对方同意。" : "";
   $("pre-hint").textContent = `${full && !isHost ? "等待房主开始。" : ""}${seatingHint}${moveHint}`;
@@ -653,7 +691,7 @@ function renderPreGame() {
   container.replaceChildren();
   for (let index = 0; index < seatCount; index++) {
     const info = bySeat.get(index);
-    const boss = Boolean(hulao && index === hulaoBossSeat);
+    const boss = index === hulao?.bossSeat;
     const team = hulao ? (boss ? 1 : 0) : Math.floor(index / teamSize);
     const side = hulao ? (boss ? "守将" : "联军") : teamNames[team];
     // 只有 3v3 可以换到另一方的席位。同队不区分位置，其他模式没有可换的席位。
@@ -677,35 +715,30 @@ function renderChoosing() {
   const others = $("choose-seats");
   others.replaceChildren();
   $("choose-self").replaceChildren();
-  // 座位号沿逆时针（行动顺序）递增，一号位先出。自己的席位在下方，下家排在右手边，
-  // 之后沿逆时针绕过去，与官方规则集的方向一致。
-  const order = Array.from({ length: seatCount }, (_, i) => i);
-  const ownIndex = order.indexOf(own);
-  const around = [...order.slice(ownIndex + 1), ...order.slice(0, ownIndex)];
-  if (hulao) {
-    const allies = around.filter((index) => index !== hulaoBossSeat);
-    around.splice(0, around.length, allies[0], hulaoBossSeat, allies[1]);
-  }
-  const positions = seatCount === 6 ? ["right", "upper-right", "upper", "upper-left", "left"] : seatCount === 4 ? ["right", "upper", "left"] : ["upper"];
-  for (const [i, index] of [...around, own].entries()) {
+  // 从上家所在的左侧向右排，自己的下家在右侧，座位号沿逆时针递增。
+  const positions = seatCount === 6 ? ["left", "upper-left", "upper", "upper-right", "right"] : seatCount === 4 ? ["left", "upper", "right"] : ["upper"];
+  for (let offset = 1; offset <= seatCount; offset++) {
+    const index = (own + seatCount - offset) % seatCount;
     const info = seats.find((seat) => seat.seat === index);
     if (!info) continue;
-    const boss = hulao && index === hulaoBossSeat;
+    const boss = index === hulao?.bossSeat;
     const relation = info.isYou ? "self" : info.isAlly ? "ally" : "foe";
     // 一号位先出，卡片上加先手标记。
-    const node = element("div", `draft-seat ${info.isYou ? "own" : positions[i]} ${relation}${index === 0 ? " first" : ""}`);
+    const node = element("div", `draft-seat ${info.isYou ? "own" : positions[offset - 1]} ${relation}${index === 0 ? " first" : ""}`);
     node.dataset.seat = index;
     const portrait = element("div", "draft-seat-card");
     if (index === 0) portrait.append(element("span", "draft-seat-first", "先手"));
-    const role = (info.isYou || boss) && roles.get(info.role);
+    const role = roles.get(info.role);
     if (role) portrait.append(heroPortrait(role, true, info.skin));
     else {
       const seal = element("span", "draft-seat-seal", "将");
       seal.setAttribute("aria-hidden", "true");
       portrait.append(seal);
     }
-    const state = boss ? "守将" : info.ready ? "已锁定" : "选将中";
-    portrait.append(element("span", `draft-seat-status${info.ready ? " ready" : ""}`, state));
+    const state = role?.name ?? (info.ready ? "已锁定" : "选将中");
+    const status = element("span", `draft-seat-status${info.ready ? " ready" : ""}`, state);
+    if (role) status.title = role.name;
+    portrait.append(status);
     const name = element("strong", "draft-seat-name", info.name);
     name.title = info.name;
     const side = hulao ? (boss ? "守将" : "联军") : teamNames[info.team ?? 0];
@@ -714,7 +747,7 @@ function renderChoosing() {
   }
   // 开局掷骰定出的先手与座位号。
   const seating = $("choose-seating");
-  if (hulao) seating.textContent = `联军的座位已随机分配。吕布固定守在 ${hulaoBossSeat + 1} 号位，联军一号位先行动。`;
+  if (hulao) seating.textContent = `联军的座位已随机分配。吕布守在 ${hulao.bossSeat + 1} 号位，联军一号位先行动。`;
   else if (room.seating) {
     const { dice, first } = room.seating;
     seating.textContent = `掷骰定先手：${teamNames[0]} ${dice[0]} 点，${teamNames[1]} ${dice[1]} 点，${teamNames[first]}坐 1 号位先出。座位已随机分配，两方交叉入座。`;
@@ -782,7 +815,6 @@ const gearSlots = [
   { type: "horse+1", className: "horse-up", mark: "+1" },
   { type: "horse-1", className: "horse-down", mark: "-1" },
 ];
-const seatPileNames = { shuCards: "书", fieldCards: "田", buquCards: "不屈" };
 
 function bindEquipmentCard(button, item, inDialog = false) {
   const canRespond = room.responseEquipment?.includes(item.id);
@@ -810,7 +842,8 @@ function buildSeatGear(info, equipment, expanded = false) {
   const gear = element("div", expanded ? "equipment-list" : "seat-gear");
   gear.setAttribute("role", "group");
   gear.setAttribute("aria-label", "装备");
-  for (const { type, className } of gearSlots) {
+  const slots = expanded && equipment.has("treasure") ? [...gearSlots, { type: "treasure", className: "treasure" }] : gearSlots;
+  for (const { type, className } of slots) {
     const item = equipment.get(type);
     const cardInfo = cards.get(item?.kind);
     const label = typeNames[type];
@@ -873,16 +906,20 @@ function buildSeat(info) {
   const awaitsDefeat = combatQueue.some(({ event }) => event.type === "defeat" && seatOf(event.target) === info.seat);
   const dead = info.dead && !awaitsDefeat;
   if (dead) seat.classList.add("dead");
-  const boss = room.hulao && info.seat === hulaoBossSeat;
+  const boss = info.seat === room.hulao?.bossSeat;
   if (boss) seat.classList.add("hulao-boss");
 
   const role = roles.get(info.role);
   const card = element("div", "seat-card");
   if (role) {
     card.append(heroPortrait(role, true, info.skin));
-    card.classList.add(`kingdom-${role.kingdom}`);
+    const incarnation = roles.get(info.incarnationRole);
+    const kingdom = incarnation?.kingdom ?? role.kingdom;
+    card.classList.add(`kingdom-${kingdom}`);
     card.append(element("span", "seat-strip", role.name));
-    card.append(element("span", "seat-kingdom", kingdomNames[role.kingdom]));
+    const badge = element("span", "seat-kingdom", kingdomNames[kingdom]);
+    if (incarnation) badge.title = `化身为 ${incarnation.name}`;
+    card.append(badge);
   } else {
     card.append(element("span", "seat-strip", info.ready ? "已锁定" : "未选将"));
   }
@@ -907,6 +944,9 @@ function buildSeat(info) {
     hp.title = `体力 ${visibleHp}/${info.maxHp}`;
     for (let i = 0; i < info.maxHp; i++) hp.append(element("i", i < visibleHp ? "hp-pip full" : "hp-pip"));
     hp.append(element("b", "hp-num", `${Math.max(0, visibleHp)}/${info.maxHp}`));
+    if (info.shield > 0) {
+      hp.append(element("b", "hp-num", `护甲 ${info.shield}`));
+    }
     card.append(hp);
   }
   const hand = element("span", "seat-hand", String(info.handCount));
@@ -914,18 +954,32 @@ function buildSeat(info) {
   card.append(hand);
 
   const piles = element("div", "seat-piles");
-  for (const [kind, label] of Object.entries(seatPileNames)) {
-    const count = info[kind]?.length;
-    if (!count) continue;
-    const chip = element("button", "pile-chip", `${label} ${count}`);
-    if (kind === "shuCards") chip.classList.add("book-chip");
+  if (info.incarnationCount) {
+    const canInspect = info.isYou && room.you.incarnations?.length > 0;
+    const chip = element(canInspect ? "button" : "span", "pile-chip", `化身 ${info.incarnationCount}`);
+    chip.dataset.pile = "incarnation";
+    if (canInspect) {
+      chip.type = "button";
+      chip.setAttribute("aria-label", `查看 ${info.incarnationCount} 张化身牌`);
+      chip.setAttribute("aria-haspopup", "dialog");
+      chip.addEventListener("click", (event) => {
+        event.stopPropagation();
+        showIncarnationDialog();
+      });
+    }
+    piles.append(chip);
+  }
+  for (const pile of info.piles ?? []) {
+    const count = pile.cards.length;
+    const chip = element("button", "pile-chip", `${pile.name} ${count}`);
+    chip.dataset.pile = pile.id;
     chip.type = "button";
-    chip.title = `查看${role?.name ?? info.name}的 ${count} 张「${label}」`;
+    chip.title = `查看${role?.name ?? info.name}的 ${count} 张「${pile.name}」`;
     chip.setAttribute("aria-label", chip.title);
     chip.setAttribute("aria-haspopup", "dialog");
     chip.addEventListener("click", (event) => {
       event.stopPropagation();
-      showPileDialog(info.seat, kind);
+      showPileDialog(info.seat, pile.id);
     });
     piles.append(chip);
   }
@@ -952,6 +1006,23 @@ function buildSeat(info) {
   }
   const equipped = info.gearCards?.length ? info.gearCards : (info.gear ?? []).map((kind) => ({ kind }));
   const equipment = new Map(equipped.map((item) => [cards.get(item.kind)?.type, item]));
+  const treasure = equipment.get("treasure");
+  if (treasure) {
+    const name = cards.get(treasure.kind)?.name;
+    const chip = element("button", "pile-chip", name);
+    chip.type = "button";
+    chip.setAttribute("aria-label", `查看宝物 ${name}`);
+    chip.setAttribute("aria-haspopup", "dialog");
+    chip.addEventListener("click", (event) => {
+      event.stopPropagation();
+      hideHeroTip();
+      $("equipment-heading").textContent = `${role?.name ?? info.name}的装备`;
+      $("equipment-content").replaceChildren(buildSeatGear(info, equipment, true));
+      $("equipment-dialog").showModal();
+    });
+    piles.append(chip);
+    if (!piles.parentNode) card.append(piles);
+  }
   if (!info.isYou) card.append(buildSeatGear(info, equipment));
   if (!info.isYou || equipment.size) {
     const inspect = element("button", "seat-gear-button");
@@ -1014,9 +1085,16 @@ function buildSeat(info) {
   if (status.childElementCount) meta.append(status);
   seat.append(avatar, meta);
   seat.addEventListener("mouseenter", () => showHeroTip(info, seat));
-  seat.addEventListener("mouseleave", hideHeroTip);
-  seat.addEventListener("focusin", () => showHeroTip(info, seat));
-  seat.addEventListener("focusout", hideHeroTip);
+  seat.addEventListener("mouseleave", () => {
+    if ($("hero-tip").classList.contains("scrollable")) heroTipHideTimer = setTimeout(hideHeroTip, 240);
+    else hideHeroTip();
+  });
+  seat.addEventListener("focusin", (event) => {
+    if (event.target.dataset.pile !== "incarnation") showHeroTip(info, seat);
+  });
+  seat.addEventListener("focusout", (event) => {
+    if (!$("hero-tip").contains(event.relatedTarget)) hideHeroTip();
+  });
   return seat;
 }
 
@@ -1028,26 +1106,15 @@ function renderSeats() {
   self.replaceChildren();
   $("arena").classList.toggle("targeting", Boolean(targeting));
   $("arena").classList.toggle("targeting-chain", Boolean(targeting?.canRecast || targeting?.choice === "iron_chain"));
-  // 座位号即逆时针的行动顺序，位置按与自己相隔的座位数排开。
-  const order = Array.from({ length: room.seatCount }, (_, i) => i);
+  // 先排左侧的上家，再向右排到下家。双方阵营由服务端的席位决定。
+  const { seats = [], seatCount } = room;
   const mine = mySeat();
-  const myPos = Math.max(0, order.indexOf(mine));
-  let allyCount = 0;
-  let foeCount = 0;
-  for (const info of room.seats ?? []) {
+  for (let offset = 1; offset <= seatCount; offset++) {
+    const index = (mine + seatCount - offset) % seatCount;
+    const info = seats.find((seat) => seat.seat === index);
+    if (!info) continue;
     const node = buildSeat(info);
-    if (room.threeVThree) {
-      // 从自己的上一号位开始，沿左下、左上再到上排右侧排开。
-      const offset = (mine - info.seat + order.length) % order.length;
-      if (!info.isYou) node.classList.add(`seat-pos-${offset}`);
-    } else if (room.twoVTwo) {
-      // 自己单独显示，不占对手的位置编号。
-      if (info.isAlly) node.classList.add("ally", `ally-${allyCount++}`);
-      else if (!info.isYou) node.classList.add("foe", `foe-${foeCount++}`);
-    } else {
-      const rel = (order.indexOf(info.seat) - myPos + order.length) % order.length;
-      node.classList.add(`rel-${rel}`);
-    }
+    if (!info.isYou) node.classList.add(`seat-pos-${offset}`);
     const selectedTarget = targeting?.selectedTargets?.includes(info.seat);
     if (targeting?.candidates.includes(info.seat) || selectedTarget) {
       node.classList.add("can-target");
@@ -1069,6 +1136,10 @@ function renderSeats() {
 function cardArt(info) {
   const art = element("span", "card-art");
   const name = element("span", "card-name", info.name);
+  if (info.type === "treasure") {
+    art.append(name);
+    return art;
+  }
   const img = document.createElement("img");
   img.alt = "";
   img.decoding = "async";
@@ -1088,7 +1159,7 @@ const fxKinds = {
   god_salvation: "salvation", savage_assault: "savage", archery_attack: "archery",
   indulgence: "indulge", lightning: "lightning", supply_shortage: "supply",
 };
-const equipTypes = new Set(["weapon", "armor", "horse+1", "horse-1"]);
+const equipTypes = new Set(["weapon", "armor", "horse+1", "horse-1", "treasure"]);
 
 function fxKeyFor(card) {
   if (!card) return "skill";
@@ -1096,42 +1167,74 @@ function fxKeyFor(card) {
   return fxKinds[card.id] ?? "trick";
 }
 
-/* ---------------- 音效 ---------------- */
+/* ---------------- 声音 ---------------- */
 
 const sfxStorageKey = "jiangguan.sfx";
 const sfxPrefs = { enabled: true, volume: 0.7 };
+let musicVolume = 0.25;
 try {
   const saved = JSON.parse(localStorage.getItem(sfxStorageKey) ?? "null");
   if (saved && typeof saved === "object") {
     if (typeof saved.enabled === "boolean") sfxPrefs.enabled = saved.enabled;
     if (typeof saved.volume === "number") sfxPrefs.volume = Math.min(1, Math.max(0, saved.volume));
+    if (Number.isFinite(saved.musicVolume)) musicVolume = Math.min(1, Math.max(0, saved.musicVolume));
   }
 } catch {
   // 隐私模式下读不到本地存储时沿用默认值。
 }
 
-function saveSfxPrefs() {
+function saveAudioPrefs() {
   try {
-    localStorage.setItem(sfxStorageKey, JSON.stringify(sfxPrefs));
+    localStorage.setItem(sfxStorageKey, JSON.stringify({ ...sfxPrefs, musicVolume }));
   } catch {
     // 存不了就只在本次会话内生效。
   }
 }
 
-let sfxContext = null;
+const musicTrack = $("background-music");
+let audioContext = null;
 let sfxMaster = null;
+let musicGain = null;
+let musicActivated = false;
 
-function sfxAudio() {
-  if (!sfxContext) {
+function gameAudio() {
+  if (!audioContext) {
     const Ctor = window.AudioContext ?? window.webkitAudioContext;
     if (!Ctor) return null;
-    sfxContext = new Ctor();
-    sfxMaster = sfxContext.createGain();
-    sfxMaster.connect(sfxContext.destination);
+    audioContext = new Ctor();
   }
-  if (sfxContext.state === "suspended") void sfxContext.resume();
+  if (audioContext.state !== "running") void audioContext.resume().catch(() => {});
+  return audioContext;
+}
+
+function sfxAudio() {
+  const ctx = gameAudio();
+  if (!ctx) return null;
+  if (!sfxMaster) {
+    sfxMaster = ctx.createGain();
+    sfxMaster.connect(ctx.destination);
+  }
   sfxMaster.gain.value = sfxPrefs.volume;
-  return sfxContext;
+  return ctx;
+}
+
+function syncMusic() {
+  if (!musicActivated || musicVolume === 0 || document.hidden) {
+    musicTrack.pause();
+    return;
+  }
+  const ctx = gameAudio();
+  if (ctx?.createMediaElementSource) {
+    if (!musicGain) {
+      // 独立增益用于背景音乐，也适用于不开放媒体元素音量的浏览器。
+      musicGain = ctx.createGain();
+      ctx.createMediaElementSource(musicTrack).connect(musicGain).connect(ctx.destination);
+    }
+    musicGain.gain.value = musicVolume;
+  } else {
+    musicTrack.volume = musicVolume;
+  }
+  if (musicTrack.paused) void musicTrack.play().catch(() => {});
 }
 
 function sfxTone(ctx, { type = "sine", from, to = from, duration, delay = 0, gain = 0.16 }) {
@@ -1187,12 +1290,14 @@ const sfxVoices = {
   }
 };
 
-// 卡牌配音文件，缺失时回退到合成提示音。
-const sfxFiles = new Set([
-  "slash", "jink", "peach", "duel", "ex_nihilo", "snatch", "dismantlement", "collateral", "nullification",
+// 有人声的卡牌按出牌武将的性别选录音。
+const spokenCards = new Set([
+  "slash", "fire_slash", "thunder_slash", "jink", "analeptic", "duel", "fire_attack",
+  "ex_nihilo", "snatch", "dismantlement", "collateral", "nullification",
   "amazing_grace", "god_salvation", "savage_assault", "archery_attack", "iron_chain", "indulgence",
-  "lightning", "supply_shortage", "equip"
+  "lightning", "supply_shortage"
 ]);
+const cardSoundRoot = "/assets/sfx/cards/";
 const sfxClips = new Map();
 const sfxMissing = new Set();
 const generalVoiceRoot = "/assets/sfx/generals/";
@@ -1225,7 +1330,7 @@ function playNextGeneralVoice() {
   void clip.play()?.catch(finish);
 }
 
-async function playGeneralVoice(role, skill, fallbackCard) {
+async function playGeneralVoice(role, skill, fallbackCard, gender) {
   if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
   const generation = generalVoiceGeneration;
   generalVoiceCatalog ??= fetch(`${generalVoiceRoot}voices.json`, { cache: "no-cache" })
@@ -1241,17 +1346,17 @@ async function playGeneralVoice(role, skill, fallbackCard) {
     generalVoiceQueue.push(`${generalVoiceRoot}${speaker}/${file}`);
     playNextGeneralVoice();
   } else if (fallbackCard) {
-    playSfx(fallbackCard);
+    playSfx(fallbackCard, gender);
   }
 }
 
-function playSfxClip(kind) {
-  let clip = sfxClips.get(kind);
+function playSfxClip(source) {
+  let clip = sfxClips.get(source);
   if (!clip) {
-    clip = new Audio(`/assets/sfx/${kind}.mp3`);
+    clip = new Audio(source);
     clip.preload = "auto";
-    clip.addEventListener("error", () => sfxMissing.add(kind), { once: true });
-    sfxClips.set(kind, clip);
+    clip.addEventListener("error", () => sfxMissing.add(source), { once: true });
+    sfxClips.set(source, clip);
   }
   clip.volume = sfxPrefs.volume;
   clip.currentTime = 0;
@@ -1259,10 +1364,14 @@ function playSfxClip(kind) {
   if (started) started.catch(() => {});
 }
 
-function playSfx(kind) {
+function playSfx(kind, gender) {
   if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
-  if (!generalVoiceClip && sfxFiles.has(kind) && !sfxMissing.has(kind)) {
-    playSfxClip(kind);
+  let source = "";
+  if (kind === "equip") source = "/assets/sfx/equip.mp3";
+  else if (kind === "peach") source = `${cardSoundRoot}peach.ogg`;
+  else if ((gender === "male" || gender === "female") && spokenCards.has(kind)) source = `${cardSoundRoot}${gender}/${kind}.ogg`;
+  if (!generalVoiceClip && source && !sfxMissing.has(source)) {
+    playSfxClip(source);
     return;
   }
   const ctx = sfxAudio();
@@ -1273,6 +1382,13 @@ function playSfx(kind) {
 // 浏览器要求先有用户操作才能出声，首次交互时解锁音频。
 for (const type of ["pointerdown", "keydown"]) {
   window.addEventListener(type, () => { if (sfxPrefs.enabled) sfxAudio(); }, { once: true });
+}
+for (const type of ["click", "keydown"]) {
+  window.addEventListener(type, (event) => {
+    if (!event.isTrusted) return;
+    musicActivated = true;
+    if (musicTrack.paused || (audioContext && audioContext.state !== "running")) syncMusic();
+  });
 }
 
 function typeClass(info) {
@@ -1308,6 +1424,7 @@ function tableRect(node) {
 }
 
 function showHeroTip(info, anchor) {
+  clearTimeout(heroTipHideTimer);
   const tip = $("hero-tip");
   const role = roles.get(info.role);
   tip.replaceChildren();
@@ -1315,17 +1432,23 @@ function showHeroTip(info, anchor) {
   if (role) {
     tip.append(element("p", "tip-meta", `${kingdomNames[role.kingdom]} · ${role.hp} 点体力`));
     if (info.maxHp) tip.append(element("p", "tip-meta", `${info.name} · 体力 ${info.hp}/${info.maxHp} · 手牌 ${info.handCount}`));
-    for (const skill of role.skills) {
+    const skills = info.skills ?? role.skills;
+    for (const skill of skills) {
       const box = element("div", "tip-skill");
       box.append(element("strong", "", skill.name), element("p", "", skill.text));
       tip.append(box);
     }
+    if (skills.length === 0) tip.append(element("p", "tip-empty", "当前没有生效的武将技能"));
   } else {
     tip.append(element("p", "tip-empty", `${info.name} 尚未揭晓武将`));
   }
   tip.style.left = "-9999px";
   tip.style.top = "0px";
   tip.hidden = false;
+  tip.scrollTop = 0;
+  const scrollable = tip.scrollHeight > tip.clientHeight;
+  tip.classList.toggle("scrollable", scrollable);
+  tip.tabIndex = scrollable ? 0 : -1;
   const rect = tableRect(anchor);
   const size = tableRect(tip);
   const rotated = document.documentElement.classList.contains("table-rotated");
@@ -1342,6 +1465,7 @@ function showHeroTip(info, anchor) {
 }
 
 function hideHeroTip() {
+  clearTimeout(heroTipHideTimer);
   $("hero-tip").hidden = true;
 }
 
@@ -1352,26 +1476,54 @@ function delayedShort(kind) {
 function showPileDialog(seat, kind) {
   const dialog = $("pile-dialog");
   const owner = room?.seats?.find((info) => info.seat === seat);
-  const list = owner?.[kind];
+  const pile = owner?.piles?.find((item) => item.id === kind);
+  const selecting = kind === "ni" && room?.responding && room.pendingDeclared === "xiansi-slash" && room.pendingAimSeat === seat;
+  const list = selecting ? room.promptPool : pile?.cards;
   if (!list?.length) {
     dialog.close();
     return;
   }
-  const books = kind === "shuCards";
+  const samePile = dialog.open && dialog.dataset.seat === String(seat) && dialog.dataset.kind === kind && dialog.dataset.selecting === String(selecting);
+  const locked = busy || playingEffects();
+  const canStart = kind === "ni" && room.skills?.some((skill) => skill.id === "xiansi-slash" && skill.eligibleTargets?.includes(seat));
+  const name = seatName(seat);
+  const box = $("pile-list");
+  const scroll = samePile ? box.scrollTop : 0;
+  const focusID = samePile ? document.activeElement?.dataset.pileCard : null;
   dialog.dataset.seat = seat;
   dialog.dataset.kind = kind;
-  $("pile-heading").textContent = `${seatName(seat)}的「${seatPileNames[kind]}」 · ${list.length} 张`;
-  const box = $("pile-list");
+  dialog.dataset.selecting = String(selecting);
+  $("pile-heading").textContent = selecting ? `陷嗣出杀 · ${name}` : `${name}的「${pile.name}」 · ${list.length} 张`;
+  $("pile-prompt").hidden = !selecting;
+  $("pile-prompt").textContent = selecting ? `选择两张「逆」，视为对${name}使用【杀】。已选 ${skillCards.size}/2。` : "";
+  $("close-pile").textContent = selecting ? "取消" : "关闭";
+  $("close-pile").disabled = selecting && locked;
+  $("pile-actions").hidden = !selecting && !canStart;
+  $("pile-attack").textContent = selecting ? "确认出杀" : "陷嗣出杀";
+  $("pile-attack").disabled = locked || (selecting ? skillCards.size !== 2 : !canStart);
   box.replaceChildren();
-  box.classList.toggle("book-pile", books);
   for (const item of list) {
     const info = cards.get(item.kind);
     const suitAndRank = `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`;
-    if (books && info) {
-      const face = element("div", `played-card ${typeClass(info)} ${info.id}`);
-      face.setAttribute("role", "img");
+    if (info) {
+      const face = element(selecting ? "button" : "div", `played-card ${typeClass(info)} ${info.id}`);
       face.setAttribute("aria-label", `${info.name} ${suitAndRank}`);
       face.append(...buildCardFace(info, { suit: item.suit, rank: item.rank, showCorner: true }));
+      if (selecting) {
+        const picked = skillCards.has(item.id);
+        face.type = "button";
+        face.dataset.pileCard = item.id;
+        face.disabled = locked || (!picked && skillCards.size === 2);
+        face.classList.toggle("selected", picked);
+        face.setAttribute("aria-pressed", String(picked));
+        face.addEventListener("click", () => {
+          if (skillCards.has(item.id)) skillCards.delete(item.id);
+          else if (skillCards.size < 2) skillCards.add(item.id);
+          showPileDialog(seat, kind);
+        });
+      } else {
+        face.setAttribute("role", "img");
+      }
       box.append(face);
       continue;
     }
@@ -1385,6 +1537,46 @@ function showPileDialog(seat, kind) {
     box.append(row);
   }
   if (!dialog.open) dialog.showModal();
+  box.scrollTop = scroll;
+  if (focusID) box.querySelector(`[data-pile-card="${focusID}"]`)?.focus({ preventScroll: true });
+}
+
+function showIncarnationDialog() {
+  const dialog = $("incarnation-dialog");
+  const { role, incarnations, incarnationSkill, skills } = room.you;
+  if (!incarnations?.length) {
+    dialog.close();
+    return;
+  }
+  hideHeroTip();
+  const activeSkill = skills?.find((skill) => skill.id === incarnationSkill);
+  const activeRole = room.seats.find((seat) => seat.isYou)?.incarnationRole;
+  $("incarnation-heading").textContent = `${roles.get(role)?.name ?? "你的"}化身 · ${incarnations.length} 张`;
+  $("incarnation-current").textContent = activeSkill ? `当前获得 · ${activeSkill.name}` : incarnationSkill ? "当前化身技能暂时失效" : "当前尚未获得化身技能";
+  const list = $("incarnation-list");
+  const scroll = dialog.open ? list.scrollTop : 0;
+  list.replaceChildren();
+  for (const incarnation of incarnations) {
+    const general = roles.get(incarnation.role);
+    const entry = element("section", "incarnation-entry");
+    const detail = element("div", "incarnation-detail");
+    const current = activeRole === incarnation.role;
+    detail.append(element("h3", "", `${general?.name ?? "武将资料暂缺"}${current ? " · 当前化身" : ""}`));
+    if (incarnation.skills?.length) {
+      for (const skill of incarnation.skills) {
+        const row = element("div", "incarnation-skill");
+        row.append(element("strong", "", skill.name), element("p", "", skill.text));
+        detail.append(row);
+      }
+    } else {
+      detail.append(element("p", "", "无可继承技能"));
+    }
+    if (general) entry.append(heroPortrait(general));
+    entry.append(detail);
+    list.append(entry);
+  }
+  if (!dialog.open) dialog.showModal();
+  list.scrollTop = scroll;
 }
 
 function showSkinDialog(role, current) {
@@ -1445,6 +1637,52 @@ function renderPlayedCards(event, { flip = false, quiet = false } = {}) {
     if (animate) played.classList.add(flip ? "judge-card" : "pop");
     board.append(played);
   }
+}
+
+function renderGracePool(faces, canPick = false) {
+  const row = $("grace-pool");
+  if (faces && (faces.length !== row.childElementCount ||
+    faces.some((face, i) => String(face.id ?? "") !== row.children[i].dataset.cardId))) {
+    row.replaceChildren();
+    row.style.setProperty("--grace-slots", Math.max(1, faces.length));
+    for (const [i, face] of faces.entries()) {
+      const info = cards.get(face.kind);
+      if (!info) continue;
+      const button = element("button", `played-card ${typeClass(info)} ${info.id}`);
+      button.type = "button";
+      button.dataset.cardId = face.id ?? "";
+      button.dataset.face = `${face.kind}:${face.suit}:${face.rank}`;
+      button.style.gridColumn = String(i + 1);
+      button.title = `${info.name} · ${suitNames[face.suit] ?? ""}${rankNames[face.rank] ?? ""}`;
+      button.setAttribute("aria-label", button.title);
+      button.append(...buildCardFace(info, { suit: face.suit, rank: face.rank, showCorner: true }));
+      button.addEventListener("click", () => action("grace", { cardId: face.id }));
+      row.append(button);
+    }
+  }
+  for (const button of row.children) button.disabled = !canPick || !button.dataset.cardId;
+}
+
+function flyGraceCard(picked, target, duration) {
+  const fx = $("combat-fx");
+  const bounds = tableRect(fx);
+  const from = tableRect(picked);
+  const to = tableRect(target);
+  const dx = to.left + to.width / 2 - from.left - from.width / 2;
+  const dy = to.top + to.height / 2 - from.top - from.height / 2;
+  const face = element("div", `${picked.className} grace-flight`);
+  face.style.left = `${from.left - bounds.left}px`;
+  face.style.top = `${from.top - bounds.top}px`;
+  face.style.setProperty("--shown-card-width", `${from.width}px`);
+  face.append(...picked.cloneNode(true).children);
+  fx.append(face);
+  const flight = face.animate([
+    { transform: "none", opacity: 1 },
+    { transform: `translate(${dx * .52}px, ${dy * .52 - 18}px) rotate(-6deg) scale(1.08)`, opacity: 1, offset: .54 },
+    { transform: `translate(${dx}px, ${dy}px) scale(.52)`, opacity: 0 }
+  ], { duration, easing: "cubic-bezier(.28,.2,.24,1)", fill: "forwards" });
+  cardFlights.push(flight);
+  flight.onfinish = () => face.remove();
 }
 
 function flyToCenter(origin) {
@@ -1590,6 +1828,7 @@ function animateCombat() {
   const sourceSkill = skill ? `「${skill}」` : "";
   const count = event.count ?? 1;
   const slot = $("played-cards");
+  const gracePool = $("grace-pool");
   const deck = $("round-badge-pile");
   const fx = $("combat-fx");
   const calm = reducedMotion.matches;
@@ -1597,6 +1836,7 @@ function animateCombat() {
   let detail = "";
   fx.replaceChildren();
   for (const flight of cardFlights.splice(0)) flight.cancel();
+  if (gracePool.childElementCount && slot.childElementCount) renderPlayedCards(null);
 
   switch (event.type) {
     case "opening-draw":
@@ -1620,6 +1860,7 @@ function animateCombat() {
       break;
     case "discard":
       message = event.detail === "重铸" ? `${sourceName} 重铸了${name}`
+        : event.detail === "移去「逆」" ? `${sourceName} 移去了${targetName}的 ${count} 张「逆」`
         : src !== dst ? `${sourceName} 弃置了 ${targetName} 的${name || ` ${count} 张牌`}`
         : `${sourceName} 弃置了${name || ` ${count} 张牌`}`;
       detail = sourceSkill;
@@ -1629,9 +1870,22 @@ function animateCombat() {
       break;
     case "give":
     case "take":
+      if (event.type === "take" && event.against === "amazing_grace") {
+        message = `${targetName} 选取了${name}`;
+        detail = `${suitNames[event.suit] ?? ""}${rankNames[event.rank] ?? ""}`;
+        const picked = [...gracePool.children].find((button) => event.cardId && button.dataset.cardId
+          ? Number(button.dataset.cardId) === event.cardId
+          : button.dataset.face === `${event.card}:${event.suit}:${event.rank}`);
+        const flightDuration = Math.min(940, duration * .72);
+        const flying = picked && targetCard && !calm;
+        if (flying) flyGraceCard(picked, targetCard, flightDuration);
+        picked?.remove();
+        markCombatSeat(dst, "收下选牌", "draw", null, flying ? flightDuration - 100 : 0);
+        break;
+      }
       if (event.type === "take") {
-        message = `${targetName} ${event.against === "amazing_grace" ? "选取了" : "获得了"}${name}`;
-      } else if (event.skill === "rende" || event.skill === "qingjian") {
+        message = `${targetName} 获得了${name}`;
+      } else if (event.skill === "rende" || event.skill === "qingjian" || event.skill === "haoshi") {
         message = `${sourceName} 交给 ${targetName} ${count} 张牌`;
       } else {
         message = `${targetName} 获得了 ${sourceName} 的${name || ` ${count} 张牌`}`;
@@ -1645,6 +1899,12 @@ function animateCombat() {
       message = `${name} · ${targetName}`;
       detail = event.detail ?? (event.card === "savage_assault" ? "打出「杀」或承受伤害"
         : event.card === "archery_attack" ? "打出「闪」或承受伤害" : "开始结算");
+      if (event.card === "amazing_grace" && gracePool.childElementCount) {
+        message = `${targetName} 选牌`;
+        detail = "";
+        markCombatSeat(dst, "选牌", "target", tableRect(gracePool));
+        break;
+      }
       if (event.cards?.length || (card && event.rank > 0)) renderPlayedCards(event, { quiet: true });
       const hostile = event.card === "savage_assault" || event.card === "archery_attack";
       markCombatSeat(dst, event.detail || "结算", hostile ? "attack" : "target", card ? tableRect(slot) : null);
@@ -1680,8 +1940,15 @@ function animateCombat() {
       break;
     case "pool":
       message = `${sourceName} 为${name}亮出了 ${count} 张牌`;
-      if (event.cards?.length) renderPlayedCards(event);
+      if (event.card === "amazing_grace") {
+        renderPlayedCards(null);
+        renderGracePool(event.cards ?? []);
+      } else if (event.cards?.length) renderPlayedCards(event);
       markCombatSeat(src, "亮牌", "source");
+      break;
+    case "grace-clear":
+      renderGracePool([]);
+      message = `「五谷丰登」剩余 ${count} 张牌进入弃牌堆`;
       break;
     case "judge":
     case "replace":
@@ -1751,8 +2018,11 @@ function animateCombat() {
       }
       if (card && !declaration) {
         const kind = equip ? "equip" : card.id;
-        if (event.voiceRole) void playGeneralVoice(event.voiceRole, event.skill, kind);
-        else playSfx(kind);
+        const sourceSeat = room?.seats?.find((seat) => seat.seat === src);
+        const effectiveRole = (!sourceSeat?.broken && sourceSeat?.incarnationRole) || sourceSeat?.role;
+        const gender = event.voiceGender ?? roles.get(effectiveRole)?.gender;
+        if (event.voiceRole) void playGeneralVoice(event.voiceRole, event.skill, kind, gender);
+        else playSfx(kind, gender);
       }
       if (defensive || declaration) {
         markCombatSeat(src, declaration ? "声明" : "响应", tone, null, 260);
@@ -1812,6 +2082,12 @@ function renderRoundBadge() {
     hulaoStatus.textContent = `${phase} · 洗牌 ${Math.min(2, hulao.reshuffles)}/2 · ${hulao.rallyUsed ? "救援已用" : "可救回一人"}`;
   }
 }
+
+setInterval(() => {
+  const clock = $("play-clock");
+  clock.hidden = playDueAt === null || playingEffects();
+  if (!clock.hidden) clock.textContent = `出牌 ${Math.max(0, Math.ceil((playDueAt - performance.now()) / 1000))} 秒`;
+}, 250);
 
 function renderTable() {
   const done = room.phase === "finished";
@@ -1890,7 +2166,7 @@ function renderTable() {
           note = "可用牌或限定技自救。放弃本次自救会保留限定技次数。";
         } else note = "使用合规的桃或酒自救，或放弃自救。";
       }
-      if (room.pendingKind === "grace") note = "从亮出的牌中选择一张。";
+      if (room.pendingKind === "grace") note = "点击桌面上的一张亮牌。";
       if (room.pendingKind === "double_sword") note = "弃置一张手牌，或让对方摸一张牌。";
       if (room.pendingKind === "double-sword-invoke") note = `可令 ${seatName(room.pendingAimSeat)} 弃一张手牌或让你摸一张牌。`;
       if (room.pendingKind === "blade") note = `选一张可当杀的牌，追击 ${seatName(room.pendingAimSeat)}。`;
@@ -1905,7 +2181,8 @@ function renderTable() {
     }
     if (room.autoPass) note = "正在自动跳过本次响应。";
   } else if (room.pending) {
-    title = `等待 ${seatName(room.pendingTargetSeat) || "对手"} 响应`;
+    const responder = seatName(room.pendingTargetSeat) || "对手";
+    title = room.pendingKind === "grace" ? `等待 ${responder} 选牌` : `等待 ${responder} 响应`;
     note = responseTitle ?? "对方正在响应。";
   } else if (room.you.dead) {
     title = "你已阵亡";
@@ -2053,19 +2330,18 @@ function renderHand() {
   if (focusedCard) hand.querySelector(`[data-card-id="${focusedCard}"]`)?.focus({ preventScroll: true });
 }
 
-function renderCardPicker() {
+function renderCardPicker(selectingNi) {
   const box = $("grace-pick");
   const cardsBox = $("grace-cards");
   const area = room.responding && room.areaPick;
   const showRevealed = room.pendingKind === "gongxin" && room.responding;
   const skillPool = room.responding && room.promptPool?.length;
-  const pool = skillPool ? room.promptPool : showRevealed ? room.revealedHand ?? []
-    : room.pendingKind === "grace" && room.responding ? room.gracePool ?? [] : [];
+  const pool = skillPool ? room.promptPool : showRevealed ? room.revealedHand ?? [] : [];
   const opening = box.hidden;
   const locked = busy || playingEffects();
   const focusedChoice = document.activeElement?.dataset.areaChoice;
   const scroll = box.scrollLeft;
-  box.hidden = Boolean(room.autoPass) || playingEffects() || (!area && pool.length === 0);
+  box.hidden = selectingNi || Boolean(room.autoPass) || playingEffects() || (!area && pool.length === 0);
   box.setAttribute("aria-label", showRevealed ? "仅你可见的目标手牌" : "可选牌");
   cardsBox.replaceChildren();
   if (box.hidden) return;
@@ -2109,7 +2385,7 @@ function renderCardPicker() {
             if (!selectedSkill && usableSkills.length === 1) selectedSkill = usableSkills[0];
             toggleSkillCard(c.id);
           });
-        } else button.addEventListener("click", () => action("grace", { cardId: c.id }));
+        }
       }
       button.dataset.cardId = c.id;
       button.append(...buildCardFace(info, { suit: c.suit, rank: c.rank }));
@@ -2132,33 +2408,51 @@ function renderCardPicker() {
 function renderMatch() {
   const done = room.phase === "finished";
   const actionsLocked = busy || playingEffects();
+  const graceResolving = actionsLocked && !room.pending && $("grace-pool").childElementCount > 0;
   document.querySelector(".hand-dock").hidden = false;
-  const active = room.phase === "playing" && room.yourTurn && !room.pending && !room.you.dead && !activeAutoPass;
+  const active = room.phase === "playing" && room.yourTurn && !room.pending && !room.you.dead && !activeAutoPass && !graceResolving;
   const responding = !done && room.responding && !room.autoPass && !activeAutoPass;
+  const selectingNi = responding && room.pendingDeclared === "xiansi-slash";
   const choosingDirection = Boolean(areaMove);
   const fireChoice = responding && room.pendingKind === "prompt" ? fireAttackChoices.get(room.pendingDeclared) : "";
+  const haoshiGiving = responding && room.pendingDeclared === "haoshi-give";
+  const discardPrompt = responding && room.pendingKind === "prompt" && ["yongsi", "hand-discard"].includes(room.pendingDeclared);
   if (selectedSkill && !(room.skills ?? []).some((skill) => skill.id === selectedSkill.id && skill.choice === selectedSkill.choice)) {
     selectedSkill = null;
     skillCards.clear();
   }
+  if (discardPrompt) selectedSkill = room.skills?.[0] ?? null;
   renderTopbar();
   renderSeats();
   renderEquipment();
   renderTable();
+  if (playingEffects()) {
+    renderGracePool(null);
+  } else {
+    renderGracePool(room.gracePool ?? [], responding && room.pendingKind === "grace" && !actionsLocked);
+    if (room.gracePool?.length && $("played-cards").childElementCount) renderPlayedCards(null);
+  }
 
   const skillArea = $("skills");
   const skillScroll = skillArea.scrollTop;
   skillArea.replaceChildren();
-  const availableSkills = !discarding && !done && !choosingDirection && !room.autoPass && !activeAutoPass ? room.skills ?? [] : [];
+  const ownSkills = room.you.skills ?? [];
+  const listedSkills = new Set();
+  const availableSkills = !discarding && !done && !choosingDirection && !room.autoPass && !activeAutoPass && !graceResolving ? room.skills ?? [] : [];
   for (const skill of availableSkills) {
-    if ((room.areaPick && skill.id === "area-pick") || (fireChoice && skill.id === "prompt")) continue;
+    if ((room.areaPick && skill.id === "area-pick") || ((fireChoice || selectingNi) && skill.id === "prompt")) continue;
     const activeSkill = selectedSkill?.id === skill.id && selectedSkill?.choice === skill.choice;
+    if (haoshiGiving && activeSkill) continue;
+    const promptSkill = skill.id === "prompt" ? ownSkills.find((item) => item.name === room.promptName) : null;
+    listedSkills.add(promptSkill?.id ?? skill.id);
     const countHint = skill.max > (skill.min ?? 0)
-      ? `（选 ${skill.min ?? 0} 至 ${skill.max} 张）`
-      : skill.cards ? `（选 ${skill.cards} 张）` : "";
-    const button = element("button", `action-btn skill-btn${activeSkill ? " active" : ""}`, `${skill.name}${countHint}`);
+      ? `选 ${skill.min ?? 0}–${skill.max} 张`
+      : skill.cards ? `选 ${skill.cards} 张` : "";
+    const name = promptSkill && !skill.choice ? promptSkill.name : skill.name;
+    const button = element("button", `skill-btn${activeSkill ? " active" : ""}`, name);
+    if (countHint) button.append(element("span", "skill-card-count", countHint));
     button.type = "button";
-    button.disabled = actionsLocked;
+    button.disabled = actionsLocked || discardPrompt;
     button.title = skill.text;
     button.setAttribute("aria-pressed", String(activeSkill));
     button.addEventListener("click", () => {
@@ -2186,10 +2480,18 @@ function renderMatch() {
     });
     skillArea.append(button);
   }
+  for (const skill of ownSkills) {
+    if (listedSkills.has(skill.id)) continue;
+    const button = element("button", "skill-btn", skill.name);
+    button.type = "button";
+    button.disabled = true;
+    button.title = `${skill.text}\n当前不可主动发动`;
+    skillArea.append(button);
+  }
   skillArea.scrollTop = skillScroll;
 
   const cardSelection = targeting?.type === "card" && (targeting.targetCount > 1 || targeting.canRecast);
-  $("confirm-skill").textContent = targeting?.canRecast ? (targeting.selectedTargets.length ? "使用" : "重铸") : fireChoice ? `确认${fireChoice}` : "确定";
+  $("confirm-skill").textContent = discardPrompt ? "确认弃牌" : targeting?.canRecast ? (targeting.selectedTargets.length ? "使用" : "重铸") : fireChoice ? `确认${fireChoice}` : haoshiGiving ? "交牌" : "确定";
   $("confirm-skill").hidden = choosingDirection || !selectedSkill && !cardSelection;
   $("confirm-skill").disabled = actionsLocked || (cardSelection
     ? targeting.selectedTargets.length < (targeting.minTargets ?? targeting.targetCount)
@@ -2200,7 +2502,7 @@ function renderMatch() {
   $("end-turn").disabled = actionsLocked;
   $("end-turn").textContent = room.earlyPlay ? "结束当先" : "结束";
   $("end-turn").setAttribute("aria-label", room.earlyPlay ? "结束当先，进入准备阶段" : "结束回合");
-  $("accept-hit").hidden = !responding ||
+  $("accept-hit").hidden = !responding || selectingNi ||
     (["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick", "area-pick"].includes(room.pendingKind) && room.pendingDeclared !== "pojun") ||
     (room.pendingKind === "prompt" && !room.promptSkip);
   $("accept-hit").disabled = actionsLocked;
@@ -2229,7 +2531,7 @@ function renderMatch() {
     $("direction-" + direction).hidden = !choosingDirection;
     $("direction-" + direction).disabled = actionsLocked;
   }
-  $("cancel-target").hidden = !targeting && !selectedSkill && !choosingDirection;
+  $("cancel-target").hidden = discardPrompt || (!targeting && !selectedSkill && !choosingDirection);
   $("cancel-target").disabled = busy;
   $("surrender").hidden = done || (Boolean(room.hulao) && !room.isHost);
   $("surrender").disabled = busy || Boolean(room.debugPausedAt) || (room.you.dead && !room.hulao);
@@ -2241,7 +2543,13 @@ function renderMatch() {
   $("target-hint").hidden = !targeting;
   $("hand").classList.toggle("locked", done || (Boolean(room.debugPausedAt) && !active && !responding) || Boolean(room.you.dead));
   renderHand();
-  renderCardPicker();
+  renderCardPicker(selectingNi);
+  const pileDialog = $("pile-dialog");
+  if (selectingNi && !actionsLocked) showPileDialog(room.pendingAimSeat, "ni");
+  else if (pileDialog.open) {
+    if (!selectingNi && pileDialog.dataset.selecting === "true") pileDialog.close();
+    else showPileDialog(Number(pileDialog.dataset.seat), pileDialog.dataset.kind);
+  }
   renderLogPanel();
   renderResult(done && !playingEffects());
 }
@@ -2330,6 +2638,10 @@ function renderResult(done) {
 }
 
 function sendSkill(skill, cardIds) {
+  if (skill.id === "xiansi-slash" && skill.eligibleTargets?.length === 1) {
+    action("skill", { skill: skill.id, target: skill.eligibleTargets[0] });
+    return;
+  }
   const convertsCard = ["qice", "taoluan", "jiaozhao-use"].includes(skill.id);
   if (skill.aim) {
     beginTarget({ type: "skill", skill: skill.id, choice: skill.choice, cardIds, targetCount: skill.targets ?? 1,
@@ -2540,7 +2852,8 @@ async function loadMatchSteps(id, after = 0) {
       const { seat, action, input } = step.command;
       const actor = seat >= 0 ? `${seat + 1} 号位` : "系统";
       detail.append(element("summary", "", `${step.revision} · ${actor} ${matchActions[action] ?? action} · ${matchTime.format(step.recordedAt)}`));
-      if (input?.role) detail.append(element("p", "", `武将 ${roles.get(input.role)?.name ?? input.role}`));
+      const heroIDs = input?.roles?.length ? input.roles : input?.role ? [input.role] : [];
+      if (heroIDs.length) detail.append(element("p", "", `武将 ${heroIDs.map((id) => roles.get(id)?.name ?? id).join("、")}`));
       for (const event of step.events ?? []) {
         if (event.message) detail.append(element("p", "", event.message));
         else if (event.move) {
@@ -2570,26 +2883,21 @@ async function loadMatchSteps(id, after = 0) {
   }
 }
 
-function renderAdminHeroes() {
-  const box = $("admin-hero-list");
-  $("admin-hero-status").textContent = adminHeroesLoading ? "正在读取启停状态…"
-    : adminDisabledHeroes ? "" : "未读取到启停状态，可点击「武将与技能」重试。";
-  const updateButtons = () => {
-    for (const button of box.querySelectorAll(".admin-hero-toggle")) {
-      const id = button.dataset.roleId;
-      const role = roles.get(id);
-      const disabled = adminDisabledHeroes?.has(id);
-      button.disabled = busy || !adminDisabledHeroes;
-      button.textContent = disabled ? "启用" : "停用";
-      button.setAttribute("aria-label", button.textContent + role.name);
-      button.previousElementSibling.textContent = disabled === undefined ? "状态未知" : disabled ? "已停用" : "已启用";
-      button.closest(".admin-hero").classList.toggle("hero-disabled", Boolean(disabled));
+function changeAdminHeroes(ids, enabled) {
+  if (busy || !adminDisabledHeroes || !ids.length) return;
+  const target = ids.length === 1 ? roles.get(ids[0]).name : `所选 ${ids.length} 名武将`;
+  adminHeroesSaving = true;
+  void adminRun(async () => {
+    try {
+      const data = await adminRequest("/api/admin/heroes", "POST", { ids, enabled });
+      adminDisabledHeroes = new Set(data.disabledHeroes);
+    } finally {
+      adminHeroesSaving = false;
     }
-  };
-  if (box.childElementCount) {
-    updateButtons();
-    return;
-  }
+  }, `已${enabled ? "启用" : "停用"}${target}`);
+}
+
+function buildAdminHeroes(box) {
   const groups = new Map();
   for (const role of roles.values()) {
     if (!groups.has(role.pack)) groups.set(role.pack, []);
@@ -2602,10 +2910,12 @@ function renderAdminHeroes() {
   for (const pack of [...groups.keys()].sort((a, b) => rank(a) - rank(b))) {
     const list = groups.get(pack);
     const section = element("section", "admin-pack");
-    section.append(element("h2", "", `${packNames[pack] ?? pack}（${list.length} 名）`));
+    section.dataset.pack = pack;
+    section.append(element("h2", ""));
     const grid = element("div", "admin-hero-grid");
     for (const role of list) {
       const card = element("article", "admin-hero");
+      card.dataset.roleId = role.id;
       const details = element("div", "admin-hero-details");
       details.append(
         element("h3", "", role.name),
@@ -2619,15 +2929,18 @@ function renderAdminHeroes() {
       const toggle = element("button", "pill admin-hero-toggle", "停用");
       toggle.type = "button";
       toggle.dataset.roleId = role.id;
-      toggle.addEventListener("click", () => {
-        if (!adminDisabledHeroes) return;
-        const enabled = adminDisabledHeroes.has(role.id);
-        void adminRun(async () => {
-          const data = await adminRequest(`/api/admin/heroes/${encodeURIComponent(role.id)}`, "POST", { enabled });
-          adminDisabledHeroes = new Set(data.disabledHeroes);
-        }, `已${enabled ? "启用" : "停用"}${role.name}`);
+      toggle.addEventListener("click", () => changeAdminHeroes([role.id], adminDisabledHeroes?.has(role.id)));
+      const check = element("input", "admin-hero-select");
+      check.type = "checkbox";
+      check.setAttribute("aria-label", `勾选${role.name}以停用`);
+      check.addEventListener("change", () => {
+        if (check.checked) selectedHeroIDs.add(role.id);
+        else selectedHeroIDs.delete(role.id);
+        renderAdminHeroes();
       });
-      actions.append(element("span", "admin-meta"), toggle);
+      const select = element("label", "admin-hero-check");
+      select.append(check, "勾选");
+      actions.append(element("span", "admin-meta admin-hero-state"), toggle, select);
       details.append(actions, skills);
       card.append(heroPortrait(role), details);
       grid.append(card);
@@ -2635,7 +2948,63 @@ function renderAdminHeroes() {
     section.append(grid);
     box.append(section);
   }
-  updateButtons();
+}
+
+function renderAdminHeroes() {
+  const box = $("admin-hero-list");
+  if (!box.childElementCount) buildAdminHeroes(box);
+  $("admin-hero-status").textContent = adminHeroesLoading ? "正在读取启停状态…"
+    : adminHeroesSaving ? "正在保存启停状态…"
+    : adminDisabledHeroes ? "" : "未读取到启停状态，可点击「武将与技能」重试。";
+  for (const id of selectedHeroIDs) {
+    if (adminDisabledHeroes?.has(id)) selectedHeroIDs.delete(id);
+  }
+  const query = $("admin-hero-search").value.trim().toLowerCase();
+  const canEdit = !busy && adminDisabledHeroes !== null;
+  let visible = 0;
+  let visibleEligible = 0;
+  let visibleSelected = 0;
+  for (const section of box.children) {
+    let packVisible = 0;
+    for (const card of section.querySelectorAll(".admin-hero")) {
+      const id = card.dataset.roleId;
+      const role = roles.get(id);
+      const disabled = adminDisabledHeroes?.has(id);
+      const selected = selectedHeroIDs.has(id);
+      const matches = role.name.toLowerCase().includes(query) || id.includes(query);
+      card.hidden = !matches;
+      if (matches) {
+        packVisible++;
+        if (disabled === false) visibleEligible++;
+        if (selected) visibleSelected++;
+      }
+      const toggle = card.querySelector(".admin-hero-toggle");
+      toggle.disabled = !canEdit;
+      toggle.textContent = disabled ? "启用" : "停用";
+      toggle.setAttribute("aria-label", toggle.textContent + role.name);
+      card.querySelector(".admin-hero-state").textContent = disabled === undefined ? "状态未知" : disabled ? "已停用" : "已启用";
+      card.classList.toggle("hero-disabled", disabled === true);
+      const check = card.querySelector(".admin-hero-select");
+      check.disabled = !canEdit || disabled === true;
+      check.checked = selected;
+    }
+    section.hidden = packVisible === 0;
+    const pack = section.dataset.pack;
+    section.firstElementChild.textContent = `${packNames[pack] ?? pack}（${packVisible} 名）`;
+    visible += packVisible;
+  }
+  const count = selectedHeroIDs.size;
+  const all = $("admin-hero-select-all");
+  all.disabled = !canEdit || visibleEligible === 0;
+  all.checked = visibleEligible > 0 && visibleSelected === visibleEligible;
+  all.indeterminate = visibleSelected > 0 && !all.checked;
+  const disable = $("admin-hero-disable-selected");
+  disable.textContent = count ? `停用所选（${count}）` : "停用所选";
+  disable.disabled = !canEdit || count === 0;
+  $("admin-hero-clear").hidden = count === 0;
+  $("admin-hero-clear").disabled = busy;
+  const result = visible ? `显示 ${visible} / ${roles.size} 名武将` : "没有匹配的武将。";
+  $("admin-hero-results").textContent = count > visibleSelected ? `${result} · ${count - visibleSelected} 名已选武将在当前结果之外` : result;
 }
 
 function renderAdminUsers() {
@@ -2793,15 +3162,16 @@ function renderSettings() {
     panel.hidden = panel.dataset.tab !== settingsTab;
   }
 
-  const sfxToggle = $("sfx-enabled");
-  const sfxSlider = $("sfx-volume");
-  sfxToggle.checked = sfxPrefs.enabled;
-  sfxSlider.value = String(Math.round(sfxPrefs.volume * 100));
-  sfxSlider.disabled = !sfxPrefs.enabled;
-  const sfxLabel = `${sfxSlider.value}%`;
-  $("sfx-volume-value").value = sfxLabel;
-  sfxSlider.setAttribute("aria-valuetext", sfxLabel);
-  sfxSlider.style.setProperty("--range-fill", `${sfxSlider.value}%`);
+  $("sfx-enabled").checked = sfxPrefs.enabled;
+  $("sfx-volume").disabled = !sfxPrefs.enabled;
+  for (const [id, volume] of [["music-volume", musicVolume], ["sfx-volume", sfxPrefs.volume]]) {
+    const input = $(id);
+    input.value = String(Math.round(volume * 100));
+    const label = `${input.value}%`;
+    $(`${id}-value`).value = label;
+    input.setAttribute("aria-valuetext", label);
+    input.style.setProperty("--range-fill", label);
+  }
 
   const slider = $("ai-delay");
   const delay = slider.valueAsNumber;
@@ -3001,10 +3371,16 @@ for (const tab of document.querySelectorAll("#settings .settings-tabs [role=tab]
     renderSettings();
   });
 }
+$("music-volume").addEventListener("input", (event) => {
+  musicVolume = event.currentTarget.valueAsNumber / 100;
+  syncMusic();
+  saveAudioPrefs();
+  renderSettings();
+});
 $("sfx-enabled").addEventListener("change", (event) => {
   sfxPrefs.enabled = event.currentTarget.checked;
-  saveSfxPrefs();
-  if (sfxPrefs.enabled) playSfx("jink");
+  saveAudioPrefs();
+  if (sfxPrefs.enabled) playSfx("jink", "male");
   else {
     stopGeneralVoices();
     for (const clip of sfxClips.values()) clip.pause();
@@ -3018,12 +3394,12 @@ $("sfx-volume").addEventListener("input", (event) => {
   if (generalVoiceClip) generalVoiceClip.volume = sfxPrefs.volume;
   for (const clip of sfxClips.values()) clip.volume = sfxPrefs.volume;
   if (sfxMaster) sfxMaster.gain.value = sfxPrefs.volume;
-  saveSfxPrefs();
+  saveAudioPrefs();
   renderSettings();
 });
 $("sfx-preview").addEventListener("click", () => {
-  for (const [kind, delay] of [["slash", 0], ["jink", 900], ["peach", 1800], ["duel", 2700]]) {
-    setTimeout(() => playSfx(kind), delay);
+  for (const [index, [kind, gender]] of [["slash", "male"], ["slash", "female"], ["jink", "male"], ["jink", "female"]].entries()) {
+    setTimeout(() => playSfx(kind, gender), index * 900);
   }
 });
 $("toggle-debug").addEventListener("click", () => {
@@ -3117,6 +3493,8 @@ $("open-admin").addEventListener("click", () => {
   adminOpen = true;
   adminTab = "heroes";
   adminPending = null;
+  selectedHeroIDs.clear();
+  $("admin-hero-search").value = "";
   $("admin-hero-list").replaceChildren();
   render();
   $("admin-heading").focus();
@@ -3135,6 +3513,22 @@ $("admin-tab-heroes").addEventListener("click", () => {
   render();
   void loadAdminHeroes();
 });
+$("admin-hero-search").addEventListener("input", renderAdminHeroes);
+$("admin-hero-select-all").addEventListener("change", (event) => {
+  const checked = event.currentTarget.checked;
+  const cards = $("admin-hero-list").querySelectorAll(".admin-hero:not([hidden]):not(.hero-disabled)");
+  for (const card of cards) {
+    if (checked) selectedHeroIDs.add(card.dataset.roleId);
+    else selectedHeroIDs.delete(card.dataset.roleId);
+  }
+  renderAdminHeroes();
+});
+$("admin-hero-clear").addEventListener("click", () => {
+  selectedHeroIDs.clear();
+  renderAdminHeroes();
+  $("admin-hero-search").focus({ preventScroll: true });
+});
+$("admin-hero-disable-selected").addEventListener("click", () => changeAdminHeroes([...selectedHeroIDs], false));
 $("admin-tab-users").addEventListener("click", () => {
   adminTab = "users";
   adminPending = null;
@@ -3226,12 +3620,27 @@ $("confirm-skill").addEventListener("click", () => {
   }
   sendSkill(selectedSkill, [...skillCards]);
 });
+$("pile-attack").addEventListener("click", () => {
+  const { selecting, seat } = $("pile-dialog").dataset;
+  if (selecting === "true") action("skill", { skill: "prompt", cardIds: [...skillCards] });
+  else action("skill", { skill: "xiansi-slash", target: Number(seat) });
+});
+$("close-pile").addEventListener("click", () => {
+  const dialog = $("pile-dialog");
+  if (dialog.dataset.selecting === "true") action("accept");
+  else dialog.close();
+});
+$("pile-dialog").addEventListener("cancel", (event) => {
+  if (event.currentTarget.dataset.selecting !== "true") return;
+  event.preventDefault();
+  if (!$("close-pile").disabled) action("accept");
+});
 $("normal-draw").addEventListener("click", () => action("draw"));
 $("question").addEventListener("click", () => action("question"));
 $("accept-hit").addEventListener("click", () => action("accept"));
 $("skip-trick-nullify").addEventListener("click", () => action("skip-trick-nullify"));
 $("end-turn").addEventListener("click", () => {
-  if (room.earlyPlay || room.hand.length <= room.handLimit) action("end");
+  if (room.earlyPlay || room.yongsiDiscard || room.hand.length <= room.handLimit) action("end");
   else {
     discarding = true;
     renderMatch();
@@ -3315,13 +3724,18 @@ $("arena").addEventListener("keydown", (event) => {
   selectTarget(seat);
 });
 $("cancel-target").addEventListener("click", cancelTargeting);
+$("hero-tip").addEventListener("mouseenter", () => clearTimeout(heroTipHideTimer));
+$("hero-tip").addEventListener("mouseleave", hideHeroTip);
+$("hero-tip").addEventListener("focusout", hideHeroTip);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && (targeting || areaMove) && !settingsOpen && !$("equipment-dialog").open) {
+  if (event.key === "Escape") hideHeroTip();
+  if (event.key === "Escape" && (targeting || areaMove) && !settingsOpen && !document.querySelector("dialog[open]")) {
     event.preventDefault();
     cancelTargeting();
   }
 });
 document.addEventListener("visibilitychange", () => {
+  syncMusic();
   if (document.hidden) return;
   render();
   void syncRoom();

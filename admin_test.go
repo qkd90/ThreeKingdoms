@@ -211,11 +211,16 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 		slices.Contains(state.Choices, botChoice) || slices.Contains(state.Choices, alreadyChosen) {
 		t.Fatal("新开的 3v3 应过滤所有停用武将")
 	}
-	draftChoice := state.Choices[0]
-	heroState(admin, draftChoice, false, http.StatusOK)
-	state = roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
-	if len(state.Choices) != maxHeroChoices || slices.Contains(state.Choices, draftChoice) {
-		t.Fatal("3v3 候选里的停用武将应被替换")
+	draftChoice, secondChoice, keepChoice := state.Choices[0], state.Choices[1], state.Choices[2]
+	if code, body := adminCall(t, admin, host, http.MethodPost, heroPath,
+		map[string]any{"ids": []string{draftChoice, secondChoice}, "enabled": false}); code != http.StatusOK {
+		t.Fatalf("批量停用返回 %d: %+v", code, body)
+	}
+	refreshed = roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
+	if refreshed.Revision != state.Revision+1 || len(refreshed.Choices) != maxHeroChoices ||
+		slices.Contains(refreshed.Choices, draftChoice) || slices.Contains(refreshed.Choices, secondChoice) ||
+		!slices.Contains(refreshed.Choices, keepChoice) {
+		t.Fatalf("批量停用应只刷新一次并保留未停用的候选: %+v", refreshed.Choices)
 	}
 	heroState(admin, humanChoice, true, http.StatusOK)
 	var filename string
@@ -231,9 +236,52 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(disabled, humanChoice) || !slices.Contains(disabled, botChoice) || !slices.Contains(disabled, draftChoice) {
+	if slices.Contains(disabled, humanChoice) || !slices.Contains(disabled, botChoice) || !slices.Contains(disabled, draftChoice) ||
+		!slices.Contains(disabled, secondChoice) || slices.Contains(disabled, keepChoice) {
 		t.Fatalf("重新打开 SQLite 后应保留启停状态: %v", disabled)
 	}
+}
+
+func TestAdminOnlyUpdatesSelectedHeroes(t *testing.T) {
+	host, db := startAdminServer(t, "keeper")
+	admin := adminClient(t, host)
+	guest := adminClient(t, host)
+	adminSignIn(t, admin, host, "keeper", "keeper12345")
+	adminSignIn(t, guest, host, "guest", "guest12345")
+
+	const path = "/api/admin/heroes"
+	post := func(client *http.Client, route string, input any, status int, want ...string) {
+		t.Helper()
+		got, body := adminCall(t, client, host, http.MethodPost, route, input)
+		if got != status {
+			t.Fatalf("%s 返回 %d，预期 %d: %+v", route, got, status, body)
+		}
+		disabled, err := loadDisabledHeroes(t.Context(), db)
+		if err != nil || !slices.Equal(disabled, want) {
+			t.Fatalf("停用名单应为 %v，实际 %v，错误 %v", want, disabled, err)
+		}
+		if got == http.StatusOK {
+			response, ok := body["disabledHeroes"].([]any)
+			if !ok || len(response) != len(want) {
+				t.Fatalf("响应应返回完整停用名单 %v: %+v", want, body)
+			}
+			for i, id := range want {
+				if response[i] != id {
+					t.Fatalf("响应应返回完整停用名单 %v，实际 %v", want, response)
+				}
+			}
+		}
+	}
+	post(admin, path, map[string]any{"ids": []string{"huaxiong"}, "enabled": false}, http.StatusOK, "huaxiong")
+	post(guest, path, map[string]any{"ids": []string{"caocao"}, "enabled": false}, http.StatusForbidden, "huaxiong")
+	post(admin, path, map[string]any{"ids": []string{"caocao", "no_such_hero"}, "enabled": false}, http.StatusNotFound, "huaxiong")
+	post(admin, path, map[string]any{"ids": []string{}, "enabled": false}, http.StatusBadRequest, "huaxiong")
+	post(admin, path+"/caocao", map[string]any{"ids": []string{"guanyu"}, "enabled": false}, http.StatusBadRequest, "huaxiong")
+	batch := map[string]any{"ids": []string{"guanyu", "caocao", "guanyu"}, "enabled": false}
+	post(admin, path, batch, http.StatusOK, "caocao", "guanyu", "huaxiong")
+	post(admin, path, batch, http.StatusOK, "caocao", "guanyu", "huaxiong")
+	post(admin, path, map[string]any{"ids": []string{"huaxiong"}, "enabled": true}, http.StatusOK, "caocao", "guanyu")
+	post(admin, path+"/caocao", map[string]bool{"enabled": true}, http.StatusOK, "guanyu")
 }
 
 func TestHeroCandidatesUseAvailablePool(t *testing.T) {
@@ -279,7 +327,7 @@ func TestHeroCandidatesUseAvailablePool(t *testing.T) {
 	g.Hulao = &hulaoBattle{}
 	g.resetHulaoLobby()
 	g.dealChoices()
-	if g.Players[hulaoBossSeat].Role != hulaoBossRole || slices.Contains(g.availableHeroes(), hulaoBossRole) {
+	if g.Players[hulaoLobbyBossSeat].Role != hulaoBossRole || slices.Contains(g.availableHeroes(), hulaoBossRole) {
 		t.Fatal("吕布应由虎牢关固定安排，联军候选不应含吕布")
 	}
 }

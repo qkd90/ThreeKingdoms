@@ -31,21 +31,38 @@ func TestJieJianxiongDrawsAndTakesDamageCard(t *testing.T) {
 	if g.Players[0].HP != 3 {
 		t.Fatalf("界曹操应受到 1 点伤害: %d", g.Players[0].HP)
 	}
+	if g.Prompt == nil || g.Prompt.Key != "jianxiong_jie2" {
+		t.Fatalf("受到伤害后应询问是否发动界奸雄: %+v", g.Prompt)
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
 	if len(g.Players[0].Hand) != 2 {
 		t.Fatalf("界奸雄应摸一张并获得造成伤害的牌: %d", len(g.Players[0].Hand))
 	}
 }
 
 func TestJieBiyueDrawsTwoWithoutHand(t *testing.T) {
-	g := testRoom("jie_diaochan", "caoren")
+	// 对手用曹操：没有结束阶段的技能询问，回合可以连续结束。
+	g := testRoom("jie_diaochan", "caocao")
 	g.Players[0].Hand = nil
-	g.Deck = []card{testCard("jink", diamond, 2), testCard("peach", heart, 3), testCard("slash", spade, 5)}
-	g.afterTurn(0)
+	for range 8 {
+		g.Deck = append(g.Deck, testCard("jink", diamond, 2))
+	}
+	testApply(t, &g, 0, move{Action: "end"})
+	if g.Prompt == nil || g.Prompt.Key != "biyue_jie2" || g.Prompt.Amount != 2 {
+		t.Fatalf("结束阶段应询问无手牌的界闭月（摸两张）: %+v", g.Prompt)
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
 	if len(g.Players[0].Hand) != 2 {
 		t.Fatalf("无手牌时闭月应摸两张: %d", len(g.Players[0].Hand))
 	}
-	g.afterTurn(0)
-	if len(g.Players[0].Hand) != 3 {
+	testApply(t, &g, 1, move{Action: "end"})
+	testApply(t, &g, 0, move{Action: "end", DiscardID: g.autoDiscardIDs(0)})
+	before := len(g.Players[0].Hand)
+	if g.Prompt == nil || g.Prompt.Key != "biyue_jie2" || g.Prompt.Amount != 1 {
+		t.Fatalf("有手牌时闭月应只摸一张: %+v", g.Prompt)
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
+	if len(g.Players[0].Hand) != before+1 {
 		t.Fatalf("有手牌时闭月应摸一张: %d", len(g.Players[0].Hand))
 	}
 }
@@ -57,7 +74,14 @@ func TestJieLuoshenIgnoresHandLimit(t *testing.T) {
 	g.Players[0].Hand = slices.Clone(regular)
 	obtained := testCard("slash", spade, 7)
 	g.Deck = []card{obtained}
-	g.luoshen(0)
+	g.startTurn(0)
+	if g.Prompt == nil || g.Prompt.Key != "luoshen_jie2" {
+		t.Fatalf("准备阶段应询问是否发动界洛神: %+v", g.Prompt)
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
+	if g.Pending {
+		t.Fatalf("牌堆已空时不应再询问重复洛神: %+v", g.Prompt)
+	}
 	if !slices.Equal(g.Players[0].LuoshenCards, []int{obtained.ID}) || g.handLimitFor(0) != 4 {
 		t.Fatal("仅洛神获得的一张牌不计入手牌上限")
 	}
@@ -78,6 +102,12 @@ func TestJieFankuiTriggersForEachDamagePoint(t *testing.T) {
 	g := testRoom("caoren", "jie_simayi")
 	g.Players[0].Hand = []card{testCard("slash", spade, 7), testCard("peach", heart, 3)}
 	g.damage(0, 1, 2, "skill")
+	for range 2 {
+		if g.Prompt == nil || g.Prompt.Key != "fankui_jie2" {
+			t.Fatalf("每受到 1 点伤害应分别询问界反馈: %+v", g.Prompt)
+		}
+		testApply(t, &g, 1, move{Action: "skill", Skill: promptKind, Choice: jieAlignHandOption})
+	}
 	if len(g.Players[0].Hand) != 0 || len(g.Players[1].Hand) != 2 {
 		t.Fatal("界反馈受到 2 点伤害应分别取得两张牌")
 	}

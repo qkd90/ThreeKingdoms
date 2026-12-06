@@ -18,6 +18,7 @@ const (
 	typeArmor     = "armor"
 	typeHorseUp   = "horse+1"
 	typeHorseDown = "horse-1"
+	typeTreasure  = "treasure"
 )
 
 var cards = []cardInfo{
@@ -64,6 +65,9 @@ var cards = []cardInfo{
 	{ID: "chitu", Name: "赤兔", Type: typeHorseDown, Text: "装备后，你计算与其他角色的距离 -1。"},
 	{ID: "dayuan", Name: "大宛", Type: typeHorseDown, Text: "装备后，你计算与其他角色的距离 -1。"},
 	{ID: "zixing", Name: "紫骍", Type: typeHorseDown, Text: "装备后，你计算与其他角色的距离 -1。"},
+	{ID: "forge_seal", Name: "安军印", Type: typeTreasure, Text: "神工宝物。你的攻击范围增加一点。"},
+	{ID: "forge_case", Name: "工匠匣", Type: typeTreasure, Text: "神工宝物。你的摸牌阶段多摸一张牌。"},
+	{ID: "forge_writ", Name: "辎重牍", Type: typeTreasure, Text: "神工宝物。你的手牌上限增加一点。"},
 }
 
 var suitOrder = map[string]int{"spade": 0, "heart": 1, "club": 2, "diamond": 3}
@@ -204,7 +208,7 @@ func isDelayedKind(kind string) bool {
 
 func isEquipKind(kind string) bool {
 	switch cardByID(kind).Type {
-	case typeWeapon, typeArmor, typeHorseUp, typeHorseDown:
+	case typeWeapon, typeArmor, typeHorseUp, typeHorseDown, typeTreasure:
 		return true
 	}
 	return false

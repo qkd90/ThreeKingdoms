@@ -60,7 +60,7 @@ func simulationLobby(mode string) *room {
 		g.resetHulaoLobby()
 	}
 	for seat := range g.seatCount() {
-		if g.Hulao != nil && seat == hulaoBossSeat {
+		if g.Hulao != nil && seat == hulaoLobbyBossSeat {
 			continue
 		}
 		id := int64(seat + 1)
@@ -86,7 +86,7 @@ func simulateMatch(g *room, pool []string, deck []deckEntry, trial, difficulty i
 	}
 	var lineup [seatLimit]string
 	for seat := range g.seatCount() {
-		if g.Hulao != nil && seat == hulaoBossSeat {
+		if g.Hulao != nil && seat == g.Hulao.bossSeat() {
 			lineup[seat] = hulaoBossRole
 			continue
 		}
@@ -174,10 +174,24 @@ func simulationStateError(g *room, deck []deckEntry) string {
 	}
 	limit := len(deck)
 	seen := make([]bool, limit+1)
+	seenForge := make(map[int]bool, len(g.ForgedCards))
 	count := 0
+	badZone := ""
 	validZone := func(cards []card, judgmentZone bool) bool {
 		for _, c := range cards {
+			if c.ForgedBy != 0 {
+				origin, ok := g.ForgedCards[c.ID]
+				if !ok || c.ID <= forgeCardIDBase || c.ID > forgeCardIDBase+g.ForgeSerial || seenForge[c.ID] ||
+					c.Kind != origin.Kind || c.Suit != origin.Suit || c.Rank != origin.Rank || c.ForgedBy != origin.ForgedBy ||
+					judgmentZone != (c.DelayedAs != "") || judgmentZone && !isDelayedKind(c.delayedKind()) {
+					badZone = fmt.Sprintf("锻造品 ID=%d kind=%s 重复或牌面异常", c.ID, c.Kind)
+					return false
+				}
+				seenForge[c.ID] = true
+				continue
+			}
 			if c.ID <= 0 || c.ID > limit || seen[c.ID] {
+				badZone = fmt.Sprintf("重复或越界的牌 ID=%d kind=%s suit=%s rank=%d", c.ID, c.Kind, c.Suit, c.Rank)
 				return false
 			}
 			if original := deck[c.ID-1]; c.Kind != original.kind || c.Suit != original.suit || c.Rank != original.rank {
@@ -196,13 +210,18 @@ func simulationStateError(g *room, deck []deckEntry) string {
 		exiled = append(exiled, entry.Card)
 	}
 	if !validZone(g.Deck, false) || !validZone(g.Discard, false) || !validZone(g.GracePool, false) || !validZone(exiled, false) ||
+		!validZone(g.WeatherReveals, false) ||
 		g.PendingCard != nil && !validZone([]card{*g.PendingCard}, false) ||
 		g.PindianFromTop && g.PindianCard != nil && !validZone([]card{*g.PindianCard}, false) ||
 		g.Prompt != nil && g.Prompt.PoolOwned && !validZone(g.Prompt.Pool, false) {
-		return "牌堆、弃牌堆或结算区的实体牌重复或牌面异常"
+		return "牌堆、弃牌堆或结算区的实体牌重复或牌面异常：" + badZone
+	}
+	if g.JieGuhuo != nil && g.JieGuhuo.Original != nil && g.JieGuhuo.Original.Card != nil &&
+		!validZone([]card{*g.JieGuhuo.Original.Card}, false) {
+		return "蛊惑期间原响应窗口中的实体牌异常：" + badZone
 	}
 	for _, next := range g.PendingQueue {
-		if next.Kind == finishTrickStep && !validZone(next.PlayedCards, false) {
+		if (next.Kind == finishTrickStep || next.Kind == "qianxun-jie-delayed") && !validZone(next.PlayedCards, false) {
 			return "结算中的锦囊实体牌重复或牌面异常"
 		}
 		if next.SkillPrompt != nil && next.SkillPrompt.PoolOwned && !validZone(next.SkillPrompt.Pool, false) {
@@ -214,17 +233,20 @@ func simulationStateError(g *room, deck []deckEntry) string {
 		if p.HP > p.MaxHP {
 			return "角色体力超过上限"
 		}
-		if p.Dead && len(p.Fields)+len(p.Buqu)+len(p.Chun)+len(p.Ni)+len(p.Kuangbi)+len(p.Shu)+len(p.Huimin) > 0 {
+		if p.Dead && len(p.Fields)+len(p.Buqu)+len(p.Chun)+len(p.Ni)+len(p.Kuangbi)+len(p.Shu)+len(p.Huimin)+len(p.Xuan) > 0 {
 			return "阵亡后武将牌区仍有实体牌"
 		}
 		if !validZone(p.Hand, false) || !validZone(p.equipment(), false) || !validZone(p.Delayed, true) ||
 			!validZone(p.Fields, false) || !validZone(p.Buqu, false) || !validZone(p.Chun, false) ||
-			!validZone(p.Ni, false) || !validZone(p.Kuangbi, false) || !validZone(p.Shu, false) || !validZone(p.Huimin, false) {
+			!validZone(p.Ni, false) || !validZone(p.Kuangbi, false) || !validZone(p.Shu, false) || !validZone(p.Huimin, false) || !validZone(p.Xuan, false) {
 			return "手牌、装备、判定或武将牌区的实体牌重复或牌面异常"
 		}
 	}
 	if count != limit {
 		return fmt.Sprintf("实体牌数量异常：%d/%d（缺 %d）", count, limit, slices.Index(seen[1:limit+1], false)+1)
+	}
+	if len(seenForge) != len(g.ForgedCards) {
+		return fmt.Sprintf("锻造实体牌数量异常：%d/%d", len(seenForge), len(g.ForgedCards))
 	}
 	return ""
 }

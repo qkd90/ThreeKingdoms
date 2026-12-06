@@ -154,6 +154,7 @@ func (g *room) luoying(owner int, cards ...card) {
 	}
 	g.announceSkill(seat, "luoying")
 	g.receiveCards(seat, picked...)
+	g.jieYj1OnLuoying(seat, picked)
 	g.record(fmt.Sprintf("%s 发动「落英」，获得 %d 张梅花牌", g.battleLogName(seat), len(picked)))
 }
 
@@ -198,6 +199,10 @@ func (g *room) qianxi(seat int) {
 
 // 潜袭只限制手牌，装备区的牌仍可用于响应。
 func (g *room) qianxiBlocked(seat int, c card) bool {
+	if packTurnMark(g, seat, "qianxi-jie:"+g.colorOf(seat, c)) &&
+		slices.ContainsFunc(g.Players[seat].Hand, func(hand card) bool { return hand.ID == c.ID }) {
+		return true
+	}
 	p := &g.Players[seat]
 	if p.QianxiTurn != g.TurnNumber+1 {
 		return false
@@ -217,24 +222,19 @@ func (g *room) kingdomCount() int {
 		if !g.alive(i) {
 			continue
 		}
-		if role := roleByID(g.Players[i].Role); role != nil {
+		if role := g.effectiveRole(i); role != nil {
 			seen[role.Kingdom] = true
 		}
 	}
 	return len(seen)
 }
 
-// discardExcess 返回弃牌阶段必须弃置的牌数，含庸肆的强制弃牌。
+// discardExcess 返回超过手牌上限、需要按弃牌阶段规则弃置的手牌数。
 func (g *room) discardExcess(seat int) int {
 	if g.DangxianPlay && g.Turn == seat {
 		return 0
 	}
-	p := &g.Players[seat]
-	excess := max(0, len(p.Hand)-g.handLimitFor(seat))
-	if g.hasSkill(seat, "yongsi") {
-		excess = max(excess, min(g.kingdomCount(), len(p.Hand)))
-	}
-	return excess
+	return max(0, len(g.Players[seat].Hand)-g.handLimitFor(seat))
 }
 
 // 截辎：其他角色跳过摸牌阶段后摸一张牌。
@@ -259,6 +259,10 @@ func (g *room) fenji(seat int) {
 	}
 	for i := range g.seatCount() {
 		if i == seat || !g.alive(i) || !g.hasSkill(i, "fenji") || g.Players[i].HP <= 1 {
+			continue
+		}
+		if g.isComputer(i) && (!g.sameTeam(i, seat) || len(g.Deck)+len(g.Discard) < 2 ||
+			g.Players[i].HP == 2 && (g.Players[seat].HP > 1 || len(g.Players[seat].Hand) > 0)) {
 			continue
 		}
 		g.announceSkill(i, "fenji")

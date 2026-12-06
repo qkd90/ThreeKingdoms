@@ -85,9 +85,10 @@ body {
   --hand-card-width: clamp(40px, calc(var(--table-space-height) * .174), 76px);
   --played-width: clamp(36px, calc(var(--table-space-height) * .18), 82px);
   --log-width: clamp(108px, calc(var(--table-content-width) * .18), 166px);
-  --table-sidebar: max(var(--your-width), var(--field-log-space));
+  --table-sidebar: max(var(--self-width), var(--field-log-space));
   min-width: 0;
 }
+.table-landscape .arena:has(.self-skills:not(:empty)) { --skill-rail-width: clamp(64px, calc(var(--table-content-width) * .12), 96px); }
 
 .table-landscape .arena .arena-field {
   --seat-footer-height: 53px;
@@ -104,6 +105,7 @@ body {
   --table-actions-height: 69px;
 }
 .table-landscape .arena-field:has(.grace-pick:not([hidden])) { --table-actions-height: 126px; }
+.table-landscape .arena:has(#grace-pool:not(:empty), .grace-flight) .arena-field { --grace-table-space: 100px; }
 .table-landscape .arena:where(:not(.three-v-three)) .seats {
   grid-area: 1 / 1 / 2 / -1;
   display: flex;
@@ -120,10 +122,10 @@ body {
   grid-template-areas: "avatar" "meta";
 }
 .table-landscape .arena .seats .seat :is(.seat-avatar, .seat-meta) { width: 100%; }
-.table-landscape .arena.two-v-two .seats .seat:is(.foe-1, .ally) { position: relative; inset: auto; }
 .table-landscape .seat-card { --seal-size: 18px; height: var(--seat-art-height); aspect-ratio: auto; }
 .table-landscape .seats .seat-card {
-  height: min(var(--rival-art-height), max(49px, calc(100cqh - var(--seat-footer-height) - var(--table-actions-height))));
+  height: min(var(--rival-art-height),
+    max(49px, calc(100cqh - var(--seat-footer-height) - max(var(--table-actions-height), var(--grace-table-space, 0px)))));
 }
 .table-landscape .seat-card .portrait img {
   inset: 0; width: 100%; height: 100%; object-position: center 18%;
@@ -174,6 +176,10 @@ body {
 .table-landscape .arena .center-stage {
   grid-area: 2 / 1; align-self: stretch; flex-direction: row; padding: 0; gap: 6px;
 }
+.table-landscape .arena .center-stage:has(> #grace-pool:not(:empty)) {
+  --grace-header-height: clamp(24px, calc(var(--table-space-height) * .092), 48px);
+  gap: 4px 0;
+}
 .table-landscape .arena .center-stage .played-cards {
   --responsive-card-width: min(var(--played-width), max(28px, calc(100cqh * 93 / 130)));
   min-width: 0; max-width: 100%; max-height: 100%; gap: 5px;
@@ -200,7 +206,7 @@ body {
   grid-template-areas: "tools hand";
   align-items: end;
   gap: 3px 8px;
-  padding: 0 calc(var(--table-gutter) + var(--your-width) + 6px) 4px var(--table-gutter);
+  padding: 0 calc(var(--table-gutter) + var(--self-width) + 6px) 4px var(--table-gutter);
 }
 .table-landscape .arena.three-v-three .hand-dock { padding-inline-start: calc(var(--table-gutter) + var(--three-seat-width) + 8px); }
 .table-landscape :is(.player-row, .hand-area) { display: contents; }
@@ -218,8 +224,6 @@ body {
 .table-landscape .turn-actions :is(.action-btn, .pill) {
   min-width: 44px; min-height: 40px; padding: 2px 6px; font-size: 14px;
 }
-.table-landscape .action-skills { max-height: 54px; gap: 4px; }
-.table-landscape .action-skills .skill-btn { padding-inline: 6px; }
 .table-landscape .target-hint { order: 2; font-size: 11px; line-height: 1.2; padding: 2px 4px; }
 .table-landscape .turn-actions :is(.action-btn, .pill),
 .table-landscape .dock-tools .pill { touch-action: manipulation; }
@@ -228,10 +232,15 @@ body {
 .table-landscape .dock-tools .pill { min-height: 36px; padding: 2px 6px; }
 .table-landscape .hand-count { padding-inline: 2px; }
 .table-landscape .hand { min-height: 0; justify-content: safe center; padding: 13px 4px 4px; }
+.table-landscape .arena:has(#grace-pool:not(:empty), .grace-flight) .hand {
+  min-block-size: calc(var(--hand-card-width) * 130 / 93 + 17px);
+}
 .table-landscape #hand { grid-area: hand; }
 .table-landscape .self-zone {
-  position: absolute; inset: auto var(--table-gutter) 4px auto; width: var(--your-width);
+  position: absolute; inset: auto var(--table-gutter) 4px auto; width: var(--self-width);
 }
+.table-landscape .self-skills { max-height: max(122px, calc(var(--seat-art-height) + 26px)); }
+.table-landscape .self-skills .skill-btn { min-height: 36px; }
 .table-landscape .arena .log-panel {
   inset-block: 55px 4px;
   max-height: max(52px, calc(var(--table-space-height) - var(--seat-art-height) - 117px));
@@ -273,6 +282,7 @@ body {
 .table-landscape .dialog-top { margin-bottom: 6px; }
 .table-landscape .dialog-top h2 { font-size: 20px; }
 .table-landscape .dialog-actions { margin-top: 8px; }
+.table-landscape .incarnation-list { max-height: min(390px, calc(var(--usable-table-height) - 105px)); }
 .table-landscape dialog {
   width: min(640px, calc(var(--table-width) - var(--safe-left) - var(--safe-right) - 16px));
   max-height: calc(var(--usable-table-height) - 16px);

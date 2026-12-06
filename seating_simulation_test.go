@@ -29,7 +29,7 @@ func seatingSimLobby(mode string) *room {
 		g.resetHulaoLobby()
 	}
 	for seat := range g.seatCount() {
-		if g.Hulao != nil && seat == hulaoBossSeat {
+		if g.Hulao != nil && seat == hulaoLobbyBossSeat {
 			continue
 		}
 		id := int64(seat + 1)
@@ -70,14 +70,15 @@ func seatRuleProblem(g *room, lobby map[string]int) string {
 			return fmt.Sprintf("%s 原属 %d 方，坐在 %d 号位，现属 %d 方", p.Name, lobby[p.Name], seat+1, g.teamIndex(seat))
 		}
 	}
-	if g.Hulao != nil && !g.isComputer(hulaoBossSeat) {
-		return "吕布应固定在末席"
+	boss := g.Hulao.bossSeat()
+	if g.Hulao != nil && (boss != hulaoBattleBossSeat || !g.isComputer(boss)) {
+		return "吕布应固定在二号位"
 	}
 	// 基础距离沿存活座位取较短一侧，两个方向计算的结果应一致。
 	n := g.seatCount()
 	for a := range n {
 		for b := range a {
-			if !g.alive(a) || !g.alive(b) || g.Hulao != nil && (a == hulaoBossSeat || b == hulaoBossSeat) {
+			if !g.alive(a) || !g.alive(b) || g.Hulao != nil && (a == boss || b == boss) {
 				continue
 			}
 			shortest := n
@@ -100,23 +101,7 @@ func seatRuleProblem(g *room, lobby map[string]int) string {
 
 // simTurn 记录行动前的回合，用于核对回合结束后的交接。
 type simTurn struct {
-	seat, number, stage, nextAlly int
-}
-
-// expectedTurn 给出上一行动席位结束回合后，按规则应轮到的席位。
-func expectedTurn(g *room, mode string, before simTurn) int {
-	if mode == "hulao" && before.stage == 1 {
-		// 守关阶段每名联军行动后轮到吕布，吕布之后是下一名存活的联军。
-		if before.seat == hulaoBossSeat {
-			for offset := range hulaoBossSeat {
-				if candidate := (before.nextAlly + offset) % hulaoBossSeat; g.alive(candidate) {
-					return candidate
-				}
-			}
-		}
-		return hulaoBossSeat
-	}
-	return g.nextAliveSeat(before.seat)
+	seat, number, stage int
 }
 
 // areaProblem 核对群体锦囊的结算方向。结算和出牌一样沿逆时针即座位号递增：五谷丰登和 3v3 的群体锦囊
@@ -180,7 +165,7 @@ func simulateSeatingGame(mode string, trial, difficulty int) (out simOutcome) {
 		return fail(true, "开局分座违规: %s", problem)
 	}
 	for seat := range g.seatCount() {
-		if g.Hulao != nil && seat == hulaoBossSeat {
+		if g.Hulao != nil && seat == g.Hulao.bossSeat() {
 			continue
 		}
 		id := seatRulePool[(trial*7+seat*11)%len(seatRulePool)]
@@ -235,7 +220,7 @@ func simulateSeatingGame(mode string, trial, difficulty int) (out simOutcome) {
 		}
 		before := simTurn{seat: g.Turn, number: g.TurnNumber}
 		if g.Hulao != nil {
-			before.stage, before.nextAlly = g.Hulao.Stage, g.Hulao.NextAlly
+			before.stage = g.Hulao.Stage
 		}
 		seat := g.Turn
 		if g.Pending {
@@ -261,11 +246,12 @@ func simulateSeatingGame(mode string, trial, difficulty int) (out simOutcome) {
 		if g.TurnNumber == before.number || g.Phase != playing {
 			continue
 		}
+		previous := before.seat
 		if mode == "hulao" && before.stage == 1 && g.Hulao.Stage == 2 {
-			// 进入决战时结束原回合，由转阶段条件决定先行动的一方。
-			continue
+			// 进入决战时，从席号最小的存活角色重新开始。
+			previous = g.seatCount() - 1
 		}
-		if want := expectedTurn(g, mode, before); g.Turn != want {
+		if want := g.nextAliveSeat(previous); g.Turn != want {
 			return fail(true, "第 %d 步行动顺序违规: %d 号位之后轮到 %d 号位，应轮到 %d 号位（第 %d 回合，日志 %v）",
 				steps, before.seat+1, g.Turn+1, want+1, g.TurnNumber, g.Log[max(0, len(g.Log)-5):])
 		}

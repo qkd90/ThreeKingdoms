@@ -291,7 +291,7 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) error {
 		User  *user      `json:"user"`
 		Roles []roleInfo `json:"roles"`
 		Cards []cardInfo `json:"cards"`
-	}{User: account, Roles: roles, Cards: cards})
+	}{User: account, Roles: draftRoleCatalog(), Cards: cards})
 	return nil
 }
 

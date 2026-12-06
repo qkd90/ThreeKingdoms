@@ -2,21 +2,23 @@ package main
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 )
 
 // exiledCard 记录被移出游戏的牌：到移出者的回合结束时归还给原主。
 type exiledCard struct {
-	Card  card
-	Owner int
-	By    int
+	Card   card
+	Owner  int
+	By     int
+	Hidden bool `json:",omitempty"`
 }
 
 func (g *room) exileCard(owner, by int, c card) bool {
 	if !g.removeAreaCard(owner, c) {
 		return false
 	}
-	g.Exiled = append(g.Exiled, exiledCard{Card: c, Owner: owner, By: by})
+	g.Exiled = append(g.Exiled, exiledCard{Card: c.physical(), Owner: owner, By: by})
 	g.record(fmt.Sprintf("%s 的「%s」被移出游戏", g.battleLogName(owner), cardByID(c.delayedKind()).Name))
 	g.recordCombat(combatEvent{Type: "move", Source: by, Target: owner, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Count: 1, Detail: "移出游戏"})
 	g.onCardLost(owner, c)
@@ -34,7 +36,11 @@ func (g *room) returnExiled(by int) {
 			continue
 		}
 		g.receiveCards(entry.Owner, entry.Card)
-		g.record(fmt.Sprintf("%s 收回被移出游戏的「%s」", g.battleLogName(entry.Owner), cardByID(entry.Card.Kind).Name))
+		if entry.Hidden {
+			g.record(g.battleLogName(entry.Owner) + " 收回一张被移出游戏的手牌")
+		} else {
+			g.record(fmt.Sprintf("%s 收回被移出游戏的「%s」", g.battleLogName(entry.Owner), cardByID(entry.Card.Kind).Name))
+		}
 	}
 	g.Exiled = kept
 }
@@ -71,7 +77,7 @@ func (g *room) clearPindian() {
 		g.discardPublic(*g.PindianCard)
 	}
 	g.PindianKey, g.PindianSource, g.PindianTarget, g.PindianCard = "", 0, 0, nil
-	g.PindianFromTop = false
+	g.PindianFromTop, g.PindianRandom = false, 0
 }
 
 // startPindian 让双方分别选牌。发起技能已经提交拼点牌时，直接询问另一方。
@@ -82,6 +88,18 @@ func (g *room) startPindian(key string, source, target int, chosen ...card) bool
 	g.PindianKey, g.PindianSource, g.PindianTarget, g.PindianCard = key, source, target, nil
 	if len(chosen) > 0 {
 		g.PindianCard = &chosen[0]
+	}
+	var offers []promptSpec
+	for _, pair := range [][2]int{{source, target}, {target, source}} {
+		if g.hasSkill(pair[0], "hanzhan_jie") {
+			offers = append(offers, promptSpec{Key: "hanzhan_jie", Name: "酣战", Text: "可令拼点对方随机出一张手牌",
+				Seat: pair[0], Source: pair[0], Aim: pair[1], Skip: true})
+		}
+	}
+	if len(offers) > 0 {
+		offers = append(offers, promptSpec{Key: "hanzhan_jie-start", Seat: source, Source: source, Aim: target, Automatic: true})
+		g.startPromptChain(offers)
+	} else if len(chosen) > 0 {
 		g.askPindian(target)
 	} else {
 		g.askPindian(source)
@@ -90,6 +108,15 @@ func (g *room) startPindian(key string, source, target int, chosen ...card) bool
 }
 
 func (g *room) askPindian(seat int) {
+	if g.PindianRandom&(1<<seat) != 0 {
+		hand := g.Players[seat].Hand
+		if len(hand) > 0 && g.alive(seat) {
+			g.finishPindianSelection(seat, hand[rand.IntN(len(hand))], false)
+		} else {
+			g.clearPindian()
+		}
+		return
+	}
 	spec := promptSpec{Key: "pindian", Tag: g.PindianKey, Name: "拼点", Text: "请选择一张手牌拼点",
 		Seat: seat, Source: g.PindianSource, Aim: g.PindianTarget, MinCards: 1, MaxCards: 1}
 	if g.hasSkill(seat, "tianbian") && len(g.Deck)+len(g.Discard) > 0 {
@@ -99,6 +126,29 @@ func (g *room) askPindian(seat int) {
 		spec.Text = "请选择一张手牌拼点，或用牌堆顶的牌拼点"
 	}
 	g.askPrompt(spec)
+}
+
+func (g *room) finishPindianSelection(seat int, c card, fromTop bool) {
+	if seat == g.PindianSource {
+		g.PindianCard, g.PindianFromTop = &c, fromTop
+		g.askPindian(g.PindianTarget)
+		return
+	}
+	if g.PindianCard == nil {
+		g.clearPindian()
+		if fromTop {
+			g.discardPublic(c)
+		}
+		return
+	}
+	source, target, key := g.PindianSource, g.PindianTarget, g.PindianKey
+	ca := *g.PindianCard
+	g.PindianFromTop = false
+	g.clearPindian()
+	win := g.resolvePindian(source, target, ca, c)
+	if handler, ok := pindianHandlers[key]; ok {
+		handler(g, source, target, ca, c, win)
+	}
 }
 
 func init() {
@@ -164,22 +214,7 @@ func init() {
 				}
 				picked = []card{top}
 			}
-			if answer.Seat == g.PindianSource {
-				first := picked[0]
-				g.PindianCard = &first
-				g.PindianFromTop = answer.Option == "牌堆顶"
-				g.askPindian(g.PindianTarget)
-				return
-			}
-			source, target, key := g.PindianSource, g.PindianTarget, g.PindianKey
-			ca := *g.PindianCard
-			cb := picked[0]
-			g.PindianFromTop = false
-			g.clearPindian()
-			win := g.resolvePindian(source, target, ca, cb)
-			if handler, ok := pindianHandlers[key]; ok {
-				handler(g, source, target, ca, cb, win)
-			}
+			g.finishPindianSelection(answer.Seat, picked[0], answer.Option == "牌堆顶")
 		},
 		AI: func(g *room, spec promptSpec) (promptAnswer, bool) {
 			seat := spec.Seat

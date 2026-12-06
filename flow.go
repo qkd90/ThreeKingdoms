@@ -172,6 +172,7 @@ func (g *room) applyPending(seat int, action move) error {
 			}
 		}
 	}
+	convertedBy = g.jieAlignOnResponse(seat, played, eff, convertedBy, target, index >= 0)
 	if eff == "discard" {
 		g.recordCombat(combatEvent{Type: "discard", Source: seat, Target: seat}, played)
 	} else {
@@ -213,8 +214,21 @@ func (g *room) applyPending(seat int, action move) error {
 	if eff == "jink" || eff == "slash" {
 		delete(g.PublicPasses[seat], eff)
 	}
+	if eff != "discard" && (g.PendingKind != "nullify" || !g.PendingNullJudge) {
+		if spec, ok := g.spXudaiOffer(seat); ok {
+			g.queuePrompt(spec)
+		}
+	}
+	if eff == "peach" || eff == "analeptic" {
+		g.noteRoundCardUse(seat, eff)
+	}
 	if g.PendingKind == "nullify" {
 		g.discardPublic(played)
+		if played.Kind == "nullification" {
+			g.packCardUsed(seat, played)
+		} else {
+			g.noteRoundCardUse(seat, "nullification")
+		}
 		g.onTrickUsed(seat, "nullification")
 		g.yajiaoCheck(seat, played)
 		g.onCardLost(seat, played)
@@ -304,14 +318,21 @@ func (g *room) applyPending(seat int, action move) error {
 		dying := g.PendingAim
 		g.heal(dying, 1)
 		g.record(fmt.Sprintf("%s 用「%s」救了 %s", self.battleLogName(), cardByID(played.Kind).Name, g.battleLogName(dying)))
+		if eff == "analeptic" {
+			g.offerSPJinglei()
+		}
 		g.finishDyingRescue(dying)
 	}
+	g.jieAlignPauseForResponse(seat)
 	return nil
 }
 
 func (g *room) finishDyingRescue(dying int) {
 	if g.Players[dying].HP <= 0 {
 		return
+	}
+	if g.hasSkill(dying, "hedao") {
+		g.Players[dying].mark("hedao-expanded", 1)
 	}
 	g.PendingQueue = slices.DeleteFunc(g.PendingQueue, func(spec pendingState) bool {
 		return spec.Kind == "dying" && spec.Aim == dying
@@ -331,6 +352,9 @@ func (g *room) resolveSkillSlashResponse(seat int, action move, c card, material
 	delete(g.PublicPasses[seat], "slash")
 	g.recordCombat(combatEvent{Source: seat, Target: aim, Card: c.Kind, Suit: g.effectiveSuit(seat, c), Rank: c.rank(),
 		Skill: c.ConvertedBy, Against: g.PendingKind, Response: true}, material...)
+	if spec, ok := g.spXudaiOffer(seat); ok {
+		g.queuePrompt(spec)
+	}
 	switch g.PendingKind {
 	case "duel":
 		if g.PendingGuard > 1 {
@@ -364,11 +388,22 @@ func (g *room) resolveDeclaredResponse(seat int, action move, c card, material .
 	target := g.PendingAim
 	g.recordCombat(combatEvent{Source: seat, Target: target, Card: c.Kind, Suit: g.effectiveSuit(seat, c), Rank: c.rank(),
 		Skill: c.ConvertedBy, Against: g.PendingKind, Response: true}, material...)
+	if g.PendingKind != "nullify" || !g.PendingNullJudge {
+		if spec, ok := g.spXudaiOffer(seat); ok {
+			g.queuePrompt(spec)
+		}
+	}
+	if c.Kind != "jink" {
+		g.noteRoundCardUse(seat, c.Kind)
+	}
 	switch g.PendingKind {
 	case "strike", "archery":
 		g.finishDodge(seat)
 	case "dying":
 		g.heal(target, 1)
+		if c.Kind == "analeptic" {
+			g.offerSPJinglei()
+		}
 		g.finishDyingRescue(target)
 	case "nullify":
 		g.finishNullifyResponse(seat, c)
@@ -557,6 +592,8 @@ func (g *room) passUnavailableResponses() error {
 	return nil
 }
 
+const yongsiDiscardMark = "discard:yongsi"
+
 func (g *room) endTurn(seat int, discardIDs []int) error {
 	p := &g.Players[seat]
 	if g.DangxianPlay {
@@ -599,16 +636,27 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 		g.ResumeDiscard = discardIDs
 		return nil
 	}
+	yongsiOffered := slices.Contains(p.UsedSkills, yongsiDiscardMark)
+	if !p.SkipDiscard && !yongsiOffered && g.hasSkill(seat, "yongsi") {
+		if count := min(g.kingdomCount(), len(p.Hand)+len(p.equipment())); count > 0 {
+			p.UsedSkills = append(p.UsedSkills, yongsiDiscardMark)
+			g.ResumeEnd, g.ResumeDiscard = true, nil
+			g.askPrompt(promptSpec{Key: "yongsi", Name: "庸肆", Seat: seat, Source: seat,
+				Text: fmt.Sprintf("从手牌和装备区合计弃置 %d 张牌", count), MinCards: count, MaxCards: count, Equipment: true})
+			return nil
+		}
+	}
 	excess := g.discardExcess(seat)
-	if g.hasSkill(seat, "yongsi") && excess > max(0, len(p.Hand)-g.handLimitFor(seat)) {
-		g.announceSkill(seat, "yongsi")
-		g.record(fmt.Sprintf("%s 的「庸肆」令其弃置 %d 张牌", p.battleLogName(), excess))
+	if yongsiOffered && excess > 0 && len(discardIDs) == 0 {
+		allowed := skillCardIDs(p.Hand, func(c card) bool { return !g.discardExempt(seat, c.ID) })
+		g.askPrompt(promptSpec{Key: "hand-discard", Name: "弃牌", Seat: seat, Source: seat,
+			Text: "手牌超过上限，请选择需要弃置的手牌", MinCards: excess, MaxCards: excess, AllowedCards: allowed})
+		return nil
 	}
 	if len(discardIDs) != excess {
 		return requestError{http.StatusConflict, fmt.Sprintf("请选中 %d 张牌弃置", excess)}
 	}
 	if excess > 0 {
-		kept := make([]card, 0, len(p.Hand)-excess)
 		discarded := make([]card, 0, excess)
 		for _, c := range p.Hand {
 			if slices.Contains(discardIDs, c.ID) {
@@ -616,19 +664,12 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 					return requestError{http.StatusBadRequest, "本回合洛神获得的牌不计入弃牌数"}
 				}
 				discarded = append(discarded, c)
-			} else {
-				kept = append(kept, c)
 			}
 		}
 		if len(discarded) != excess {
 			return requestError{http.StatusBadRequest, "所选弃牌包含重复或无效的牌"}
 		}
-		p.Hand = kept
-		g.discardCards(seat, seat, discarded...)
-		g.TurnDiscards = append(g.TurnDiscards, discarded...)
-		g.afterHandLost(seat)
-		g.luoying(seat, discarded...)
-		g.noteDiscarded(seat, discarded...)
+		g.discardPhaseCards(seat, discarded)
 		if len(g.PendingQueue) > 0 {
 			g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "end-after-discard", Target: seat})
 			g.advancePending()
@@ -639,7 +680,35 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 	return nil
 }
 
+func (g *room) discardPhaseCards(seat int, discarded []card) {
+	p := &g.Players[seat]
+	before := len(p.Hand)
+	p.Hand = slices.DeleteFunc(slices.Clone(p.Hand), func(c card) bool {
+		return slices.ContainsFunc(discarded, func(picked card) bool { return c.ID == picked.ID })
+	})
+	handLost := before - len(p.Hand)
+	for _, c := range discarded {
+		if isEquipKind(c.Kind) {
+			g.takeSlot(seat, c)
+		}
+	}
+	g.discardCards(seat, seat, discarded...)
+	g.TurnDiscards = append(g.TurnDiscards, discarded...)
+	if handLost > 0 {
+		g.afterHandLost(seat, handLost)
+	}
+	g.luoying(seat, discarded...)
+	g.noteDiscarded(seat, discarded...)
+}
+
 func (g *room) finishAfterDiscard(seat int) {
+	if !g.Players[seat].SkipDiscard {
+		if spec, ok := g.packPhaseOffer("discard-end", seat); ok {
+			g.PendingQueue = append([]pendingState{{Kind: "end-after-discard", Target: seat}}, g.PendingQueue...)
+			g.askPrompt(spec)
+			return
+		}
+	}
 	if g.Players[seat].SkipDiscard {
 		p := &g.Players[seat]
 		p.mark("skipped", p.Counters["skipped"]+1)
@@ -781,14 +850,14 @@ func (g *room) startTurn(seat int) {
 			if battle.Reshuffles >= hulaoReshuffleCap {
 				battle.SupplyEnded = true
 				g.record("第二次洗牌后的回合已结束，联军补给耗尽")
-				g.finish(hulaoBossSeat, 0)
+				g.finish(battle.bossSeat(), 0)
 				return
 			}
 			if g.startHulaoFinale() {
 				return
 			}
-			if seat == -1 {
-				seat = g.nextHulaoTurn()
+			if seat == -1 && battle.legacyTurns() {
+				seat = g.nextLegacyHulaoTurn()
 			}
 		}
 		if !g.alive(seat) {
@@ -803,9 +872,10 @@ func (g *room) startTurn(seat int) {
 			continue
 		}
 		g.clearPending()
-		// 守关阶段只按联军的普通行动轮转，吕布穿插行动与额外回合均不刷新博图次数。
-		if len(g.ExtraTurnReturns) == 0 && (g.Hulao == nil || g.Hulao.Stage != 1 || seat != hulaoBossSeat) {
+		// 旧版守关的吕布穿插行动与技能额外回合都不刷新轮次。
+		if len(g.ExtraTurnReturns) == 0 && (!g.Hulao.legacyTurns() || g.Hulao.Stage != 1 || seat != g.Hulao.bossSeat()) {
 			if seat < g.LastRegularSeat {
+				g.UsedRoundKinds = nil
 				for i := range g.seatCount() {
 					delete(g.Players[i].Counters, "botu-uses")
 					g.packRoundReset(i)
@@ -833,7 +903,7 @@ func (g *room) startTurn(seat int) {
 		p.ExtraSlash += p.Counters["mingjian-pending"]
 		p.mark("mingjian-current", p.Counters["mingjian-pending"])
 		delete(p.Counters, "mingjian-pending")
-		if g.Hulao != nil && g.Hulao.Stage == 2 && seat == hulaoBossSeat {
+		if g.Hulao != nil && g.Hulao.Stage == 2 && seat == g.Hulao.bossSeat() {
 			p.ExtraSlash = 1
 		}
 		p.SlashPlayed = false
@@ -957,6 +1027,19 @@ func (g *room) beginPreparation(seat int) {
 }
 
 func init() {
+	registerPrompt("yongsi", promptHandler{Resolve: func(g *room, answer promptAnswer) {
+		seat := answer.Seat
+		g.announceSkill(seat, "yongsi")
+		g.record(fmt.Sprintf("%s 的「庸肆」令其弃置 %d 张牌", g.battleLogName(seat), len(answer.Cards)))
+		g.discardPhaseCards(seat, answer.Cards)
+	}})
+	registerPrompt("hand-discard", promptHandler{Resolve: func(g *room, answer promptAnswer) {
+		g.ResumeEnd = true
+		g.ResumeDiscard = make([]int, 0, len(answer.Cards))
+		for _, c := range answer.Cards {
+			g.ResumeDiscard = append(g.ResumeDiscard, c.ID)
+		}
+	}})
 	registerPrompt("tishen", promptHandler{
 		Resolve: func(g *room, answer promptAnswer) {
 			if answer.Declined {
@@ -1051,6 +1134,12 @@ func (g *room) offerPhaseSkill(seat int, phase string) bool {
 		}
 		g.resetPending()
 	}
+	if phase == "discard" {
+		if spec, ok := g.packPhaseOffer(phase, seat); ok {
+			g.askPrompt(spec)
+			return true
+		}
+	}
 	return false
 }
 
@@ -1109,7 +1198,7 @@ func (g *room) beginDrawStage(seat int) {
 	if g.TurnNumber == 1 && g.ThreeVThree == nil && g.Hulao == nil {
 		count = 1
 	}
-	if g.Hulao != nil && seat == hulaoBossSeat {
+	if g.Hulao != nil && seat == g.Hulao.bossSeat() {
 		if g.Hulao.Stage == 1 {
 			// 守关阶段会连续穿插多个吕布回合，减少单次补牌。
 			count = 1
@@ -1158,14 +1247,18 @@ func (g *room) judgePhase(seat int) {
 			continue
 		}
 		if g.startNullify(-1, seat, kind) {
-			g.PendingNullJudge, g.PendingCard = true, &c
+			physical := c.physical()
+			g.PendingNullJudge, g.PendingCard = true, &physical
 			return
 		}
 		g.resolveDelayed(seat, c, kind)
 	}
 }
 
-func (g *room) resolveDelayed(seat int, c card, kind string) {
+func (g *room) resolveDelayed(seat int, c card, kind string, resumed ...bool) {
+	if len(resumed) == 0 && g.offerJieQianxun(-1, seat, kind, &c) {
+		return
+	}
 	want := "notLightning"
 	if kind == "indulgence" {
 		want = "heart"
@@ -1243,6 +1336,14 @@ func (g *room) draw(seat, count int) {
 		g.recordCombat(combatEvent{Type: kind, Source: -1, Target: seat, Count: len(drawn)})
 	}
 	g.receiveCards(seat, drawn...)
+	if len(drawn) > 0 && g.Phase == playing && g.Turn == seat && g.TablePhase == "play" &&
+		g.hasSkill(seat, "sp_zhanji") && g.Players[seat].Counters["sp-zhanji-drawing"] == 0 {
+		p := &g.Players[seat]
+		p.mark("sp-zhanji-drawing", 1)
+		g.announceSkill(seat, "sp_zhanji")
+		g.draw(seat, 1)
+		delete(p.Counters, "sp-zhanji-drawing")
+	}
 }
 
 func (g *room) receiveCards(seat int, cards ...card) {
@@ -1329,10 +1430,32 @@ func (g *room) record(message string) {
 // 技能发动时播一条独立的特效事件，让每个席位都能看到是谁发动了什么技能。
 func (g *room) announceSkill(seat int, id string) {
 	g.recordCombat(combatEvent{Type: "skill", Source: seat, Target: seat, Skill: id})
+	for i := range g.Assessed {
+		grant := &g.Assessed[i]
+		if grant.Holder == seat && grant.Skill == id && !grant.Pending {
+			grant.Pending = true
+			g.queuePrompt(promptSpec{Key: "pingjian-finish", Tag: id, Seat: seat, Source: seat, Automatic: true})
+		}
+	}
 }
 
 func (g *room) putInDiscard(cards ...card) {
-	g.Discard = append(g.Discard, cards...)
+	for _, c := range cards {
+		if c.ForgedBy != 0 {
+			if _, ok := g.ForgedCards[c.ID]; ok {
+				delete(g.ForgedCards, c.ID)
+				owner := c.ForgedBy - 1
+				if g.alive(owner) {
+					p := &g.Players[owner]
+					p.mark("shengong-draw", p.Counters["shengong-draw"]+1)
+				}
+				g.recordCombat(combatEvent{Type: "move", Source: owner, Target: owner, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Skill: "shengong", Detail: "锻造品销毁"})
+			}
+			continue
+		}
+		g.jieHillOnDiscardPile(c)
+		g.Discard = append(g.Discard, c)
+	}
 	for _, c := range cards {
 		if len(g.TurnDiscardSuits) == 4 {
 			break
@@ -1357,19 +1480,27 @@ func (g *room) discardCards(source, target int, discarded ...card) {
 
 func (g *room) recordCombat(event combatEvent, revealed ...card) {
 	const eventLimit = 96
-	speaker := -1
-	switch event.Type {
-	case "skill":
-		speaker = event.Source
-	case "defeat":
+	speaker := event.Source
+	if event.Type == "defeat" {
 		speaker = event.Target
 	}
-	if speaker >= 0 && speaker < g.seatCount() {
-		event.VoiceRole = g.Players[speaker].Role
+	if (event.Type == "skill" || event.Type == "defeat" || event.VoiceRole != "") && speaker >= 0 && speaker < g.seatCount() {
+		p := &g.Players[speaker]
+		event.VoiceRole = p.Role
+		if event.Type != "defeat" && event.Skill != "" && event.Skill == p.IncarnationSkill {
+			if role := g.effectiveRole(speaker); role != nil {
+				event.VoiceRole = role.ID
+			}
+		}
 	}
 	discard := event.Type == "discard"
 	group := discard || event.Type == "pool" || event.Type == "reveal" && event.Card == ""
 	use := event.Card != "" && (event.Type == "" || event.Type == "area")
+	if use && event.Source >= 0 && event.Source < g.seatCount() {
+		if role := g.effectiveRole(event.Source); role != nil {
+			event.VoiceGender = role.Gender
+		}
+	}
 	for _, c := range revealed {
 		kind, suit := c.Kind, c.suit()
 		if discard {
@@ -1386,7 +1517,11 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 			break
 		}
 		// 同一批公开牌随一个事件保存，只广播可见的牌面。
-		event.Cards = append(event.Cards, combatCardFace{Kind: kind, Suit: suit, Rank: c.rank()})
+		face := combatCardFace{Kind: kind, Suit: suit, Rank: c.rank()}
+		if event.Type == "pool" && event.Card == "amazing_grace" {
+			face.ID = c.ID
+		}
+		event.Cards = append(event.Cards, face)
 	}
 	event.DurationMS = 1850
 	switch event.Type {
@@ -1408,7 +1543,7 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 		event.DurationMS = 650
 	case "skill":
 		event.DurationMS = 1050
-	case "turn", "effect", "blocked", "damage", "loss", "heal", "defeat", "pass":
+	case "turn", "effect", "blocked", "damage", "loss", "heal", "defeat", "pass", "grace-clear":
 		event.DurationMS = 1100
 	}
 	if len(event.Cards) > 0 {
@@ -1435,12 +1570,33 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 	}
 	g.CombatEvents = append(g.CombatEvents, event)
 	g.recordCombatLog(event)
+	if g.Phase == playing && use {
+		if len(g.Books) > 0 {
+			g.bookUseEvents(event)
+		}
+		if !event.Response {
+			g.offerFeibian(event)
+		}
+		if !event.Response || event.Against == "dying" || event.Card == "nullification" {
+			g.offerAtlas(event.Source, event.Suit)
+		}
+	}
 	if trace := g.matchTrace; trace != nil {
 		*trace = append(*trace, matchEvent{Effect: &event})
 	}
 }
 
 /* ---------------- AI ---------------- */
+
+// aiEndTurn 提交结束出牌。出牌阶段结束时的技能（如长标补牌）会改变手牌数，
+// 第一次因弃牌数不符被拒绝时，按新牌数重算后再提交一次。
+func (g *room) aiEndTurn(seat int) error {
+	err := g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
+	if err == nil || g.Phase != playing || g.Pending {
+		return err
+	}
+	return g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
+}
 
 func (g *room) aiSkillTarget(seat int, action skillAction) int {
 	if len(action.EligibleTargets) > 0 {
@@ -1563,6 +1719,30 @@ func (g *room) stepAI(seat, difficulty int) error {
 		return g.apply(seat, move{Action: "accept"})
 	}
 	if g.Pending {
+		if g.PendingKind == "qingjian" {
+			targets := g.aiSupplyTargets(seat, g.allies(seat))
+			if len(targets) > 0 {
+				hand := append(slices.Clone(self.Hand), self.equipment()...)
+				slices.SortStableFunc(hand, func(a, b card) int { return aiCardValue(a) - aiCardValue(b) })
+				count := max(1, len(self.Hand)-g.handLimitFor(seat))
+				for _, option := range g.skillActions(seat) {
+					if option.ID != "qingjian" {
+						continue
+					}
+					ids := skillCardIDs(hand[:min(count, len(hand))], func(card) bool { return true })
+					if _, valid := g.validSkillCards(seat, option, ids); valid &&
+						(aiCardValue(hand[0]) <= 6 || g.Players[targets[0]].HP <= 1 && self.HP > 2) {
+						return g.apply(seat, move{Action: "skill", Skill: "qingjian", Target: targets[0], CardIDs: ids})
+					}
+				}
+			}
+			return g.apply(seat, move{Action: "accept"})
+		}
+		if g.PendingKind == "area-pick" {
+			if action, ok := g.aiAreaPick(seat, g.skillActions(seat)); ok {
+				return g.apply(seat, action)
+			}
+		}
 		if g.aiWantsDamage(seat, difficulty) {
 			return g.apply(seat, move{Action: "accept"})
 		}
@@ -1572,7 +1752,12 @@ func (g *room) stepAI(seat, difficulty int) error {
 			}
 		}
 	} else if difficulty >= aiExpert && !g.AwaitingDraw && !self.SkipPlay {
-		return g.apply(seat, g.aiTactics(seat, difficulty).play())
+		action := g.aiTactics(seat, difficulty).play()
+		if err := g.apply(seat, action); err == nil || action.Action != "end" || g.Phase != playing || g.Pending {
+			return err
+		}
+		// 出牌阶段结束时的技能（如长标补牌）改变了手牌数，按新牌数重算弃牌再提交一次。
+		return g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
 	}
 	if g.Pending {
 		if g.PendingKind == "grace" {
@@ -1598,9 +1783,6 @@ func (g *room) stepAI(seat, difficulty int) error {
 			return g.apply(seat, move{Action: "accept"})
 		}
 		if g.PendingKind == "liyu-take" && g.sameTeam(seat, g.PendingAim) {
-			return g.apply(seat, move{Action: "accept"})
-		}
-		if g.PendingKind == "qingjian" && len(g.allies(seat)) == 0 {
 			return g.apply(seat, move{Action: "accept"})
 		}
 		if (g.PendingKind == "shensu-judge" && len(self.Hand) < 3 && len(self.Delayed) == 0) ||
@@ -1647,7 +1829,7 @@ func (g *room) stepAI(seat, difficulty int) error {
 		}
 		actions := g.skillActions(seat)
 		for _, skill := range actions {
-			if skill.ID == "niepan" {
+			if skill.ID == "niepan" || skill.ID == "niepan_jie" {
 				// 能用自己的牌脱离濒死且还能留下足够的牌时，保留涅槃。
 				needed, rescue := 1-self.HP, 0
 				for _, c := range self.Hand {
@@ -1699,18 +1881,27 @@ func (g *room) stepAI(seat, difficulty int) error {
 	}
 	if g.AwaitingDraw {
 		actions := g.drawSkillActions(seat)
-		if action, ok := g.packAIPlay(g.aiTactics(seat, difficulty), actions); ok {
+		if len(actions) == 0 {
+			return g.apply(seat, move{Action: "draw"})
+		}
+		tactics := g.aiTactics(seat, difficulty)
+		if action, ok := g.packAIPlay(tactics, actions); ok {
+			return g.apply(seat, action)
+		}
+		if action, ok := tactics.drawGainAction(actions); ok {
 			return g.apply(seat, action)
 		}
 		var chosen *skillAction
-		for _, id := range []string{"tuxi", "tuxi_jie", "luoyi", "zaiqi", "shensu", "shuangxiong", "qiaobian", "haoshi", "xunxun"} {
+		for _, id := range []string{"luoyi", "zaiqi", "shensu", "shuangxiong", "xunxun"} {
+			if id == "luoyi" && !slices.ContainsFunc(self.Hand, func(c card) bool { return isSlashKind(c.Kind) || c.Kind == "duel" }) {
+				continue
+			}
 			if difficulty >= aiExpert && (id == "zaiqi" && self.MaxHP-self.HP < g.DrawCount ||
-				id == "shuangxiong" && len(self.Hand) < 3 ||
-				id == "luoyi" && !slices.ContainsFunc(self.Hand, func(c card) bool { return c.Kind == "slash" || c.Kind == "duel" })) {
+				id == "shuangxiong" && len(self.Hand) < 3) {
 				continue
 			}
 			for i := range actions {
-				if actions[i].ID == id && (id != "haoshi" || len(self.Hand) <= 3) {
+				if actions[i].ID == id {
 					chosen = &actions[i]
 					break
 				}
@@ -1723,55 +1914,30 @@ func (g *room) stepAI(seat, difficulty int) error {
 			return g.apply(seat, move{Action: "draw"})
 		}
 		action := move{Action: "skill", Skill: chosen.ID, Choice: chosen.Choice, CardIDs: g.aiSkillCards(seat, *chosen), Target: g.aiSkillTarget(seat, *chosen)}
-		if difficulty >= aiExpert && chosen.ID == "tuxi" {
-			for _, target := range chosen.EligibleTargets {
-				if !g.sameTeam(seat, target) && (g.sameTeam(seat, action.Target) ||
-					len(g.Players[target].Hand) < len(g.Players[action.Target].Hand)) {
-					action.Target = target
-				}
-			}
-		}
-		if chosen.ID == "tuxi" && g.sameTeam(seat, action.Target) {
-			return g.apply(seat, move{Action: "draw"})
-		}
-		if chosen.ID == "tuxi_jie" {
-			for _, target := range chosen.EligibleTargets {
-				if !g.sameTeam(seat, target) && len(action.Targets) < chosen.Targets {
-					action.Targets = append(action.Targets, target)
-				}
-			}
-			if len(action.Targets) == 0 {
-				return g.apply(seat, move{Action: "draw"})
-			}
-			action.Target = action.Targets[0]
-		}
-		if chosen.ID == "qiaobian" {
-			for _, other := range chosen.EligibleTargets {
-				if !g.sameTeam(seat, other) && len(action.Targets) < chosen.Targets {
-					action.Targets = append(action.Targets, other)
-				}
-			}
-			if len(action.Targets) < 2 {
-				return g.apply(seat, move{Action: "draw"})
-			}
-		}
 		return g.apply(seat, action)
 	}
 	if self.SkipPlay {
-		return g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
+		return g.aiEndTurn(seat)
+	}
+	actions := g.skillActions(seat)
+	if slices.ContainsFunc(actions, func(action skillAction) bool { return aiSupplyAction(action.ID) }) {
+		tactics := g.aiTactics(seat, difficulty)
+		delayPeach, _ := g.aiPeachPlan(seat)
+		_, cardScore := tactics.cardMove(delayPeach)
+		if support, _ := tactics.supportMove(actions, cardScore); support.Action != "" {
+			return g.apply(seat, support)
+		}
 	}
 	if len(yijiangReworked[self.Role]) > 0 || g.hasSkill(seat, "wengua") {
 		candidate := g.aiTactics(seat, difficulty).play()
-		if candidate.Action == "skill" && (slices.Contains(yijiangReworked[self.Role], candidate.Skill) ||
-			candidate.Skill == "xiansi-slash" || candidate.Skill == "wengua") {
+		if candidate.Action == "skill" && (slices.Contains(yijiangReworked[self.Role], candidate.Skill) || candidate.Skill == "xiansi-slash") {
 			return g.apply(seat, candidate)
 		}
 	}
 
 	enemySeat := g.defaultEnemy(seat)
-	actions := g.skillActions(seat)
 	var skill move
-	for _, id := range []string{hulaoRally, "kurou", "zhiheng", "zhiheng_jie", "paiyi", "guanxing", "rende", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "zhijian", "qixi", "guose", "wusheng", "longdan", "shizhan"} {
+	for _, id := range []string{hulaoRally, "kurou", "guanxing", "yijue", "qiangxi", "quhu", "tianyi", "jiuchi", "huoji", "luanji", "shuangxiong", "duanliang", "luanwu", "jixi", "tiaoxin", "guhuo", "fanjian", "lijian", "jieyin", "chuli", "gongxin", "lianhuan", "qixi", "guose", "wusheng", "longdan", "shizhan"} {
 		if slices.Contains(self.UsedSkills, id) {
 			continue
 		}
@@ -1792,18 +1958,6 @@ func (g *room) stepAI(seat, difficulty int) error {
 			if self.HP <= 1 || len(self.Hand) == 0 {
 				continue
 			}
-		case "zhiheng":
-			if len(self.Hand) < 2 {
-				continue
-			}
-		case "rende":
-			if len(self.Hand) == 0 || len(g.allies(seat)) == 0 {
-				continue
-			}
-		case "zhijian":
-			if len(g.allies(seat)) == 0 {
-				continue
-			}
 		case "jieyin":
 			if self.HP >= self.MaxHP {
 				continue
@@ -1813,7 +1967,7 @@ func (g *room) stepAI(seat, difficulty int) error {
 				if i == seat || !g.alive(i) || g.Players[i].HP >= g.Players[i].MaxHP {
 					continue
 				}
-				if role := roleByID(g.Players[i].Role); role != nil && role.Gender == "male" && g.sameTeam(i, seat) {
+				if role := g.effectiveRole(i); role != nil && role.Gender == "male" && g.sameTeam(i, seat) {
 					male = i
 					break
 				}
@@ -1848,8 +2002,28 @@ func (g *room) stepAI(seat, difficulty int) error {
 			}
 			skill = move{Action: "skill", Skill: action.ID, Choice: action.Choice, CardIDs: ids, Target: target}
 			switch action.ID {
-			case "paiyi":
-				skill.Target = seat
+			case "wusheng":
+				cards, _ := g.validSkillCards(seat, action, ids)
+				c := cards[0]
+				c.Kind, c.OriginalKind, c.ConvertedBy = "slash", cards[0].Kind, "wusheng"
+				best, bestScore := -1, 0.0
+				for _, foe := range g.enemies(seat) {
+					if resolved, err := g.cardTarget(seat, c, foe); err != nil || resolved != foe {
+						continue
+					}
+					score := g.aiAttackPriority(seat, foe, 1) - float64(g.Players[foe].HP)
+					if g.Players[foe].HP == 1 {
+						score += 4
+					}
+					if best < 0 || score > bestScore {
+						best, bestScore = foe, score
+					}
+				}
+				if best < 0 {
+					skill = move{}
+					continue
+				}
+				skill.Target = best
 			case "chuli":
 				skill.Targets = []int{skill.Target}
 			case "lijian":
@@ -1971,5 +2145,5 @@ func (g *room) stepAI(seat, difficulty int) error {
 	if beforeDiscard != 0 {
 		return g.apply(seat, move{Action: "play", CardID: beforeDiscard})
 	}
-	return g.apply(seat, move{Action: "end", DiscardID: g.autoDiscardIDs(seat)})
+	return g.aiEndTurn(seat)
 }
