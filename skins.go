@@ -151,4 +151,5 @@ var roleSkins = map[string][]skinInfo{
 	"qinmi":            {{Key: "39301", Name: "劝言受刑"}},
 	"xuezong":          {{Key: "39402", Name: "彬彬如玉"}},
 	"caiyong":          {{Key: "39502", Name: "诗音共享"}},
+	"jianghuaxiong":    {{Key: "17105", Name: "攫戾执猛"}},
 }

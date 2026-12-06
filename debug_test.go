@@ -145,12 +145,13 @@ func TestRoomDebugControls(t *testing.T) {
 		len(view.Hand) != 1 || view.Hand[0].ID != 2 || !view.Hand[0].Playable || view.DebugPausedAt == 0 {
 		t.Fatal("暂停换将只能更换房主，并保留可用手牌")
 	}
-	view = call(owner, move{Action: "play", CardID: 2, Target: 5}, view.Revision, 200)
+	// 房主在 3 号位，相邻的 2、4 号位都是敌方；选没有受伤触发技能的张飞。
+	view = call(owner, move{Action: "play", CardID: 2, Target: 3}, view.Revision, 200)
 	if !view.Pending || !view.DebugCanStep || view.DebugPausedAt == 0 {
 		t.Fatal("房主暂停时出的杀应进入正常响应")
 	}
 	view = call(owner, move{Action: "debug-step-response"}, view.Revision, 200)
-	if view.Pending || view.Seats[5].HP != 2 || view.DebugPausedAt == 0 || view.AIWaitMS != nil {
+	if view.Pending || view.Seats[3].HP != 2 || view.DebugPausedAt == 0 || view.AIWaitMS != nil {
 		t.Fatal("单步结算后应能查看攻击结果，且仍不推进电脑回合")
 	}
 	view = call(owner, move{Action: "end"}, view.Revision, 200)
@@ -174,13 +175,13 @@ func TestRoomDebugControls(t *testing.T) {
 
 func TestPausedDebugThreeVThreeRoundKeepsClock(t *testing.T) {
 	pausedAt := time.Now().Add(-time.Hour)
-	state := room{Phase: playing, DebugEnabled: true, DebugPausedAt: pausedAt.UnixMilli(),
-		ThreeVThree: &threeVThree{Round: 1, RegularSeat: 4, RightTurns: 2, OvertimeAt: pausedAt.Add(time.Minute).UnixMilli(),
-			Acted: [seatLimit]bool{true, true, true, true, true, true}}}
+	state := room{Phase: playing, Turn: 5, DebugEnabled: true, DebugPausedAt: pausedAt.UnixMilli(),
+		ThreeVThree: &threeVThree{Round: 1, OvertimeAt: pausedAt.Add(time.Minute).UnixMilli()}}
 	for i := range state.Players {
 		state.Players[i] = player{ID: int64(i + 1), Role: "zhangfei", HP: 4, MaxHP: 4}
 	}
-	if seat := state.nextThreeVThreeTurn(); seat < 0 || state.Phase != playing || state.ThreeVThree.Round != 2 {
+	// 末位结束后回到一号位即进入下一轮，暂停期间按暂停时刻判断是否到时。
+	if seat := state.nextTurnSeat(5); seat != 0 || state.Phase != playing || state.ThreeVThree.Round != 2 {
 		t.Fatal("暂停期间手动进入下一轮不应消耗剩余的 3v3 时间")
 	}
 }

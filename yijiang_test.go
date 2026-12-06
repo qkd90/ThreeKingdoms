@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"image/jpeg"
 	"slices"
+	"strings"
 	"testing"
 )
 
 func TestYijiangRosterInPoolsWithDistinctPortraits(t *testing.T) {
+	if len(yijiangRoster) != 72 || len(yijiangReworked) != len(yijiangRoster) {
+		t.Fatalf("一将成名的名单与技能表必须覆盖全部 72 名武将，当前为 %d/%d", len(yijiangRoster), len(yijiangReworked))
+	}
 	games := []room{
 		{Solo: true},
 		{},
@@ -25,17 +28,19 @@ func TestYijiangRosterInPoolsWithDistinctPortraits(t *testing.T) {
 			}
 		}
 	}
-
-	rules := map[yijiangRule]string{}
 	portraits := map[[sha256.Size]byte]string{}
 	for _, hero := range yijiangRoster {
-		rule := hero.rule
-		rule.name = ""
-		if previous, exists := rules[rule]; exists {
-			t.Errorf("%s 与 %s 的技能触发和效果相同", hero.name, previous)
+		role := roleByID(hero.id)
+		ids := yijiangReworked[hero.id]
+		if role == nil || role.Pack != yijiangPack || len(ids) == 0 ||
+			!slices.EqualFunc(role.Skills, ids, func(skill skillInfo, id string) bool { return skill.ID == id }) {
+			t.Errorf("%s 的可选武将和技能表不一致", hero.name)
 		}
-		rules[rule] = hero.name
-
+		for _, id := range ids {
+			if skillCatalog[id].Name == "" || skillCatalog[id].Text == "" {
+				t.Errorf("%s 缺少技能资料 %s", hero.name, id)
+			}
+		}
 		portrait, err := webFiles.ReadFile("web/assets/generals/" + hero.id + ".jpg")
 		if err != nil {
 			t.Errorf("%s 缺少内嵌卡面: %v", hero.name, err)
@@ -51,242 +56,173 @@ func TestYijiangRosterInPoolsWithDistinctPortraits(t *testing.T) {
 		}
 		portraits[hash] = hero.name
 	}
-	for _, id := range []string{"xushu", "huaxiong"} {
+	for _, id := range []string{"huaxiong"} {
 		if role := roleByID(id); role == nil || role.Pack != "standard" {
 			t.Errorf("%s 应保留原有标准包版本", id)
 		}
 	}
 }
 
-func TestYijiangAutomaticSkills(t *testing.T) {
-	t.Run("准备阶段选牌并按顺序置底", func(t *testing.T) {
-		g := testRoom("masu", "simayi")
-		bottom := testCard("jink", diamond, 8)
-		secondDraw := testCard("peach", heart, 4)
-		firstDraw := testCard("slash", club, 7)
-		gain := testCard("slash", spade, 12)
-		rejected := testCard("peach", heart, 3)
-		g.Deck = []card{bottom, secondDraw, firstDraw, gain, rejected}
-		g.startTurn(0)
-		if !slices.Equal(g.Players[0].Hand, []card{gain, firstDraw, secondDraw}) ||
-			!slices.Equal(g.Deck, []card{rejected, bottom}) {
-			t.Fatalf("探隘及常规摸牌后手牌 %v，牌堆 %v", g.Players[0].Hand, g.Deck)
+func TestYijiangReworkedSkills(t *testing.T) {
+	t.Run("绝情把伤害改为失去体力且不触发伤害技能", func(t *testing.T) {
+		g := testRoom("zhangchunhua", "caocao")
+		g.Players[1].HP = 4
+		g.damage(0, 1, 1, "strike")
+		if g.Players[1].HP != 3 {
+			t.Fatalf("绝情应让目标失去 1 点体力: %d", g.Players[1].HP)
+		}
+		if len(g.Players[1].Hand) != 0 {
+			t.Fatal("绝情改为失去体力后不应触发奸雄")
 		}
 	})
 
-	t.Run("化身可发动摸牌阶段的原创技能", func(t *testing.T) {
-		g := testRoom("zuoci", "simayi")
-		g.Players[0].IncarnationSkill = yijiangSkillPrefix + "caochong"
-		gain := testCard("peach", heart, 3)
-		rejected := testCard("slash", club, 7)
-		first := testCard("jink", diamond, 8)
-		second := testCard("slash", spade, 10)
-		g.Deck = []card{gain, rejected, second, first}
-		g.DrawCount = 2
-		g.normalDraw(0)
-		if !slices.Equal(g.Players[0].Hand, []card{first, second, gain}) ||
-			!slices.Equal(g.Deck, []card{rejected}) {
-			t.Fatalf("化身的称筹未在常规摸牌后结算，手牌 %v", g.Players[0].Hand)
+	t.Run("伤逝在手牌少于已损失体力时补牌", func(t *testing.T) {
+		g := testRoom("zhangchunhua", "simayi")
+		g.Players[0].HP = 1
+		g.Players[0].Hand = []card{testCard("slash", spade, 7)}
+		g.Deck = []card{testCard("peach", heart, 3), testCard("jink", diamond, 4), testCard("slash", club, 5)}
+		g.afterHandLost(0)
+		if len(g.Players[0].Hand) != 2 {
+			t.Fatalf("伤逝应将手牌补至已损失体力 2 张: %d", len(g.Players[0].Hand))
 		}
 	})
 
-	t.Run("同一回合连续装备只增加一次杀次数", func(t *testing.T) {
-		g := testRoom("guanxingzhangbao", "simayi")
-		first := testCard("axe", diamond, 5)
-		second := testCard("blade", spade, 5)
-		g.Players[0].Hand = []card{first, second}
-		testApply(t, &g, 0, move{Action: "play", CardID: first.ID})
-		testApply(t, &g, 0, move{Action: "play", CardID: second.ID})
-		g.Players[0].SlashUsed = 1
-		if g.Players[0].ExtraSlash != 1 || !g.canStrike(0) {
-			t.Fatal("并辕应恰好增加一次杀的使用次数")
+	t.Run("旋风在失去装备后弃置敌方牌", func(t *testing.T) {
+		g := testRoom("lingtong", "simayi")
+		gear := testCard("axe", diamond, 5)
+		g.Players[0].Hand = []card{gear}
+		g.Players[1].Hand = []card{testCard("peach", heart, 3)}
+		testApply(t, &g, 0, move{Action: "play", CardID: gear.ID})
+		if !g.takeSlot(0, gear) {
+			t.Fatal("装备应已置入装备区")
+		}
+		if len(g.Players[1].Hand) != 0 {
+			t.Fatal("旋风应在失去装备区里的牌后弃置敌方牌")
 		}
 	})
 
-	t.Run("回合外打出实体闪时令攻击者弃牌", func(t *testing.T) {
-		g := testRoom("simayi", "zhangchunhua")
-		attack := testCard("slash", spade, 7)
-		spare := testCard("peach", heart, 3)
-		dodge := testCard("jink", diamond, 2)
-		g.Players[0].Hand = []card{attack, spare}
-		g.Players[1].Hand = []card{dodge}
-		testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
-		testApply(t, &g, 1, move{Action: "play", CardID: dodge.ID})
-		if len(g.Players[0].Hand) != 0 || g.Players[1].HP != 3 || !slices.Contains(g.Discard, spare) {
-			t.Fatal("掩扉应在方块闪响应敌方杀时弃置敌方的剩余牌")
+	t.Run("旋风在弃牌阶段弃置至少两张牌后触发", func(t *testing.T) {
+		g := testRoom("lingtong", "simayi")
+		g.Players[0].HP, g.Players[0].MaxHP = 1, 1
+		first, second := testCard("slash", spade, 7), testCard("jink", diamond, 2)
+		g.Players[0].Hand = []card{first, second, testCard("peach", heart, 4)}
+		g.Players[1].Hand = []card{testCard("peach", heart, 3)}
+		if err := g.endTurn(0, []int{first.ID, second.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(g.Log, func(line string) bool { return strings.Contains(line, "发动「旋风」") }) {
+			t.Fatalf("旋风应在弃牌阶段弃置两张牌后触发: %v", g.Log)
 		}
 	})
 
-	t.Run("黑色锦囊正式使用后 先结算灯计", func(t *testing.T) {
-		g := testRoom("liru", "simayi")
-		duel := testCard("duel", club, 1)
-		spare := testCard("slash", spade, 7)
-		g.Players[0].Hand = []card{duel}
-		g.Players[1].Hand = []card{spare}
-		testApply(t, &g, 0, move{Action: "play", CardID: duel.ID, Target: 1})
-		if len(g.Players[1].Hand) != 0 || !slices.Contains(g.Discard, spare) {
-			t.Fatal("灯计应在决斗结算前使目标弃置剩余牌")
+	t.Run("落英获得其他角色弃置的梅花牌", func(t *testing.T) {
+		g := testRoom("caozhi", "simayi")
+		club := testCard("slash", club, 7)
+		heart := testCard("peach", heart, 3)
+		g.Players[1].Hand = []card{club, heart}
+		g.randomDiscard(0, 1)
+		g.randomDiscard(0, 1)
+		if len(g.Players[0].Hand) != 1 || g.Players[0].Hand[0].Kind != "slash" {
+			t.Fatalf("落英应只获得梅花牌: %+v", g.Players[0].Hand)
 		}
 	})
 
-	t.Run("黑杀击中后令目标弃牌", func(t *testing.T) {
+	t.Run("酒诗翻面视为使用酒并在受伤后翻回正面", func(t *testing.T) {
+		g := testRoom("caozhi", "simayi")
+		testApply(t, &g, 0, move{Action: "skill", Skill: "jiushi"})
+		if !g.Players[0].FaceDown || !g.Players[0].Drunk {
+			t.Fatal("酒诗应翻至背面并视为使用一张酒")
+		}
+		g.damage(1, 0, 1, "strike")
+		if g.Players[0].FaceDown {
+			t.Fatal("酒诗应在受到伤害后翻至正面")
+		}
+	})
+
+	t.Run("潜袭限制距离为1的角色使用同色手牌", func(t *testing.T) {
 		g := testRoom("madai", "simayi")
-		attack := testCard("slash", spade, 7)
-		spare := testCard("peach", heart, 3)
+		g.Deck = []card{testCard("jink", diamond, 2)}
+		g.Players[0].Hand = []card{testCard("slash", spade, 7), testCard("peach", heart, 3)}
+		g.qianxi(0)
+		victim := &g.Players[1]
+		if victim.QianxiTurn != g.TurnNumber+1 {
+			t.Fatal("潜袭应标记距离为 1 的敌方角色")
+		}
+		same, other := testCard("slash", "spade", 9), testCard("slash", "heart", 9)
+		victim.Hand = []card{same, other}
+		blocked, allowed := same, other
+		if victim.QianxiRed {
+			blocked, allowed = other, same
+		}
+		if g.playableAs(1, blocked) != "" {
+			t.Fatal("被潜袭的角色本回合不能使用同色手牌")
+		}
+		if g.playableAs(1, allowed) == "" {
+			t.Fatal("被潜袭的角色仍可使用异色手牌")
+		}
+	})
+	t.Run("无言防止锦囊牌造成的伤害", func(t *testing.T) {
+		g := testRoom("xushu", "simayi")
+		savage := testCard("savage_assault", spade, 7)
+		g.Players[0].Hand = []card{savage}
+		g.Players[1].Hand = nil
+		foeHP := g.Players[1].HP
+		testApply(t, &g, 0, move{Action: "play", CardID: savage.ID})
+		testApply(t, &g, 1, move{Action: "accept"})
+		if g.Players[1].HP != foeHP {
+			t.Fatalf("无言应防止徐庶使用的南蛮入侵造成的伤害: %d", g.Players[1].HP)
+		}
+		attack := testCard("savage_assault", club, 5)
+		g.Players[1].Hand = []card{attack}
+		g.Turn = 1
+		selfHP := g.Players[0].HP
+		testApply(t, &g, 1, move{Action: "play", CardID: attack.ID})
+		testApply(t, &g, 0, move{Action: "accept"})
+		if g.Players[0].HP != selfHP {
+			t.Fatalf("无言应防止徐庶受到的锦囊牌伤害: %d", g.Players[0].HP)
+		}
+	})
+
+	t.Run("举荐弃置非基本牌并令队友获益", func(t *testing.T) {
+		g := teamRoom("xushu", "caocao", "simayi", "zhangliao")
+		g.Players[2].HP = 2
+		trick := testCard("ex_nihilo", heart, 7)
+		g.Players[0].Hand = []card{trick}
+		g.jujian(0)
+		if len(g.Players[0].Hand) != 0 || g.Players[2].HP != 3 {
+			t.Fatalf("举荐应弃置非基本牌并令受伤队友回复 1 点体力: 手牌 %d 队友体力 %d",
+				len(g.Players[0].Hand), g.Players[2].HP)
+		}
+	})
+
+	t.Run("恃勇在受到红色杀伤害后减少体力上限", func(t *testing.T) {
+		g := testRoom("simayi", "jianghuaxiong")
+		attack := testCard("slash", heart, 9)
 		g.Players[0].Hand = []card{attack}
-		g.Players[1].Hand = []card{spare}
 		testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
 		testApply(t, &g, 1, move{Action: "accept"})
-		if g.Players[1].HP != 2 || len(g.Players[1].Hand) != 0 || !slices.Contains(g.Discard, spare) {
-			t.Fatal("越燧应在黑杀造成伤害后使存活目标弃牌")
+		if g.Players[1].MaxHP != 5 {
+			t.Fatalf("恃勇应在受到红色杀伤害后减少 1 点体力上限: %d", g.Players[1].MaxHP)
+		}
+		black := testCard("slash", spade, 9)
+		g.Players[0].Hand = []card{black}
+		g.Players[0].SlashUsed = 0
+		testApply(t, &g, 0, move{Action: "play", CardID: black.ID, Target: 1})
+		testApply(t, &g, 1, move{Action: "accept"})
+		if g.Players[1].MaxHP != 5 {
+			t.Fatalf("黑色杀不应触发恃勇: %d", g.Players[1].MaxHP)
 		}
 	})
 
-	t.Run("结束阶段取回本次弃置的装备", func(t *testing.T) {
-		g := testRoom("liyan", "simayi")
-		weapon := testCard("axe", diamond, 5)
-		g.Players[0].Hand = []card{testCard("slash", club, 7), testCard("jink", diamond, 2),
-			testCard("peach", heart, 3), weapon}
-		if err := g.endTurn(0, []int{weapon.ID}); err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Contains(g.Players[0].Hand, weapon) || slices.Contains(g.Discard, weapon) {
-			t.Fatal("勾粮应把符合条件的装备从弃牌堆移回手牌")
-		}
-	})
-
-	t.Run("回合结束时优先回复存活的受伤队友", func(t *testing.T) {
-		g := teamRoom("wuguotai", "guanyu", "simayi", "caocao")
-		g.Players[1].HP = 2
-		g.Players[2].HP = 1
-		if err := g.endTurn(0, nil); err != nil {
-			t.Fatal(err)
-		}
-		if g.Players[1].HP != 3 || g.Players[2].HP != 1 {
-			t.Fatal("温灶应只回复己方队友")
+	t.Run("恃勇在酒杀伤害后减少体力上限", func(t *testing.T) {
+		g := testRoom("simayi", "jianghuaxiong")
+		g.Players[0].Drunk = true
+		attack := testCard("slash", spade, 9)
+		g.Players[0].Hand = []card{attack}
+		testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
+		testApply(t, &g, 1, move{Action: "accept"})
+		if g.Players[1].MaxHP != 5 {
+			t.Fatalf("恃勇应在酒杀造成伤害后减少 1 点体力上限: %d", g.Players[1].MaxHP)
 		}
 	})
-}
-
-func TestEveryYijiangSkillTriggersThroughItsBattleEvent(t *testing.T) {
-	for _, hero := range yijiangRoster {
-		t.Run(hero.id, func(t *testing.T) {
-			g := teamRoom(hero.id, "sunquan", "zhangliao", "zhaoyun")
-			self, enemy := &g.Players[0], &g.Players[3]
-			self.HP, self.MaxHP = hero.hp, hero.hp
-			enemyWeapon := testCard("blade", spade, 5)
-			enemy.Weapon = &enemyWeapon
-			enemy.Hand = []card{testCard("peach", heart, 4)}
-			for i := range 8 {
-				g.Deck = append(g.Deck, testCard([]string{"peach", "ex_nihilo", "axe", "slash"}[i%4],
-					[]string{heart, heart, diamond, spade}[i%4], i+3))
-			}
-			switch hero.rule.condition {
-			case yjInjured:
-				self.HP--
-			case yjLowHP:
-				self.HP = min(2, self.HP)
-			case yjCriticalHP:
-				self.HP = 1
-			case yjHandAtLeastFour:
-				self.Hand = []card{testCard("peach", heart, 3), testCard("slash", spade, 8)}
-			case yjHasArmor:
-				armor := testCard("eight_diagram", spade, 2)
-				self.Armor = &armor
-			case yjHasWeapon:
-				weapon := testCard("axe", diamond, 5)
-				self.Weapon = &weapon
-			}
-
-			wantTurn := g.TurnNumber + 1
-			switch hero.rule.event {
-			case yjPrepare:
-				wantTurn++
-				g.startTurn(0)
-			case yjDrawPhase:
-				g.DrawCount = 2
-				g.normalDraw(0)
-			case yjEnd:
-				if hero.rule.condition == yjDiscarded {
-					for range self.HP {
-						self.Hand = append(self.Hand, testCard("jink", diamond, 2))
-					}
-					gear := testCard("axe", diamond, 5)
-					self.Hand = append(self.Hand, gear)
-					testApply(t, &g, 0, move{Action: "end", DiscardID: []int{gear.ID}})
-				} else {
-					testApply(t, &g, 0, move{Action: "end"})
-				}
-			case yjEquip:
-				kind := "eight_diagram"
-				if hero.rule.condition == yjWeaponCard {
-					kind = "blade"
-				} else if hero.rule.condition == yjMountCard {
-					kind = "dayuan"
-				}
-				gear := testCard(kind, spade, 5)
-				self.Hand = []card{gear}
-				testApply(t, &g, 0, move{Action: "play", CardID: gear.ID})
-			case yjDodge:
-				g.Turn = 3
-				attack, dodge := testCard("slash", spade, 7), testCard("jink", diamond, 2)
-				enemy.Hand, self.Hand = append(enemy.Hand, attack), []card{dodge}
-				testApply(t, &g, 3, move{Action: "play", CardID: attack.ID, Target: 0})
-				testApply(t, &g, 0, move{Action: "play", CardID: dodge.ID})
-			case yjTrick:
-				trick := testCard("ex_nihilo", heart, 7)
-				if hero.rule.condition == yjBlackCard {
-					trick = testCard("duel", club, 1)
-				}
-				self.Hand = []card{trick}
-				testApply(t, &g, 0, move{Action: "play", CardID: trick.ID, Target: 3})
-			case yjHurt:
-				g.Turn = 3
-				g.damage(3, 0, 1, "skill")
-			case yjBrace:
-				g.Turn = 3
-				hp := self.HP
-				g.damage(3, 0, 2, "skill")
-				if self.HP != hp-1 {
-					t.Fatal("满足条件的原创减伤技能应抵消 1 点伤害")
-				}
-			case yjHit:
-				attack := testCard("slash", spade, 7)
-				self.Hand = []card{attack}
-				testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 3})
-				testApply(t, &g, 3, move{Action: "accept"})
-			default:
-				t.Fatalf("未覆盖原创技能事件 %s", hero.rule.event)
-			}
-			if self.YijiangUsedTurn != wantTurn || !slices.Contains(g.Log, self.Name+" 发动「"+hero.rule.name+"」") {
-				t.Fatalf("%s 未在 %s 发动 %s: %v", hero.name, hero.rule.event, hero.rule.name, g.Log)
-			}
-		})
-	}
-}
-
-func TestYijiangMitigationLimitPersistsAcrossRoomSave(t *testing.T) {
-	g := testRoom("caocao", "yujin")
-	g.damage(0, 1, 2, "thunder")
-	if g.Players[1].HP != 3 {
-		t.Fatal("稳缆应减少 1 点伤害")
-	}
-	data, err := json.Marshal(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var restored room
-	if err := json.Unmarshal(data, &restored); err != nil {
-		t.Fatal(err)
-	}
-	restored.damage(0, 1, 2, "thunder")
-	if restored.Players[1].HP != 1 {
-		t.Fatal("房间恢复后同一回合不得再次减伤")
-	}
-	restored.TurnNumber++
-	restored.Players[1].HP = 3
-	restored.damage(0, 1, 2, "thunder")
-	if restored.Players[1].HP != 2 {
-		t.Fatal("新回合应恢复稳缆的发动资格")
-	}
 }

@@ -72,6 +72,10 @@
 .action-title { font-family: var(--font-display); font-size: 18px; color: #ffedca; letter-spacing: .04em; }
 .action-head.active .action-title { color: #ffe0a6; }
 .action-note { color: #f2dabc; font-size: 12px; }
+.dying-peaches {
+  padding: 2px 7px; border: 1px solid #b9755d; border-radius: 4px; background: #3d2019;
+  color: #ffcab0; font-size: 13px; overflow-wrap: anywhere;
+}
 .turn-actions-row, .turn-actions-sub { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .turn-actions-row { gap: clamp(12px, 2.2vw, 30px); }
 .turn-actions-row:not(:has(button:not([hidden]))), .turn-actions-sub:not(:has(button:not([hidden]))) { display: none; }

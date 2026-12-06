@@ -18,7 +18,7 @@ func TestFullModeSimulation(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/AI%d", mode, difficulty), func(t *testing.T) {
 				probe := simulationLobby(mode)
 				pool := probe.availableHeroes()
-				deck := standardDeck
+				deck := fullDeck
 				if probe.ThreeVThree != nil {
 					deck = slices.DeleteFunc(slices.Clone(deck), func(entry deckEntry) bool { return entry.kind == "lightning" })
 				}
@@ -83,15 +83,8 @@ func simulateMatch(g *room, pool []string, deck []deckEntry, trial, difficulty i
 			reason, detail = "模拟出现 panic", fmt.Sprintf("%v；%s", err, detail)
 		}
 	}()
-	if g.ThreeVThree != nil {
-		if err := g.apply(0, move{Action: startThree}); err != nil {
-			return 0, "无法开始选将", err.Error()
-		}
-	} else if g.seatCount() > 2 {
-		g.maybeStartChoosing()
-	} else {
-		g.Phase = choosing
-		g.dealChoices()
+	if err := g.apply(0, move{Action: startRoomAction}); err != nil {
+		return 0, "无法开始选将", err.Error()
 	}
 	if g.Phase != choosing {
 		return 0, "没有进入选将阶段", g.Phase
@@ -102,21 +95,19 @@ func simulateMatch(g *room, pool []string, deck []deckEntry, trial, difficulty i
 			lineup[seat] = hulaoBossRole
 			continue
 		}
-		if len(g.Choices[seat]) != 7 {
+		if len(g.Choices[seat]) != maxHeroChoices {
 			return 0, "选将候选数错误", fmt.Sprintf("席位 %d 有 %d 名", seat, len(g.Choices[seat]))
 		}
 		lineup[seat] = pool[(trial+seat*(len(pool)/g.seatCount())+difficulty*11)%len(pool)]
 		g.Choices[seat] = []string{lineup[seat]}
 	}
-	for seat := range g.seatCount() {
-		if !g.isComputer(seat) {
-			if err := g.apply(seat, move{Action: "choose", Role: lineup[seat]}); err != nil {
-				return 0, "真人选将失败", err.Error()
+	// 模拟要覆盖指定的武将版本，电脑席位也锁定本轮指定的版本。
+	for seat, id := range lineup[:g.seatCount()] {
+		if g.Players[seat].Role == "" {
+			if err := g.apply(seat, move{Action: "choose", Role: id}); err != nil {
+				return 0, "模拟选将失败", err.Error()
 			}
 		}
-	}
-	if err := g.chooseAI(); err != nil {
-		return 0, "电脑选将失败", err.Error()
 	}
 	if g.Phase != playing {
 		return 0, "选将后没有开战", g.Phase
@@ -126,7 +117,7 @@ func simulateMatch(g *room, pool []string, deck []deckEntry, trial, difficulty i
 			return 0, "实际武将与覆盖目标不符", fmt.Sprintf("席位 %d 要求 %s", seat, lineup[seat])
 		}
 	}
-	const stepLimit = 2400
+	const stepLimit = 12000
 	for steps = 0; steps < stepLimit; steps++ {
 		if problem := simulationStateError(g, deck); problem != "" {
 			return steps, problem, detail
@@ -193,11 +184,12 @@ func simulationStateError(g *room, deck []deckEntry) string {
 		if g.Winner >= g.seatCount() || g.Winner < -1 || g.Winner == -1 && (g.ThreeVThree == nil || !g.ThreeVThree.TimedOut) {
 			return "胜负结果不合法"
 		}
-	} else if g.Phase != playing || g.Pending && !g.alive(g.PendingTarget) || !g.Pending && !g.alive(g.Turn) {
+	} else if g.Phase != playing || g.Pending && !g.alive(g.PendingTarget) &&
+		!(g.PendingKind == promptKind && g.Prompt != nil && g.Prompt.AllowDead) || !g.Pending && !g.alive(g.Turn) {
 		return "牌局无法推进到存活的行动席位"
 	}
 	limit := len(deck)
-	var seen [109]bool
+	seen := make([]bool, limit+1)
 	count := 0
 	validZone := func(cards []card, judgmentZone bool) bool {
 		for _, c := range cards {
@@ -215,18 +207,35 @@ func simulationStateError(g *room, deck []deckEntry) string {
 		}
 		return true
 	}
-	if !validZone(g.Deck, false) || !validZone(g.Discard, false) || !validZone(g.GracePool, false) || g.PendingCard != nil && !validZone([]card{*g.PendingCard}, false) {
+	exiled := make([]card, 0, len(g.Exiled))
+	for _, entry := range g.Exiled {
+		exiled = append(exiled, entry.Card)
+	}
+	if !validZone(g.Deck, false) || !validZone(g.Discard, false) || !validZone(g.GracePool, false) || !validZone(exiled, false) ||
+		g.PendingCard != nil && !validZone([]card{*g.PendingCard}, false) ||
+		g.PindianFromTop && g.PindianCard != nil && !validZone([]card{*g.PindianCard}, false) ||
+		g.Prompt != nil && g.Prompt.PoolOwned && !validZone(g.Prompt.Pool, false) {
 		return "牌堆、弃牌堆或结算区的实体牌重复或牌面异常"
+	}
+	for _, next := range g.PendingQueue {
+		if next.Kind == finishTrickStep && !validZone(next.PlayedCards, false) {
+			return "结算中的锦囊实体牌重复或牌面异常"
+		}
+		if next.SkillPrompt != nil && next.SkillPrompt.PoolOwned && !validZone(next.SkillPrompt.Pool, false) {
+			return "等待选择的牌重复或牌面异常"
+		}
 	}
 	for seat := range g.seatCount() {
 		p := &g.Players[seat]
 		if p.HP > p.MaxHP {
 			return "角色体力超过上限"
 		}
-		if p.Dead && (len(p.Fields) > 0 || len(p.Buqu) > 0) {
-			return "阵亡后仍占用田或不屈牌"
+		if p.Dead && len(p.Fields)+len(p.Buqu)+len(p.Chun)+len(p.Ni)+len(p.Kuangbi)+len(p.Shu)+len(p.Huimin) > 0 {
+			return "阵亡后武将牌区仍有实体牌"
 		}
-		if !validZone(p.Hand, false) || !validZone(p.equipment(), false) || !validZone(p.Delayed, true) || !validZone(p.Fields, false) || !validZone(p.Buqu, false) {
+		if !validZone(p.Hand, false) || !validZone(p.equipment(), false) || !validZone(p.Delayed, true) ||
+			!validZone(p.Fields, false) || !validZone(p.Buqu, false) || !validZone(p.Chun, false) ||
+			!validZone(p.Ni, false) || !validZone(p.Kuangbi, false) || !validZone(p.Shu, false) || !validZone(p.Huimin, false) {
 			return "手牌、装备、判定或武将牌区的实体牌重复或牌面异常"
 		}
 	}

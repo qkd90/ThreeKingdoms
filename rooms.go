@@ -18,7 +18,153 @@ const roomAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 var validRoomCode = regexp.MustCompile(`^[` + roomAlphabet + `]{6}$`)
 
 type roomResponse struct {
-	Room *roomView `json:"room"`
+	Room    *roomView `json:"room"`
+	MatchID int64     `json:"matchId,omitempty"`
+}
+
+func (g *room) assignLobbyAvatars() {
+	if g.Phase != waiting {
+		return
+	}
+	// 头像跟随玩家，给新入席的玩家和旧房间补齐头像。
+	var used [seatLimit + 1]bool
+	for i := range g.seatCount() {
+		p := &g.Players[i]
+		if p.ID == 0 {
+			continue
+		}
+		avatar := p.LobbyAvatar
+		if avatar < 1 || avatar > seatLimit || used[avatar] {
+			p.LobbyAvatar = 0
+			continue
+		}
+		used[avatar] = true
+	}
+	next := 1
+	for i := range g.seatCount() {
+		p := &g.Players[i]
+		if p.ID == 0 || p.LobbyAvatar != 0 {
+			continue
+		}
+		for used[next] {
+			next++
+		}
+		p.LobbyAvatar = next
+		next++
+	}
+}
+
+// moveLobbySeat 在等待房间里换阵营。房间不指定位次，同队成员不区分位置，
+// 座位在开局时随机分配，因此只能换到另一方的空位，或与另一方的真人互换。
+func (g *room) moveLobbySeat(seat int, action move) error {
+	conflict := func(message string) error { return requestError{http.StatusConflict, message} }
+	if g.Phase != waiting || g.Players[seat].ID <= 0 {
+		return conflict("只能在等待房间换阵营")
+	}
+	target := action.Target
+	swap := g.SeatSwap
+	switch action.Choice {
+	case "":
+		if target < 0 || target >= g.seatCount() || target == seat {
+			return requestError{http.StatusBadRequest, "请选择另一方的席位"}
+		}
+		if g.Hulao != nil && target == hulaoBossSeat || g.TwoVTwo && g.teamIndex(target) != 0 {
+			return conflict("该席位只安排电脑")
+		}
+		if g.teamIndex(target) == g.teamIndex(seat) {
+			return conflict("同队不区分位置，座位在开局时随机分配")
+		}
+		if g.Players[target].ID > 0 {
+			if swap != nil {
+				return conflict("请先处理当前的换队请求")
+			}
+			g.SeatSwap = &lobbySeatSwap{From: seat, To: target}
+			return nil
+		}
+		if swap != nil && (swap.From == seat || swap.To == seat) {
+			g.SeatSwap = nil
+		}
+	case "accept", "decline":
+		if swap == nil || swap.To != seat {
+			return conflict("当前没有需要你确认的换队请求")
+		}
+		g.SeatSwap = nil
+		if action.Choice == "decline" {
+			return nil
+		}
+		target = swap.From
+	case "cancel":
+		if swap == nil || swap.From != seat {
+			return conflict("当前没有你发起的换队请求")
+		}
+		g.SeatSwap = nil
+		return nil
+	default:
+		return requestError{http.StatusBadRequest, "未知的换队操作"}
+	}
+	g.OwnerID = g.ownerID()
+	g.Players[target], g.Players[seat] = g.Players[seat], g.Players[target]
+	g.record(fmt.Sprintf("%s 加入%s", g.Players[target].Name, teamNames[g.teamIndex(target)]))
+	return nil
+}
+
+func (g *room) startRoom(seat int) error {
+	if g.Phase != waiting {
+		return requestError{http.StatusConflict, "当前无法开始对战"}
+	}
+	if g.Players[seat].ID != g.ownerID() {
+		return requestError{http.StatusConflict, "只有房主可以开始对战"}
+	}
+	for i := range g.seatCount() {
+		if g.Players[i].ID == 0 {
+			return requestError{http.StatusConflict, fmt.Sprintf("%d 席全部入座后才能开始", g.seatCount())}
+		}
+	}
+	needed := g.seatCount()
+	if g.Hulao != nil {
+		needed--
+	}
+	if len(g.draftPool()) < needed {
+		return requestError{http.StatusConflict, fmt.Sprintf("本模式选将至少需要启用 %d 组不同武将", needed)}
+	}
+	g.OwnerID = g.ownerID()
+	g.Phase, g.SeatSwap = choosing, nil
+	// 开局才分配座位：两方掷骰定先手，再交叉入座。
+	g.record("所有席位已就座")
+	g.seatMembers()
+	g.dealChoices()
+	g.record("请各自选择武将")
+	return nil
+}
+
+func (g *room) returnToLobby(message string) {
+	lobby := room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: waiting, OwnerID: g.ownerID(),
+		Solo: g.Solo, TwoVTwo: g.TwoVTwo, DebugEnabled: g.DebugEnabled, DisabledHeroes: g.DisabledHeroes, matchTrace: g.matchTrace}
+	if g.Hulao != nil {
+		for i := range g.seatCount() {
+			if p := g.Players[i]; p.ID > 0 {
+				lobby.Players[i] = player{ID: p.ID, Name: p.Name, LobbyAvatar: p.LobbyAvatar}
+			}
+		}
+		lobby.resetHulaoLobby()
+	} else {
+		// 分座后下标是座位号。回到房间时按阵营重新排列，下次开始再掷骰分座。
+		var filled [2]int
+		for i := range g.seatCount() {
+			p := g.Players[i]
+			if p.ID == 0 {
+				continue
+			}
+			team := g.teamIndex(i)
+			lobby.Players[team*g.teamSize()+filled[team]] = player{ID: p.ID, Name: p.Name, LobbyAvatar: p.LobbyAvatar}
+			filled[team]++
+		}
+		if g.ThreeVThree != nil {
+			lobby.ThreeVThree = &threeVThree{}
+		}
+	}
+	*g = lobby
+	g.record(message)
 }
 
 // 读房与写房共用同一查询，写入时在事务中读取席位及其牌局。
@@ -41,6 +187,10 @@ func findMembership(ctx context.Context, db interface {
 		return nil, 0, fmt.Errorf("读取房间牌局: %w", err)
 	}
 	normalizeRoom(&game)
+	// 开局分座、换队或再战会改写席位下标，账号的席位以房间状态为准。
+	if index := game.seatOf(account.ID); index >= 0 {
+		seat = index
+	}
 	if err := loadSeatSkins(ctx, db, &game); err != nil {
 		return nil, 0, err
 	}
@@ -70,8 +220,30 @@ func loadSeatSkins(ctx context.Context, db interface {
 	return rows.Err()
 }
 
-func (g *room) save(ctx context.Context, tx *sql.Tx) error {
-	g.assignThreeLobbyAvatars()
+// seatingAction 这些操作会触发开局分座或换队。
+func seatingAction(action string) bool {
+	return action == moveRoomSeat || action == startRoomAction || action == startThree || action == "start-team"
+}
+
+// storeRoomSeats 按房间当前的席位重写座次表。开局分座、换队和回到等待房间都会改写席位下标，
+// 这些操作之后调用。SQLite 的席位唯一约束逐行检查，先清除原座次再一起写入新座次。
+func storeRoomSeats(ctx context.Context, tx *sql.Tx, game *room) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM room_seats WHERE room_code = ?`, game.Code); err != nil {
+		return err
+	}
+	for i, p := range game.Players[:game.seatCount()] {
+		if p.ID > 0 {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats(user_id, room_code, seat) VALUES (?, ?, ?)`, p.ID, game.Code, i); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (g *room) save(ctx context.Context, tx *sql.Tx, command matchCommand) error {
+	now := time.Now().UnixMilli()
+	g.assignLobbyAvatars()
 	g.AINextAt = 0
 	if g.timedAISeat() >= 0 {
 		// 逐步展示电脑选将，再按房主设置的间隔结算对战行动。
@@ -82,8 +254,12 @@ func (g *room) save(ctx context.Context, tx *sql.Tx) error {
 				g.ownerID(), defaultAIDelayMS).Scan(&delay); err != nil {
 				return err
 			}
+			if g.combatPaceMS > 0 {
+				// 让其他席位先同步并播完这次行动，再推进下一步电脑操作。
+				delay = max(delay, int64(g.combatPaceMS)+500)
+			}
 		}
-		g.AINextAt = time.Now().UnixMilli() + delay
+		g.AINextAt = now + delay
 	}
 	if n := len(g.Discard); n > 0 {
 		g.rememberPublicDiscards(g.Discard[n-1])
@@ -99,7 +275,7 @@ func (g *room) save(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	g.Revision++
-	data, err := json.Marshal(g)
+	data, err := g.matchSnapshot(ctx, tx, now, command)
 	if err != nil {
 		return err
 	}
@@ -124,8 +300,9 @@ func (s *server) currentRoom(w http.ResponseWriter, r *http.Request, account use
 			return err
 		}
 		if game != nil && game.threeVThreeExpired(time.Now()) {
+			game.matchTrace = new([]matchEvent)
 			game.finishThreeVThreeOnTime()
-			if err := game.save(ctx, tx); err != nil {
+			if err := game.save(ctx, tx, matchCommand{Action: "timeout", Seat: -1}); err != nil {
 				return err
 			}
 		}
@@ -178,31 +355,24 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 		return nil
 	}
 	solo, team := input.Mode == "solo", input.Mode == "team"
-	game := room{Version: roomVersion, Revision: 1, Phase: waiting, Solo: solo, TwoVTwo: team, DebugEnabled: input.DebugEnabled,
+	game := room{Version: roomVersion, Phase: waiting, OwnerID: account.ID, Solo: solo, TwoVTwo: team, DebugEnabled: input.DebugEnabled,
 		Players: [seatLimit]player{{ID: account.ID, Name: account.Name}}, Log: []string{"房间已创建，等待对手加入"}}
 	if solo {
-		game.DisabledHeroes, err = loadDisabledHeroes(ctx, tx)
-		if err != nil {
-			return err
-		}
-		game.Phase = choosing
 		game.Players[1] = player{ID: computerID, Name: computerName}
-		game.dealChoices()
-		game.Log = []string{"电脑对手已入席，请从候选武将中选择"}
+		game.Log = []string{"电脑对手已入席，等待房主开始"}
 	}
 	if team {
 		game.Log = []string{"2v2 房间已创建，等待好友加入或添加电脑"}
 	}
 	if input.Mode == "3v3" {
-		game.OwnerID = account.ID
 		game.ThreeVThree = &threeVThree{}
-		game.assignThreeLobbyAvatars()
 		game.Log = []string{"3v3 房间已创建，等待好友加入或添加电脑"}
 	}
 	if input.Mode == "hulao" {
 		game.resetHulaoLobby()
 		game.Log = []string{"虎牢关房间已创建，等待联军入席"}
 	}
+	game.matchTrace = new([]matchEvent)
 	if game.DebugEnabled {
 		game.record("房主已开启调试模式")
 	}
@@ -213,13 +383,9 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 			random[i] = roomAlphabet[int(b)%len(roomAlphabet)]
 		}
 		game.Code = string(random[:])
-		data, err := json.Marshal(&game)
-		if err != nil {
-			return err
-		}
 		var savedCode string
-		err = tx.QueryRowContext(ctx, `INSERT INTO rooms(code, state) VALUES (?, ?)
-			ON CONFLICT(code) DO NOTHING RETURNING code`, game.Code, data).Scan(&savedCode)
+		err = tx.QueryRowContext(ctx, `INSERT INTO rooms(code, state) VALUES (?, CAST('{}' AS BLOB))
+			ON CONFLICT(code) DO NOTHING RETURNING code`, game.Code).Scan(&savedCode)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -227,6 +393,9 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats(user_id, room_code, seat) VALUES (?, ?, 0)`, account.ID, savedCode); err != nil {
+			return err
+		}
+		if err := game.save(ctx, tx, matchCommand{Action: "create-room", Seat: 0}); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -282,43 +451,36 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) 
 	if game.Phase != waiting {
 		return requestError{http.StatusConflict, "该房间已满或已结束"}
 	}
-	joinSeat := 1
+	joinSeat := -1
 	if game.ThreeVThree != nil {
-		joinSeat = -1
 		for _, candidate := range [...]int{3, 1, 4, 2, 5, 0} {
 			if game.Players[candidate].ID == 0 {
 				joinSeat = candidate
 				break
 			}
 		}
-	} else if game.Hulao != nil {
-		for joinSeat < hulaoBossSeat && game.Players[joinSeat].ID != 0 {
-			joinSeat++
+	} else {
+		joinable := 2
+		if game.Hulao != nil {
+			joinable = hulaoBossSeat
+		}
+		for candidate := range joinable {
+			if game.Players[candidate].ID == 0 {
+				joinSeat = candidate
+				break
+			}
 		}
 	}
-	if joinSeat < 0 || game.Players[joinSeat].ID != 0 {
+	if joinSeat < 0 {
 		return requestError{http.StatusConflict, "该房间没有可加入的空席"}
 	}
-	game.DisabledHeroes, err = loadDisabledHeroes(ctx, tx)
-	if err != nil {
-		return err
-	}
+	game.matchTrace = new([]matchEvent)
 	game.Players[joinSeat] = player{ID: account.ID, Name: account.Name}
-	if game.ThreeVThree != nil || game.Hulao != nil {
-		game.record(account.Name + " 已入席")
-	} else {
-		game.record(account.Name + " 已加入，请选择角色")
-	}
-	if game.seatCount() > 2 {
-		game.maybeStartChoosing()
-	} else {
-		game.Phase = choosing
-		game.dealChoices()
-	}
+	game.record(account.Name + " 已入席")
 	if _, err := tx.ExecContext(ctx, `INSERT INTO room_seats(user_id, room_code, seat) VALUES (?, ?, ?)`, account.ID, code, joinSeat); err != nil {
 		return err
 	}
-	if err := game.save(ctx, tx); err != nil {
+	if err := game.save(ctx, tx, matchCommand{Action: "join-room", Seat: joinSeat}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -344,8 +506,9 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		return err
 	}
 	if game != nil && game.Code == action.Code && game.threeVThreeExpired(time.Now()) {
+		game.matchTrace = new([]matchEvent)
 		game.finishThreeVThreeOnTime()
-		if err := game.save(ctx, tx); err != nil {
+		if err := game.save(ctx, tx, matchCommand{Action: "timeout", Seat: -1}); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -375,10 +538,18 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 	} else if game.Revision != action.Revision {
 		return requestError{http.StatusConflict, "牌局已更新，请在同步后重试"}
 	}
+	game.matchTrace = new([]matchEvent)
+	command := matchCommand{Action: action.Action, Seat: seat, Input: &action}
+	if aiStep {
+		command.Seat = botSeat
+	}
 	var response roomResponse
 	if action.Action == "end-game" {
 		if (game.ThreeVThree != nil || game.Hulao != nil) && account.ID != game.ownerID() {
 			return requestError{http.StatusConflict, "只有房主可以解散房间"}
+		}
+		if err := game.archiveDisband(ctx, tx, command, "房间已解散"); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE code = ?`, game.Code); err != nil {
 			return err
@@ -386,7 +557,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		if err := tx.Commit(); err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, roomResponse{})
+		writeJSON(w, http.StatusOK, roomResponse{MatchID: game.MatchID})
 		return nil
 	}
 	if action.Action == "leave" {
@@ -394,36 +565,40 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			return requestError{http.StatusConflict, "进行中的对战可以稍后重连，也可以认输后离开"}
 		}
 		if game.Solo || game.Closed || (account.ID == game.ownerID() && game.Phase != finished) {
+			if game.Phase == choosing {
+				if err := game.archiveDisband(ctx, tx, command, "选将时离开房间"); err != nil {
+					return err
+				}
+				response.MatchID = game.MatchID
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE code = ?`, game.Code); err != nil {
 				return err
 			}
 		} else {
+			if game.Phase == choosing {
+				response.MatchID = game.MatchID
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM room_seats WHERE user_id = ?`, account.ID); err != nil {
 				return err
 			}
-			if game.Hulao != nil && (game.Phase == waiting || game.Phase == choosing) {
+			if game.Phase == waiting || game.Phase == choosing {
 				game.Players[seat] = player{}
-				game.resetHulaoLobby()
-				game.record(account.Name + " 已离席，等待联军补齐")
-			} else if game.ThreeVThree != nil && (game.Phase == waiting || game.Phase == choosing) {
-				game.Players[seat] = player{}
-				game.Phase, game.ThreeVThree = waiting, &threeVThree{}
-				game.record(account.Name + " 已离席，等待补齐席位")
-			} else if game.Phase == choosing {
-				players := [seatLimit]player{}
-				players[0] = player{ID: game.Players[0].ID, Name: game.Players[0].Name}
-				for i := 2; i < seatLimit; i++ {
-					if game.Players[i].ID == computerID {
-						players[i] = game.Players[i]
-					}
+				if swap := game.SeatSwap; swap != nil && (swap.From == seat || swap.To == seat) {
+					game.SeatSwap = nil
 				}
-				*game = room{Code: game.Code, Revision: game.Revision, Phase: waiting, TwoVTwo: game.TwoVTwo, DebugEnabled: game.DebugEnabled,
-					Players: players, Log: []string{"对手已离开，等待新对手加入"}}
+				if game.Phase == choosing {
+					game.returnToLobby(account.Name + " 已离席，等待补齐席位")
+					if err := storeRoomSeats(ctx, tx, game); err != nil {
+						return err
+					}
+				} else {
+					game.record(account.Name + " 已离席")
+				}
 			} else {
 				game.Closed = true
 				game.record(fmt.Sprintf("%s 已返回大厅", account.Name))
 			}
-			if err := game.save(ctx, tx); err != nil {
+			if err := game.save(ctx, tx, command); err != nil {
 				return err
 			}
 		}
@@ -442,6 +617,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 				game.ownerID(), aiStandard).Scan(&difficulty); err != nil {
 				return err
 			}
+			command.AIDifficulty = difficulty
 		}
 		if debugAction {
 			if err := game.applyDebug(seat, action, time.Now(), difficulty); err != nil {
@@ -470,18 +646,20 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 			if err := game.apply(seat, action); err != nil {
 				return err
 			}
-			if action.Action == moveThreeSeat {
-				if _, err := tx.ExecContext(ctx, `UPDATE room_seats SET seat = ? WHERE user_id = ? AND room_code = ?`,
-					action.Target, account.ID, game.Code); err != nil {
+			// 开局分座、换队或再战会改写席位下标：按账号重新定位本席，并同步座次表。
+			if seat = game.seatOf(account.ID); seat < 0 {
+				return errors.New("分座后找不到玩家席位")
+			}
+			if game.Phase == waiting || seatingAction(action.Action) {
+				if err := storeRoomSeats(ctx, tx, game); err != nil {
 					return err
 				}
-				seat = action.Target
 			}
 			if err := game.chooseAI(); err != nil {
 				return err
 			}
 		}
-		if err := game.save(ctx, tx); err != nil {
+		if err := game.save(ctx, tx, command); err != nil {
 			return err
 		}
 		response.Room = game.view(seat)

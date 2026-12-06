@@ -102,6 +102,8 @@ func TestSkinChoiceIsSharedWithRoom(t *testing.T) {
 	}
 	open := post(owner, "/api/room", nil, http.StatusCreated)
 	post(guest, "/api/room/join", map[string]string{"code": open.Code}, http.StatusOK)
+	ready := get(owner)
+	post(owner, "/api/room/action", move{Code: ready.Code, Revision: ready.Revision, Action: startRoomAction}, http.StatusOK)
 	choose := func(client *http.Client, state *roomView) *roomView {
 		t.Helper()
 		return post(client, "/api/room/action", move{Code: state.Code, Revision: state.Revision, Action: "choose", Role: state.Choices[0]}, http.StatusOK)
@@ -112,7 +114,7 @@ func TestSkinChoiceIsSharedWithRoom(t *testing.T) {
 		t.Fatalf("双方选将后应开局: %+v", guestState)
 	}
 
-	role := guestState.Seats[0].Role
+	role := get(owner).You.Role
 	skin := roleSkins[role][0].Key
 	if seatSkin(guestState, "守关人") != "" {
 		t.Fatal("未选择皮肤时不应带皮肤")

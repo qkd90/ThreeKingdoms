@@ -51,20 +51,21 @@ func TestTeamStrikeTargetsChosenEnemy(t *testing.T) {
 
 func TestTeamDistanceSkipsEliminatedSeats(t *testing.T) {
 	g := teamTestRoom()
-	if g.ringDistance(1, 3) != 2 {
-		t.Fatal("四席都存活时，对座距离应为 2")
+	// 交叉入座时 0 与 2 隔着一个敌方，基础距离为 2。
+	if g.ringDistance(0, 2) != 2 || g.ringDistance(0, 1) != 1 || g.ringDistance(0, 3) != 1 {
+		t.Fatal("四席都存活时，相邻敌方距离为 1，队友距离为 2")
 	}
 	g.Players[0].Dead = true
 	if g.ringDistance(1, 3) != 1 || g.ringDistance(3, 1) != 1 {
-		t.Fatal("有相邻席位阵亡时，两名存活对手之间应有一条距离为 1 的路径")
+		t.Fatal("有相邻席位阵亡时，两名存活角色之间应有一条距离为 1 的路径")
 	}
-	g.Players[2].Dead = true
+	g.Players[3].Dead = true
 	g.Turn = 1
 	g.Players[1].Hand = []card{testCard("slash", spade, 7)}
 	if err := g.stepAI(1, aiStandard); err != nil {
 		t.Fatal(err)
 	}
-	if !g.Pending || g.PendingKind != "strike" || g.PendingTarget != 3 {
+	if !g.Pending || g.PendingKind != "strike" || g.PendingTarget != 2 {
 		t.Fatal("残局中基础档电脑应能对唯一存活对手使用杀")
 	}
 }
@@ -93,11 +94,15 @@ func TestTeamSavageHitsAllOthersInTurn(t *testing.T) {
 }
 
 func TestTeamDeathKeepsPlayingUntilTeamWiped(t *testing.T) {
+	// 交叉入座时 0、2 号位同队，1、3 号位为另一方。
 	g := teamTestRoom()
-	g.Players[2].HP = 1
-	g.damage(0, 2, 1, "skill")
-	if g.Phase != playing || !g.Players[2].Dead {
-		t.Fatalf("单一敌方阵亡后对战应继续: phase=%s dead=%v", g.Phase, g.Players[2].Dead)
+	if !g.sameTeam(0, 2) || !g.sameTeam(1, 3) || g.sameTeam(0, 1) || g.sameTeam(0, 3) {
+		t.Fatal("2v2 应按单双号位分成两队")
+	}
+	g.Players[1].HP = 1
+	g.damage(0, 1, 1, "skill")
+	if g.Phase != playing || !g.Players[1].Dead {
+		t.Fatalf("单一敌方阵亡后对战应继续: phase=%s dead=%v", g.Phase, g.Players[1].Dead)
 	}
 	view := g.view(0)
 	if len(view.Seats) != 4 || view.WinnerTeam != nil {
@@ -109,37 +114,37 @@ func TestTeamDeathKeepsPlayingUntilTeamWiped(t *testing.T) {
 		t.Fatalf("敌方全灭后对战应结束: %+v", g)
 	}
 	v0, v1, v2 := g.view(0), g.view(1), g.view(2)
-	if v0.WinnerTeam == nil || *v0.WinnerTeam != 0 || !v0.Won || !v1.Won || v2.Won {
+	if v0.WinnerTeam == nil || *v0.WinnerTeam != 0 || !v0.Won || v1.Won || !v2.Won {
 		t.Fatalf("团队胜负判定错误: won=%v/%v/%v", v0.Won, v1.Won, v2.Won)
 	}
 }
 
-func TestTeamTurnOrderSkipsDeadSeats(t *testing.T) {
+func TestTeamTurnOrderFollowsSeatNumbers(t *testing.T) {
 	g := teamTestRoom()
 	g.Players[0].Role, g.Players[1].Role, g.Players[3].Role = "caocao", "sunquan", "ganning"
 	g.Deck = []card{{ID: 90, Kind: "jink"}, {ID: 91, Kind: "jink"}, {ID: 92, Kind: "jink"}, {ID: 93, Kind: "jink"}, {ID: 94, Kind: "jink"}, {ID: 95, Kind: "jink"}}
 	g.Players[2].Dead = true
-	g.startTurn(1)
-	if g.Turn != 1 {
-		t.Fatalf("起始回合错误: %d", g.Turn)
-	}
-	if err := g.endTurn(1, nil); err != nil {
-		t.Fatal(err)
-	}
-	if g.Turn != 3 {
-		t.Fatalf("1 号座之后应轮到 3 号座: %d", g.Turn)
-	}
-	if err := g.endTurn(3, nil); err != nil {
-		t.Fatal(err)
-	}
+	g.startTurn(0)
 	if g.Turn != 0 {
-		t.Fatalf("3 号座之后应轮到 0 号座: %d", g.Turn)
+		t.Fatalf("应由一号位开始第一个回合: %d", g.Turn)
 	}
 	if err := g.endTurn(0, nil); err != nil {
 		t.Fatal(err)
 	}
 	if g.Turn != 1 {
-		t.Fatalf("阵亡座次应被跳过: %d", g.Turn)
+		t.Fatalf("一号位之后应轮到二号位: %d", g.Turn)
+	}
+	if err := g.endTurn(1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if g.Turn != 3 {
+		t.Fatalf("阵亡座次应被跳过，直接轮到四号位: %d", g.Turn)
+	}
+	if err := g.endTurn(3, nil); err != nil {
+		t.Fatal(err)
+	}
+	if g.Turn != 0 {
+		t.Fatalf("末位之后应回到一号位: %d", g.Turn)
 	}
 }
 
@@ -265,7 +270,7 @@ func TestTeamRoomFlow(t *testing.T) {
 
 	owner, guest := newClient("队主"), newClient("队友")
 	state := call(owner, "/api/room", map[string]string{"mode": "team"})
-	if !state.TwoVTwo || state.Phase != waiting || len(state.Seats) != 1 {
+	if !state.TwoVTwo || state.Phase != waiting || len(state.Seats) != 1 || state.Seats[0].LobbyAvatar == 0 {
 		t.Fatalf("2v2 房间创建错误: %+v", state)
 	}
 	state = act(owner, state, move{Action: "add-ai"})
@@ -273,12 +278,20 @@ func TestTeamRoomFlow(t *testing.T) {
 		t.Fatalf("加入两个电脑后应等待好友: %+v", state)
 	}
 	joined := call(guest, "/api/room/join", map[string]string{"code": state.Code})
-	if joined.Phase != choosing || len(joined.Seats) != 4 || !joined.TwoVTwo {
-		t.Fatalf("好友加入后应进入选将: %+v", joined)
+	if joined.Phase != waiting || len(joined.Seats) != 4 || !joined.TwoVTwo {
+		t.Fatalf("四席已满后应等待房主开始: %+v", joined)
 	}
-	ownerPick, guestPick := get(owner), get(guest)
-	if len(ownerPick.Choices) != 7 || len(guestPick.Choices) != 7 {
-		t.Fatalf("2v2 选将应各分发 7 名候选: owner=%v guest=%v", ownerPick.Choices, guestPick.Choices)
+	avatars := map[int]bool{}
+	for _, seat := range joined.Seats {
+		if seat.LobbyAvatar == 0 || avatars[seat.LobbyAvatar] {
+			t.Fatalf("2v2 房间头像应独立分配: %+v", joined.Seats)
+		}
+		avatars[seat.LobbyAvatar] = true
+	}
+	ownerPick := act(owner, get(owner), move{Action: "start-team"})
+	guestPick := get(guest)
+	if len(ownerPick.Choices) != maxHeroChoices || len(guestPick.Choices) != maxHeroChoices {
+		t.Fatalf("2v2 选将应各分发 %d 名候选: owner=%v guest=%v", maxHeroChoices, ownerPick.Choices, guestPick.Choices)
 	}
 	act(owner, get(owner), move{Action: "choose", Role: ownerPick.Choices[0]})
 	act(guest, get(guest), move{Action: "choose", Role: guestPick.Choices[0]})
@@ -286,9 +299,27 @@ func TestTeamRoomFlow(t *testing.T) {
 	if ownerView.Phase != playing || len(ownerView.Seats) != 4 || len(guestView.Seats) != 4 {
 		t.Fatalf("四方锁定武将后应开局: %+v", ownerView)
 	}
+	// 座位在开局时掷骰分配，真人可能坐单号位或双号位，电脑补齐其余席位。
+	teams := map[int]bool{}
 	for _, seat := range ownerView.Seats {
-		if seat.Seat >= 2 && (seat.Name == "" || seat.Role == "") {
+		if seat.Bot && (seat.Name == "" || seat.Role == "") {
 			t.Fatalf("电脑席位缺少武将: %+v", seat)
+		}
+		teams[seat.Team] = true
+		if seatTeam(seat.Seat, ownerView.Seating.First) != seat.Team {
+			t.Fatalf("2v2 两方应交叉入座: %+v", seat)
+		}
+	}
+	if ownerView.Seating == nil || len(teams) != 2 || ownerView.YourTeam != 0 || ownerView.Seating.Dice[ownerView.Seating.First] <= ownerView.Seating.Dice[1-ownerView.Seating.First] {
+		t.Fatalf("2v2 应由掷骰决定先手并保留真人阵营: %+v", ownerView.Seating)
+	}
+	ownerSeat := slices.IndexFunc(ownerView.Seats, func(seat seatView) bool { return seat.IsYou })
+	if guestView.TurnNumber != 1 || guestView.Seats[ownerSeat].Team != 0 {
+		t.Fatalf("真人应同在暖方: %+v", guestView.Seats)
+	}
+	for _, seat := range ownerView.Seats {
+		if seat.InTurn != (seat.Seat == 0) {
+			t.Fatalf("应由一号位开始第一个回合: %+v", seat)
 		}
 	}
 	result := act(owner, ownerView, move{Action: "surrender"})
@@ -303,8 +334,8 @@ func TestTeamRoomFlow(t *testing.T) {
 		t.Fatal("仅房主再战时应等待队友")
 	}
 	guestView = act(guest, get(guest), move{Action: "rematch"})
-	if guestView.Phase != choosing || !guestView.TwoVTwo || len(guestView.Seats) != 4 {
-		t.Fatalf("双方再战后应回到选将: %+v", guestView)
+	if guestView.Phase != waiting || !guestView.TwoVTwo || len(guestView.Seats) != 4 {
+		t.Fatalf("双方再战后应回到等待房间: %+v", guestView)
 	}
 	act(guest, get(guest), move{Action: "leave"})
 	pending := get(owner)
@@ -315,11 +346,21 @@ func TestTeamRoomFlow(t *testing.T) {
 	if final := get(owner); final.Phase != waiting || len(final.Seats) != 1 {
 		t.Fatalf("移除电脑后应只剩房主: %+v", final)
 	}
-	act(owner, get(owner), move{Action: "add-ai", Target: 1})
-	if withMate := get(owner); withMate.Phase != waiting || len(withMate.Seats) != 2 {
-		t.Fatalf("电脑队友应入座 1 号位: %+v", withMate.Seats)
+	// 再战后真人回到暖方的空位，房主不一定排在第一个；给暖方的另一个空位添加电脑队友。
+	alone := get(owner).Seats
+	if len(alone) != 1 || !alone[0].IsYou || alone[0].Team != 0 {
+		t.Fatalf("移除电脑后应只剩暖方房主: %+v", alone)
 	}
-	if slices.ContainsFunc(get(owner).Seats, func(s seatView) bool { return s.Seat == 2 || s.Seat == 3 }) {
-		t.Fatal("按座位添加电脑时不应顺带添加其他电脑")
+	mate := alone[0].Seat ^ 1
+	computerMate := func(seats []seatView) bool {
+		return slices.ContainsFunc(seats, func(s seatView) bool { return s.Seat == mate && s.Name == "电脑队友" && s.Bot })
+	}
+	act(owner, get(owner), move{Action: "add-ai", Target: mate, Choice: "seat"})
+	if withMate := get(owner); withMate.Phase != waiting || len(withMate.Seats) != 2 || !computerMate(withMate.Seats) {
+		t.Fatalf("电脑队友应入座暖方的空位: %+v", withMate.Seats)
+	}
+	full := act(owner, get(owner), move{Action: "add-ai", Choice: "fill"})
+	if full.Phase != waiting || len(full.Seats) != 4 || !computerMate(full.Seats) {
+		t.Fatalf("补齐空席后应保留已入座的电脑队友: %+v", full.Seats)
 	}
 }

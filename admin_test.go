@@ -153,6 +153,12 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	}
 	const roomPath = "/api/room"
 	state := roomCall(http.MethodPost, roomPath, map[string]string{"mode": "solo"}, http.StatusCreated)
+	act := func(action move, want int) *roomView {
+		t.Helper()
+		action.Code, action.Revision = state.Code, state.Revision
+		return roomCall(http.MethodPost, roomPath+"/action", action, want)
+	}
+	state = act(move{Action: startRoomAction}, http.StatusOK)
 	humanChoice := state.Choices[0]
 	var saved []byte
 	if err := db.QueryRow(`SELECT state FROM rooms WHERE code = ?`, state.Code).Scan(&saved); err != nil {
@@ -162,7 +168,12 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	if err := json.Unmarshal(saved, &match); err != nil {
 		t.Fatal(err)
 	}
-	botChoice := match.Choices[1][0]
+	// 开局掷骰决定真人坐一号位还是二号位，电脑在另一席。
+	human := match.seatOf(match.ownerID())
+	if human < 0 || match.seatOf(computerID) < 0 || match.Dice[0] == match.Dice[1] || match.Dice[match.First] < match.Dice[1-match.First] {
+		t.Fatalf("单人房间应掷骰分座: %+v", match.Players)
+	}
+	botChoice := match.Players[1-human].Role
 	heroState(adminClient(t, host), humanChoice, false, http.StatusUnauthorized)
 	heroState(player, humanChoice, false, http.StatusForbidden)
 	heroState(admin, "no_such_hero", false, http.StatusNotFound)
@@ -172,7 +183,7 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	heroState(admin, humanChoice, false, http.StatusOK)
 	heroState(admin, botChoice, false, http.StatusOK)
 	refreshed := roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
-	if refreshed.Revision <= state.Revision || len(refreshed.Choices) != 7 || slices.Contains(refreshed.Choices, humanChoice) {
+	if refreshed.Revision <= state.Revision || len(refreshed.Choices) != maxHeroChoices || slices.Contains(refreshed.Choices, humanChoice) {
 		t.Fatalf("停用后应替换尚未选定的候选: %+v", refreshed.Choices)
 	}
 	heroState(admin, humanChoice, false, http.StatusOK)
@@ -180,15 +191,10 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	if state.Revision != refreshed.Revision || !slices.Equal(state.Choices, refreshed.Choices) {
 		t.Fatal("重复停用已停用武将不应刷新房间")
 	}
-	act := func(action move, want int) *roomView {
-		t.Helper()
-		action.Code, action.Revision = state.Code, state.Revision
-		return roomCall(http.MethodPost, roomPath+"/action", action, want)
-	}
 	act(move{Action: "choose", Role: humanChoice}, http.StatusConflict)
 	state = act(move{Action: "choose", Role: state.Choices[0]}, http.StatusOK)
-	if state.Phase != playing || state.Rival == nil || state.Rival.Role == botChoice || state.Rival.Role == humanChoice {
-		t.Fatal("电脑应从剩余启用武将中选将")
+	if state.Phase != playing || state.Rival == nil || state.Rival.Role != botChoice || state.Rival.Role == humanChoice {
+		t.Fatal("电脑已锁定的武将应继续完成对局")
 	}
 	alreadyChosen := state.You.Role
 	heroState(admin, alreadyChosen, false, http.StatusOK)
@@ -201,14 +207,14 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 	state = roomCall(http.MethodPost, roomPath, map[string]string{"mode": "3v3"}, http.StatusCreated)
 	state = act(move{Action: "add-ai"}, http.StatusOK)
 	state = act(move{Action: startThree}, http.StatusOK)
-	if state.Phase != choosing || len(state.Choices) != 7 || slices.Contains(state.Choices, humanChoice) ||
+	if state.Phase != choosing || len(state.Choices) != maxHeroChoices || slices.Contains(state.Choices, humanChoice) ||
 		slices.Contains(state.Choices, botChoice) || slices.Contains(state.Choices, alreadyChosen) {
 		t.Fatal("新开的 3v3 应过滤所有停用武将")
 	}
 	draftChoice := state.Choices[0]
 	heroState(admin, draftChoice, false, http.StatusOK)
 	state = roomCall(http.MethodGet, roomPath, nil, http.StatusOK)
-	if len(state.Choices) != 7 || slices.Contains(state.Choices, draftChoice) {
+	if len(state.Choices) != maxHeroChoices || slices.Contains(state.Choices, draftChoice) {
 		t.Fatal("3v3 候选里的停用武将应被替换")
 	}
 	heroState(admin, humanChoice, true, http.StatusOK)
@@ -231,15 +237,19 @@ func TestAdminHeroToggleUpdatesUnchosenCandidates(t *testing.T) {
 }
 
 func TestHeroCandidatesUseAvailablePool(t *testing.T) {
-	g := room{Phase: choosing, TwoVTwo: true}
+	g := room{Phase: waiting, TwoVTwo: true}
 	for i := range g.seatCount() {
 		g.Players[i].ID = int64(i + 1)
 	}
 	for _, role := range roles {
-		if role.ID != "zhangfei" && role.ID != "guanyu" && role.ID != hulaoBossRole {
+		if role.ID != "zhangfei" && role.ID != "jie_zhangfei" && role.ID != "guanyu" && role.ID != hulaoBossRole {
 			g.DisabledHeroes = append(g.DisabledHeroes, role.ID)
 		}
 	}
+	if err := g.startRoom(0); err == nil {
+		t.Fatal("四个版本只覆盖三组不同武将，不能开始四席选将")
+	}
+	g.Phase = choosing
 	g.dealChoices()
 	seen := map[string]bool{}
 	for i := range g.seatCount() {
@@ -251,7 +261,16 @@ func TestHeroCandidatesUseAvailablePool(t *testing.T) {
 		}
 	}
 	if len(seen) != 3 || len(g.Choices[3]) != 0 {
-		t.Fatalf("应只使用启用的三个武将: %+v", g.Choices)
+		t.Fatalf("应只使用启用的三个武将组: %+v", g.Choices)
+	}
+	seat := slices.IndexFunc(g.Choices[:], func(ids []string) bool { return slices.Contains(ids, "zhangfei") })
+	if seat == -1 || !slices.Equal(g.view(seat).ChoiceVariants["zhangfei"], []string{"jie_zhangfei"}) {
+		t.Fatal("张飞与界张飞应共用一个候选名额")
+	}
+	g.DisabledHeroes = append(g.DisabledHeroes, "zhangfei")
+	g.fillChoices()
+	if !slices.Equal(g.Choices[seat], []string{"jie_zhangfei"}) {
+		t.Fatal("停用普通版后，已启用的界版应保留该候选名额")
 	}
 	if err := g.apply(3, move{Action: "choose", Role: "zhangfei"}); err == nil {
 		t.Fatal("空候选席位应拒绝直接提交武将")

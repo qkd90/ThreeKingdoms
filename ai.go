@@ -18,11 +18,10 @@ func (g *room) rememberPublicDiscards(cards ...card) {
 
 func (g *room) discardPublic(cards ...card) {
 	for _, c := range cards {
-		c.DelayedAs = ""
-		g.Discard = append(g.Discard, c)
+		g.Discard = append(g.Discard, c.physical())
 	}
 	if len(cards) > 0 {
-		g.rememberPublicDiscards(cards...)
+		g.rememberPublicDiscards(g.Discard[len(g.Discard)-len(cards):]...)
 	}
 }
 
@@ -41,7 +40,7 @@ type aiTactics struct {
 
 func (g *room) aiTactics(seat, difficulty int) aiTactics {
 	t := aiTactics{game: g, seat: seat, countCards: difficulty == aiHell, remaining: make(map[string]int)}
-	for _, entry := range standardDeck {
+	for _, entry := range fullDeck {
 		if g.ThreeVThree == nil || entry.kind != "lightning" {
 			t.remaining[entry.kind]++
 			t.unseen++
@@ -85,10 +84,13 @@ func (t aiTactics) responseChance(target int, kind string, need int) float64 {
 		return 0
 	}
 	count := t.remaining[kind]
+	if isSlashKind(kind) {
+		count = t.remaining["slash"] + t.remaining["fire_slash"] + t.remaining["thunder_slash"]
+	}
 	switch kind {
 	case "jink":
 		if g.hasSkill(target, "longdan") {
-			count += t.remaining["slash"]
+			count += t.remaining["slash"] + t.remaining["fire_slash"] + t.remaining["thunder_slash"]
 		}
 		if g.hasSkill(target, "qingguo") {
 			count += (t.unseen - count) / 2
@@ -110,7 +112,7 @@ func (t aiTactics) responseChance(target int, kind string, need int) float64 {
 		}
 	}
 	for _, c := range g.Players[target].equipment() {
-		if kind == "slash" && g.hasSkill(target, "wusheng") && g.isRed(target, c) ||
+		if isSlashKind(kind) && g.hasSkill(target, "wusheng") && g.isRed(target, c) ||
 			kind == "peach" && target != g.Turn && g.hasSkill(target, "jijiu") && g.isRed(target, c) {
 			need--
 		}
@@ -174,13 +176,64 @@ func (t aiTactics) damageValue(target, damage int) float64 {
 	return score
 }
 
+// 组队攻击优先压制能支援队友的对手，同时考虑这次伤害可能带来的收益。
+func (g *room) aiAttackPriority(seat, target, damage int) float64 {
+	foe := &g.Players[target]
+	if foe.HP <= damage || g.sameTeam(seat, target) || len(g.allies(target)) == 0 {
+		return 0
+	}
+	priority := 0.0
+	consider := func(skill string) {
+		if priority < 0 || skill == "shibei" && foe.Counters["shibei-turn"] == g.TurnNumber+1 ||
+			skill == "jiushi" && !foe.FaceDown {
+			return
+		}
+		switch skill {
+		case "yiji", "jieming", "fankui", "fankui_jie", "ganglie", "fangzhu", "jianxiong", "jianxiong_jie",
+			"quanji", "chengxiang", "enyuan", "yuce", "zhichi", "zhiyu", "huituo", "danxin", "yaoming", "duodao",
+			"qingxian", "jixian", "rouxian", "xinsheng", "yinghun", "shangshi", "zaiqi", "miji", "zhuikong", "shibei", "jiushi":
+			if g.hasSkill(target, skill) {
+				priority = -2
+			}
+		case "rende", "jijiu", "haoshi", "dimeng", "jieyin", "fangquan", "zhijian", "guzheng", "mingce", "jujian",
+			"anxu", "zhiyan", "buyi", "renxin", "chunlao", "mingjian", "xingxue", "wengua", "yanyu", "pindi":
+			if g.hasSkill(target, skill) {
+				// 队友先打伤这类对手后，后续攻击更倾向继续追击。
+				priority = 2.5 + 0.25*float64(min(2, max(0, foe.MaxHP-foe.HP)))
+			}
+		}
+	}
+	if role := roleByID(foe.Role); role != nil {
+		for _, skill := range role.Skills {
+			consider(skill.ID)
+		}
+	}
+	for _, skill := range foe.AcquiredSkills {
+		consider(skill)
+	}
+	consider(foe.IncarnationSkill)
+	return priority
+}
+
+func (t aiTactics) attackValue(target, damage int) float64 {
+	return t.damageValue(target, damage) + t.game.aiAttackPriority(t.seat, target, damage)
+}
+
 func (t aiTactics) slashValue(used *card, target, damage int) float64 {
 	g, seat := t.game, t.seat
 	self, foe := &g.Players[seat], &g.Players[target]
-	ignoreArmor := self.Weapon != nil && self.Weapon.Kind == "qinggang_sword"
+	ignoreArmor := g.xianzhenAgainst(seat, target) || self.Weapon != nil && self.Weapon.Kind == "qinggang_sword"
 	red := used != nil && g.isRed(seat, *used)
 	if !ignoreArmor && foe.Armor != nil && foe.Armor.Kind == "renwang_shield" && used != nil && !red {
 		return 0
+	}
+	if !ignoreArmor && foe.Armor != nil && foe.Armor.Kind == "vine" {
+		if used == nil || !isSlashKind(used.Kind) || used.Kind == "slash" {
+			return 0
+		}
+		if used.Kind == "fire_slash" {
+			damage++
+		}
 	}
 	if g.hasSkill(target, "liuli") && len(foe.Hand)+len(foe.equipment()) > 0 {
 		for _, ally := range g.allies(seat) {
@@ -223,7 +276,7 @@ func (t aiTactics) slashValue(used *card, target, damage int) float64 {
 		g.hasSkill(seat, "liegong") && (len(foe.Hand) >= self.HP || len(foe.Hand) <= g.attackRange(seat)) {
 		dodge = 0
 	}
-	value := (1-dodge)*t.damageValue(target, damage) + dodge - cost
+	value := (1-dodge)*t.attackValue(target, damage) + dodge - cost
 	if g.hasSkill(seat, "jiang") && red {
 		value += 2.5
 	}
@@ -239,7 +292,9 @@ func (t aiTactics) areaValue(kind string, black bool, reverse bool) float64 {
 	order := threeVThreeOrder(seat, reverse)
 	for offset := range g.seatCount() {
 		target := offset
-		if g.ThreeVThree != nil {
+		if kind == "amazing_grace" {
+			target = (seat + offset) % g.seatCount()
+		} else if g.ThreeVThree != nil {
 			target = order[offset]
 		}
 		if !g.alive(target) || black && g.hasSkill(target, "weimu") {
@@ -287,7 +342,54 @@ func (t aiTactics) areaValue(kind string, black bool, reverse bool) float64 {
 	return value
 }
 
-func (t aiTactics) cardMove() (move, float64) {
+// aiPeachPlan 判断是否把桃留到其他出牌之后，并找出能保住关键手牌的一张桃。
+func (g *room) aiPeachPlan(seat int) (delay bool, beforeDiscard int) {
+	self := &g.Players[seat]
+	lostHP := self.MaxHP - self.HP
+	if self.HP <= 1 || lostHP <= 0 {
+		return false, 0
+	}
+	delay = g.hasSkill(seat, "yinghun") || g.hasSkill(seat, "shangshi") ||
+		lostHP >= 2 && g.hasSkill(seat, "zaiqi") ||
+		g.hasSkill(seat, "miji") && len(g.allies(seat)) > 0
+	if !delay || g.discardExcess(seat) == 0 {
+		return delay, 0
+	}
+
+	// 对照当前弃牌和用桃后的弃牌，沿用牌局的手牌上限、免弃条件和选牌顺序。
+	discard := g.autoDiscardIDs(seat)
+	healed := *g
+	healed.Players[seat].HP++
+	bestValue := 0
+	for i, peach := range self.Hand {
+		if g.effectiveCard(seat, peach).Kind != "peach" || !g.canPlay(seat, peach) {
+			continue
+		}
+		healed.Players[seat].Hand = slices.Delete(slices.Clone(self.Hand), i, i+1)
+		after := healed.autoDiscardIDs(seat)
+		value := 0
+		spendsKeptPeach := !slices.Contains(discard, peach.ID)
+		for _, c := range self.Hand {
+			if c.ID == peach.ID || !slices.Contains(discard, c.ID) || slices.Contains(after, c.ID) {
+				continue
+			}
+			// 消耗原本能保留的一张桃时，等量换留的桃按同价值处理。
+			if spendsKeptPeach && c.Kind == "peach" {
+				spendsKeptPeach = false
+				continue
+			}
+			if worth := aiCardValue(c); worth >= 7 {
+				value += worth
+			}
+		}
+		if value > bestValue {
+			bestValue, beforeDiscard = value, peach.ID
+		}
+	}
+	return true, beforeDiscard
+}
+
+func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 	g, seat := t.game, t.seat
 	self := &g.Players[seat]
 	foes := g.enemies(seat)
@@ -300,7 +402,8 @@ func (t aiTactics) cardMove() (move, float64) {
 	}
 	slashes := 0
 	for _, c := range self.Hand {
-		if c.Kind == "slash" {
+		c = g.effectiveCard(seat, c)
+		if isSlashKind(c.Kind) {
 			slashes++
 		}
 	}
@@ -342,20 +445,23 @@ func (t aiTactics) cardMove() (move, float64) {
 		if !g.canPlay(seat, c) {
 			continue
 		}
+		c = g.effectiveCard(seat, c)
 		m := move{Action: "play", CardID: c.ID}
 		switch c.Kind {
 		case "ex_nihilo":
 			consider(m, 13)
 		case "peach":
-			consider(m, 7+t.damageValue(seat, 1))
+			if !delayPeach {
+				consider(m, 7+t.damageValue(seat, 1))
+			}
 		case "god_salvation", "amazing_grace", "savage_assault", "archery_attack":
 			black := g.isBlack(seat, c)
 			consider(m, t.areaValue(c.Kind, black, false)-1)
-			if g.ThreeVThree != nil {
+			if g.ThreeVThree != nil && c.Kind != "amazing_grace" {
 				m.Direction = "counterclockwise"
 				consider(m, t.areaValue(c.Kind, black, true)-1)
 			}
-		case "slash", "duel", "snatch", "dismantlement", "indulgence", "supply_shortage", "collateral":
+		case "slash", "fire_slash", "thunder_slash", "duel", "snatch", "dismantlement", "indulgence", "supply_shortage", "collateral":
 			var slashTargets []int
 			for _, target := range foes {
 				if resolved, err := g.cardTarget(seat, c, target); err != nil || resolved != target {
@@ -365,7 +471,7 @@ func (t aiTactics) cardMove() (move, float64) {
 				foe := &g.Players[target]
 				score := 0.0
 				switch c.Kind {
-				case "slash":
+				case "slash", "fire_slash", "thunder_slash":
 					score = t.slashValue(&c, target, 1)
 					if score > 0.5 {
 						slashTargets = append(slashTargets, target)
@@ -376,7 +482,7 @@ func (t aiTactics) cardMove() (move, float64) {
 						guards = 2
 					}
 					block := t.responseChance(target, "slash", guards)
-					score = (1-block)*t.damageValue(target, 1) + block*float64(min(slashes, 2)-1)
+					score = (1-block)*t.attackValue(target, 1) + block*float64(min(slashes, 2)-1)
 					if foe.HP > 1 && slashes == 0 && block > 0.75 {
 						score = 0
 					}
@@ -404,20 +510,23 @@ func (t aiTactics) cardMove() (move, float64) {
 							continue
 						}
 						m.Targets = []int{target, victim}
-						consider(m, 4+t.damageValue(victim, 1)/4)
+						consider(m, 4+t.attackValue(victim, 1)/4)
 					}
 				}
-				if t.countCards && c.Kind != "slash" && c.Kind != "collateral" {
+				if t.countCards && !isSlashKind(c.Kind) && c.Kind != "collateral" {
 					// 对方无懈可击的机会越高，锦囊越适合作为试探。
 					score *= 1 - 0.35*t.responseChance(target, "nullification", 1)
 				}
 				consider(m, score)
 			}
-			if limit := g.maxSlashTargets(seat); c.Kind == "slash" && limit > 1 && len(slashTargets) > 1 {
+			if limit := g.maxSlashTargets(seat, c.Kind); isSlashKind(c.Kind) && limit > 1 && len(slashTargets) > 1 {
 				slices.SortStableFunc(slashTargets, func(a, b int) int {
 					return cmp.Compare(t.slashValue(&c, b, 1), t.slashValue(&c, a, 1))
 				})
 				m.Targets = slashTargets[:min(limit, len(slashTargets))]
+				if len(m.Targets) > g.slashTargetLimit(seat, c.Kind) && !slices.Contains(m.Targets, self.XianzhenTarget-1) {
+					continue
+				}
 				m.Target = m.Targets[0]
 				score := 0.0
 				for _, target := range m.Targets {
@@ -441,7 +550,8 @@ func (t aiTactics) cardMove() (move, float64) {
 func (t aiTactics) play() move {
 	g, seat := t.game, t.seat
 	self := &g.Players[seat]
-	best, bestScore := t.cardMove()
+	delayPeach, beforeDiscard := g.aiPeachPlan(seat)
+	best, bestScore := t.cardMove(delayPeach)
 	for _, option := range g.skillActions(seat) {
 		if slices.Contains(self.UsedSkills, option.ID) {
 			continue
@@ -459,7 +569,7 @@ func (t aiTactics) play() move {
 				if c.Kind == "ex_nihilo" || c.Kind == "peach" || c.Kind == "jink" || c.Kind == "nullification" {
 					continue
 				}
-				if option.ID == "rende" || aiCardValue(c) <= 5 || c.Kind == "slash" && !g.canPlay(seat, c) {
+				if option.ID == "rende" || aiCardValue(c) <= 5 || isSlashKind(c.Kind) && !g.canPlay(seat, c) {
 					ids = append(ids, c.ID)
 				}
 			}
@@ -495,13 +605,155 @@ func (t aiTactics) play() move {
 			ally := g.sameTeam(seat, target)
 			score := 0.0
 			switch option.ID {
+			case "xianzhen":
+				if !ally && len(self.Hand) >= 2 && slices.ContainsFunc(self.Hand, func(c card) bool { return c.rank() >= 10 }) {
+					score = 6.5
+				}
+			case "mingce":
+				if ally {
+					score = 5 - cost
+				}
+			case "sanyao":
+				if !ally {
+					score = t.attackValue(target, 1) - cost
+				}
+			case "ganlu", "anxu":
+				if !ally {
+					continue
+				}
+				for _, other := range option.EligibleTargets {
+					if other == target || g.sameTeam(seat, other) {
+						continue
+					}
+					otherPlayer := &g.Players[other]
+					if option.ID == "ganlu" && g.canGanlu(seat, target, other) && len(otherPlayer.equipment()) > len(p.equipment()) {
+						score = 7
+					}
+					if option.ID == "anxu" && len(p.Hand) < len(otherPlayer.Hand) {
+						score = 8
+					}
+					if score > 0 {
+						m.Targets = []int{target, other}
+						break
+					}
+				}
+			case "qice":
+				qiceCost := cost
+				for _, c := range self.Hand {
+					qiceCost += .8 * float64(aiCardValue(c))
+				}
+				switch option.Choice {
+				case "ex_nihilo":
+					score = 10 - qiceCost
+				case "god_salvation", "savage_assault", "archery_attack", "amazing_grace":
+					score = t.areaValue(option.Choice, g.isBlack(seat, g.qiceCard(seat, option.Choice)), false) - qiceCost
+				case "snatch", "dismantlement", "duel":
+					if !ally {
+						score = 5.5 - qiceCost
+						if option.Choice == "duel" {
+							score += g.aiAttackPriority(seat, target, 1) * (1 - t.responseChance(target, "slash", 1))
+						}
+					}
+				}
+			case "lihuo":
+				if !ally {
+					converted := selected[0]
+					converted.Kind = "fire_slash"
+					score = t.slashValue(&converted, target, 1) - 2
+					m.Targets = []int{target}
+					if option.Targets > 1 {
+						for _, other := range option.EligibleTargets {
+							if other != target && !g.sameTeam(seat, other) && t.slashValue(&converted, other, 1) > 1 {
+								m.Targets = append(m.Targets, other)
+								score += t.slashValue(&converted, other, 1)
+								break
+							}
+						}
+					}
+				}
+			case "gongqi":
+				if isEquipKind(selected[0].Kind) {
+					score = 4 - cost
+				}
+				if g.aiAttackTarget(seat) < 0 && slices.ContainsFunc(self.Hand, func(c card) bool {
+					return c.ID != selected[0].ID && isSlashKind(c.Kind)
+				}) {
+					score = 6 - cost
+				}
+			case "jiefan":
+				targets := append([]int{seat}, g.allies(seat)...)
+				for _, receiver := range targets {
+					benefit := 0.0
+					for other := range g.seatCount() {
+						if g.alive(other) && other != receiver && g.distance(other, receiver) <= g.attackRange(other) {
+							benefit += 2
+						}
+					}
+					if benefit > score && (g.Players[receiver].HP <= 2 || benefit >= 4) {
+						m.Target, score = receiver, benefit
+					}
+				}
+			case "junxing":
+				if !ally && !p.FaceDown {
+					score = 4 - cost
+				}
+			case "mieji", "danshou", "duliang":
+				if !ally {
+					score = 4 - cost
+				}
+			case "fencheng":
+				for other := range g.seatCount() {
+					if other == seat || !g.alive(other) {
+						continue
+					}
+					loss := t.damageValue(other, 2)
+					if len(g.Players[other].handAndGear()) > 0 {
+						loss *= 0.45
+					}
+					if g.sameTeam(seat, other) {
+						score -= loss
+					} else {
+						score += loss
+					}
+				}
+				score -= 3
+			case "fuhun", "xiansi-slash":
+				if !ally {
+					if resolved, err := g.cardTarget(seat, card{Kind: "slash"}, target); err == nil && resolved == target {
+						score = t.slashValue(nil, target, 1) - cost
+					}
+				}
+			case "pindi":
+				if ally && option.Choice == "摸牌" || !ally && option.Choice == "弃牌" && len(p.handAndGear()) > 0 {
+					score = 4 + float64(self.Counters["pindi"]) - cost
+				}
+			case "mingjian":
+				if ally && len(p.Hand) < len(self.Hand) {
+					score = 3.5
+				}
+			case "yanzhu":
+				if !ally {
+					score = 4
+				}
+			case "jishe":
+				if len(self.Hand) < g.handLimitFor(seat) {
+					score = 4.5
+				}
+			case "zhige":
+				if !ally && len(p.equipment()) > 0 {
+					score = 4
+				}
+			case "wengua":
+				if ally {
+					score = 4 - cost
+				}
 			case "wusheng", "longdan", "spear":
 				var used *card
 				c := card{Kind: "slash", Suit: club}
 				if option.ID != "spear" {
-					used = &selected[0]
-					c = *used
+					c = selected[0]
 					c.Kind = "slash"
+					used = &c
 				}
 				if resolved, err := g.cardTarget(seat, c, target); err == nil && resolved == target {
 					score = t.slashValue(used, target, 1) - cost
@@ -533,6 +785,10 @@ func (t aiTactics) play() move {
 				}
 			case "zhiheng":
 				score = 3.5 + 0.6*float64(len(ids))
+			case "paiyi":
+				if target == seat {
+					score = 2.5 * float64(min(2, len(g.Deck)+len(g.Discard)+1))
+				}
 			case "kurou":
 				if self.HP >= 3 || self.HP == 2 && g.hasSkill(seat, "zhaxiang") && len(g.allies(seat)) > 0 {
 					score = 5.5 - cost
@@ -551,7 +807,7 @@ func (t aiTactics) play() move {
 					}
 					for _, present := range suits {
 						if present {
-							score += t.damageValue(target, 1) / 4
+							score += t.attackValue(target, 1) / 4
 						}
 					}
 					score -= cost + 1
@@ -568,7 +824,7 @@ func (t aiTactics) play() move {
 							continue
 						}
 					}
-					score = t.damageValue(target, 1) - penalty
+					score = t.attackValue(target, 1) - penalty
 				}
 			case "yijue", "fanjian":
 				if !ally {
@@ -607,11 +863,11 @@ func (t aiTactics) play() move {
 					if option.ID == "quhu" {
 						for _, enemy := range g.enemies(seat) {
 							if enemy != target && g.distance(target, enemy) <= g.attackRange(target) {
-								score = max(score, t.damageValue(enemy, 1)-cost)
+								score = max(score, t.attackValue(enemy, 1)-cost)
 							}
 						}
 					} else if g.canStrike(seat) && slices.ContainsFunc(self.Hand, func(c card) bool {
-						return c.Kind == "slash" && c.ID != selected[0].ID
+						return isSlashKind(c.Kind) && c.ID != selected[0].ID
 					}) {
 						score = 3 + 0.75*float64(cardRank(selected[0])-10) - cost/2
 					}
@@ -645,7 +901,7 @@ func (t aiTactics) play() move {
 					if option.ID == "lijian" {
 						if !g.hasSkill(enemy, "kongcheng") || len(g.Players[enemy].Hand) > 0 {
 							m.Targets = append(m.Targets, enemy)
-							score = t.damageValue(enemy, 1) + 2 - cost
+							score = t.attackValue(enemy, 1) + 2 - cost
 							break
 						}
 					} else if role := roleByID(g.Players[enemy].Role); role != nil && !factions[role.Kingdom] {
@@ -662,17 +918,13 @@ func (t aiTactics) play() move {
 				}
 			case hulaoRally:
 				score = 15 - cost
-			case "jianyan":
-				if option.Choice == "trick" && len(g.Deck)+len(g.Discard) > 0 {
-					score = 7
-				}
 			case "shuangxiong":
 				if !ally && (len(p.Hand) == 0 || t.responseChance(target, "slash", 1) < 0.45) {
-					score = t.damageValue(target, 1)*(1-t.responseChance(target, "slash", 1)) - cost
+					score = t.attackValue(target, 1)*(1-t.responseChance(target, "slash", 1)) - cost
 				}
 			case "jiuchi":
 				for _, c := range self.Hand {
-					if c.ID == ids[0] || c.Kind != "slash" || !g.canPlay(seat, c) {
+					if c.ID == ids[0] || !isSlashKind(c.Kind) || !g.canPlay(seat, c) {
 						continue
 					}
 					for _, foe := range g.enemies(seat) {
@@ -688,6 +940,9 @@ func (t aiTactics) play() move {
 		}
 	}
 	if best.Action == "" {
+		if beforeDiscard != 0 {
+			return move{Action: "play", CardID: beforeDiscard}
+		}
 		return move{Action: "end", DiscardID: g.autoDiscardIDs(seat)}
 	}
 	return best
@@ -702,6 +957,150 @@ func (g *room) aiWantsNullify(seat int) bool {
 		kind == "iron_chain" && g.Players[aim].Chained
 	wantEffect := g.sameTeam(seat, aim) == beneficial
 	return wantEffect != (g.PendingNullCount%2 == 0)
+}
+
+// aiWantsDamage 在能利用受伤收益时保留响应牌，只使用本席手牌和桌面公开信息。
+func (g *room) aiWantsDamage(seat, difficulty int) bool {
+	source, kind, damage := g.PendingSource, g.PendingKind, g.PendingDamage
+	if !g.Pending || g.PendingTarget != seat || !g.alive(source) || g.sameTeam(seat, source) {
+		return false
+	}
+	self, attacker := &g.Players[seat], &g.Players[source]
+	switch kind {
+	case "strike":
+		if g.PendingNature != "" {
+			kind = g.PendingNature
+		}
+	case "duel":
+		if attacker.HP == 1 || len(attacker.Hand) == 0 {
+			return false
+		}
+		if attacker.Luoyi {
+			damage++
+		}
+	case "archery", "savage":
+	case "fanjian":
+		damage = 1
+	default:
+		return false
+	}
+	// 至少保留两点体力。已知可能增伤、改换伤害效果或波及队友时保留防御。
+	if damage != 1 || self.HP-damage < 2 || g.zishouPrevents(source, seat) {
+		return false
+	}
+	drawable := len(g.Deck) + len(g.Discard)
+	if kind == "fanjian" || g.jueqingApplies(source) {
+		return g.hasSkill(seat, "zhaxiang") && drawable >= 2
+	}
+	if g.hasSkill(source, "zhiman") ||
+		kind == "fire" && self.Armor != nil && self.Armor.Kind == "vine" {
+		return false
+	}
+	if g.PendingKind == "strike" {
+		if g.hasSkill(source, "anjian") && g.distance(seat, source) > g.attackRange(seat) {
+			return false
+		}
+		if weapon := attacker.Weapon; kind == "strike" && weapon != nil {
+			if weapon.Kind == "guding_blade" && len(self.Hand) == 0 ||
+				weapon.Kind == "ice_sword" && len(self.Hand)+len(self.equipment()) >= 2 ||
+				weapon.Kind == "kylin_bow" && (self.HorsePlus != nil || self.HorseMinus != nil) {
+				return false
+			}
+		}
+	}
+	if self.Chained && (kind == "fire" || kind == "thunder") {
+		for _, ally := range g.allies(seat) {
+			if g.Players[ally].Chained {
+				return false
+			}
+		}
+	}
+	if g.hasSkill(seat, "shibei") {
+		return self.Counters["shibei-turn"] != g.TurnNumber+1
+	}
+
+	benefit, minimum := 0, 4
+	if difficulty >= aiExpert {
+		minimum = 3
+	}
+	if source == g.Turn && len(attacker.Hand) > 0 && (g.hasSkill(source, "paoxiao") || g.hasSkill(source, "paoxiao_jie") ||
+		attacker.Weapon != nil && attacker.Weapon.Kind == "crossbow") {
+		minimum++
+	}
+	if g.hasSkill(seat, "yiji") {
+		benefit += 2 * min(2, drawable)
+	}
+	if g.hasSkill(seat, "chengxiang") {
+		benefit += min(4, drawable)
+	}
+	if g.hasSkill(seat, "quanji") && drawable > 0 {
+		benefit += 3
+		if len(self.Fields) == 2 && !g.hasSkill(seat, "paiyi") {
+			benefit++
+		}
+	}
+	if g.hasSkill(seat, "jianxiong_jie") && drawable > 0 {
+		benefit += 2
+	}
+	if used := g.LastDamageCard; used != nil && (g.hasSkill(seat, "jianxiong") || g.hasSkill(seat, "jianxiong_jie")) {
+		if _, visible := g.PublicDiscards[used.ID]; visible {
+			benefit += 3
+		} else if used.Material != nil && slices.ContainsFunc(*used.Material, func(c card) bool {
+			_, visible := g.PublicDiscards[c.ID]
+			return visible
+		}) {
+			benefit += 3
+		}
+	}
+	sourceGear := len(attacker.equipment())
+	if (g.hasSkill(seat, "fankui") || g.hasSkill(seat, "fankui_jie")) && len(attacker.Hand)+sourceGear > 0 {
+		benefit += 3 + min(sourceGear, 1)
+	}
+	if g.hasSkill(seat, "ganglie") && drawable > 0 && (attacker.HP == 1 || len(attacker.Hand)+sourceGear > 0) {
+		benefit += 3
+	}
+	if g.hasSkill(seat, "enyuan") {
+		benefit += 3
+		if attacker.HP == 1 {
+			benefit++
+		}
+	}
+	if g.hasSkill(seat, "yuce") && len(self.Hand) > 0 {
+		benefit += 2
+		if len(attacker.Hand) == 0 {
+			benefit += 2
+		}
+	}
+	if g.hasSkill(seat, "zhichi") && g.Turn != seat && self.ZhichiTurn != g.TurnNumber+1 {
+		benefit += 3
+	}
+	if g.hasSkill(seat, "jieming") && drawable > 0 {
+		cards := 0
+		for _, target := range append([]int{seat}, g.allies(seat)...) {
+			p := &g.Players[target]
+			cards = max(cards, min(5, p.MaxHP)-len(p.Hand))
+		}
+		benefit += 2 * min(cards, drawable)
+	}
+	if g.hasSkill(seat, "fangzhu") {
+		lostHP, best := self.MaxHP-self.HP+damage, 0
+		for target := range g.seatCount() {
+			if target != seat && g.alive(target) {
+				ally, faceDown := g.sameTeam(seat, target), g.Players[target].FaceDown
+				switch {
+				case ally && faceDown:
+					best = max(best, 3+min(lostHP, drawable))
+				case !ally && !faceDown:
+					best = max(best, 4-min(lostHP, drawable))
+				}
+			}
+		}
+		benefit += best
+	}
+	if g.hasSkill(source, "kuanggu") && g.distance(source, seat) <= 1 {
+		minimum += 2
+	}
+	return benefit >= minimum
 }
 
 // 其余响应继续使用现有的出牌和技能策略。
@@ -766,7 +1165,10 @@ func (t aiTactics) response() (move, bool) {
 					count++
 				}
 			}
-			if count < g.PendingGuard && !g.hasSkill(seat, "lianying") && !g.hasSkill(seat, "yajiao") && !g.hasSkill(seat, "chongzhen") {
+			hasArmorResponse := slices.ContainsFunc(g.skillActions(seat), func(action skillAction) bool {
+				return action.ID == "eight_diagram" || action.ID == "bazhen"
+			})
+			if count < g.PendingGuard && !hasArmorResponse && !g.hasSkill(seat, "lianying") && !g.hasSkill(seat, "yajiao") && !g.hasSkill(seat, "chongzhen") {
 				return pass, true
 			}
 		}
@@ -812,20 +1214,21 @@ func (t aiTactics) response() (move, bool) {
 		return move{Action: "skill", Skill: "fanjian", Choice: "discard-suit"}, true
 	case "jieming", "fangzhu":
 		best, highest := -1, 0
+		drawable := len(g.Deck) + len(g.Discard)
 		for _, option := range g.skillActions(seat) {
 			for _, target := range option.EligibleTargets {
 				p := &g.Players[target]
 				ally := g.sameTeam(seat, target)
 				score := 0
 				if g.PendingKind == "jieming" && ally {
-					score = min(5, p.MaxHP) - len(p.Hand)
+					score = min(drawable, min(5, p.MaxHP)-len(p.Hand))
 				}
 				if g.PendingKind == "fangzhu" && ally == p.FaceDown {
-					score = 3
+					draw := min(self.MaxHP-self.HP, drawable)
 					if ally {
-						score += self.MaxHP - self.HP
+						score = 3 + draw
 					} else {
-						score -= self.MaxHP - self.HP
+						score = 4 - draw
 					}
 				}
 				if score > highest {

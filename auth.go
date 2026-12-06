@@ -19,7 +19,7 @@ import (
 const (
 	sessionCookie    = "jiangguan_session"
 	sessionDuration  = 7 * 24 * time.Hour
-	defaultAIDelayMS = 2000
+	defaultAIDelayMS = 2600
 	minAIDelayMS     = 1200
 	maxAIDelayMS     = 4000
 	aiDelayStepMS    = 200

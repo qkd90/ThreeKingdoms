@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,8 +129,8 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	open, _ := call(owner, "POST", "/api/room", nil, 201, "")
 	entry := map[string]string{"code": strings.ToLower(open.Code)}
 	withComputer := act(owner, open, move{Action: "add-ai"}, 200)
-	if !withComputer.Solo || withComputer.Code != open.Code || withComputer.Phase != choosing || withComputer.Rival == nil || !withComputer.Rival.Ready {
-		t.Fatalf("房主添加电脑后应保留房间并进入选将: %+v", withComputer)
+	if !withComputer.Solo || withComputer.Code != open.Code || withComputer.Phase != waiting || withComputer.Rival == nil || withComputer.MatchID != 0 {
+		t.Fatalf("房主添加电脑后应在原房间等待开始: %+v", withComputer)
 	}
 	call(guest, "POST", "/api/room/join", entry, 409, "")
 	withoutComputer := act(owner, withComputer, move{Action: "remove-ai"}, 200)
@@ -137,6 +138,10 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		t.Fatalf("移除电脑后应释放原房间席位: %+v", withoutComputer)
 	}
 	together, _ := call(guest, "POST", "/api/room/join", entry, 200, "")
+	if together.Phase != waiting || together.MatchID != 0 || len(together.Choices) > 0 {
+		t.Fatal("好友入席后应等待房主开始")
+	}
+	act(guest, together, move{Action: startRoomAction}, 409)
 	act(owner, together, move{Action: "add-ai"}, 409)
 	call(stranger, "POST", "/api/room/join", entry, 409, "")
 	if get(stranger) != nil {
@@ -148,34 +153,37 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	}
 	act(stranger, together, move{Action: "surrender"}, 404)
 	act(owner, open, move{Action: "choose", Role: "dianwei"}, 409)
-	// 开局手牌断言固定为普通摸牌，跳过可能从技能额外获得牌的武将。
-	ordinaryOpening := func(choices []string) string {
+	// 流程用例把启用的武将固定下来，随机分座和发牌仍由正式流程处理。
+	// 每次房间操作都会从后台的停用名单重新加载，所以要写进名单。只改房间存档会被覆盖，抽到额外摸牌的武将会让开局手牌数不定。
+	restrictHeroes := func(enabled ...string) {
 		t.Helper()
-		for _, role := range choices {
-			rule := yijiangSkills[yijiangSkillPrefix+role]
-			if rule.event == yjPrepare || rule.event == yjDrawPhase {
-				continue
-			}
-			if role != "zhouyu" && role != "zhenji" && role != "zuoci" {
-				return role
+		var disabled []any
+		for _, role := range roles {
+			if !slices.Contains(enabled, role.ID) {
+				disabled = append(disabled, role.ID)
 			}
 		}
-		t.Fatal("没有普通开局摸牌的候选武将")
-		return ""
+		query := "INSERT OR IGNORE INTO disabled_heroes(role_id) VALUES " + strings.TrimSuffix(strings.Repeat("(?),", len(disabled)), ",")
+		if _, err := db.Exec(query, disabled...); err != nil {
+			t.Fatal(err)
+		}
 	}
-	ownerPick := get(owner)
-	if len(ownerPick.Choices) != 7 {
-		t.Fatalf("选将阶段应分发 7 名候选武将: %+v", ownerPick.Choices)
+	restrictHeroes("caocao", "simayi", "xiahoudun", "zhangliao", "xuchu", "guojia",
+		"liubei", "guanyu", "zhangfei", "zhaoyun", "machao", "huangyueying", "sunquan", "ganning",
+		"huanggai", "daqiao", "luxun", "sunshangxiang", "huatuo", "lvbu", "huaxiong", "gongsunzan")
+	ownerPick := act(owner, get(owner), move{Action: startRoomAction}, 200)
+	if len(ownerPick.Choices) != maxHeroChoices {
+		t.Fatalf("选将阶段应分发 %d 名候选武将: %+v", maxHeroChoices, ownerPick.Choices)
 	}
-	act(owner, ownerPick, move{Action: "choose", Role: ordinaryOpening(ownerPick.Choices)}, 200)
+	act(owner, ownerPick, move{Action: "choose", Role: ownerPick.Choices[0]}, 200)
 	guestView := get(guest)
 	if !guestView.Rival.Ready || guestView.Rival.Role != "" || guestView.Rival.HP != 0 {
 		t.Fatalf("开局前泄露了对手所选角色: %+v", guestView.Rival)
 	}
-	if len(guestView.Choices) != 7 {
-		t.Fatalf("每位玩家应有自己的 7 名候选: %+v", guestView.Choices)
+	if len(guestView.Choices) != maxHeroChoices {
+		t.Fatalf("每位玩家应有自己的 %d 名候选: %+v", maxHeroChoices, guestView.Choices)
 	}
-	act(guest, guestView, move{Action: "choose", Role: ordinaryOpening(guestView.Choices)}, 200)
+	act(guest, guestView, move{Action: "choose", Role: guestView.Choices[0]}, 200)
 	ownerView, headers := call(owner, "GET", "/api/room", nil, 200, "")
 	guestView = get(guest)
 	if etag := headers.Get("ETag"); etag != "" {
@@ -197,6 +205,11 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 			switch view.PendingKind {
 			case "shensu-judge", "shensu-play", "shensu-discard", "qiaobian-judge", "qiaobian-play", "qiaobian-discard", "jushou-offer", "qingjian":
 				view = act(client, view, move{Action: "accept"}, 200)
+			case promptKind:
+				if !view.PromptSkip {
+					return view
+				}
+				view = act(client, view, move{Action: "accept"}, 200)
 			case "benghuai":
 				view = act(client, view, move{Action: "skill", Skill: "benghuai", Choice: "max-hp"}, 200)
 			default:
@@ -206,7 +219,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		t.Fatal("阶段提示未结束")
 		return nil
 	}
-	if ownerView.YourTurn {
+	if ownerView.YourTurn || ownerView.Responding {
 		ownerView = finishPhasePrompts(owner, ownerView)
 		guestView = get(guest)
 	} else {
@@ -241,11 +254,10 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	}
 	act(second, secondView, move{Action: "end"}, 409)
 	endWithDiscards(first, firstView)
-	secondView = get(second)
+	secondView = finishPhasePrompts(second, get(second))
 	if !secondView.YourTurn || secondView.TurnNumber != 2 {
 		t.Fatal("回合交接错误")
 	}
-	secondView = finishPhasePrompts(second, secondView)
 	excess := len(secondView.Hand) - secondView.HandLimit
 	if excess > 0 && secondView.You.Role != "zhanghe" && secondView.You.Role != "xiahouyuan" {
 		act(second, secondView, move{Action: "end"}, 409)
@@ -272,7 +284,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	}
 	act(guest, result, move{Action: "rematch"}, 200)
 	next := act(owner, get(owner), move{Action: "rematch"}, 200)
-	if next.Phase != choosing || next.You.Ready || next.Rival.Ready || len(next.Hand) != 0 {
+	if next.Phase != waiting || next.You.Ready || next.Rival.Ready || len(next.Hand) != 0 {
 		t.Fatalf("再战没有清除上一局状态: %+v", next)
 	}
 	act(guest, get(guest), move{Action: "leave"}, 200)
@@ -280,7 +292,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		t.Fatalf("客人离开后没有释放席位: %+v", state)
 	}
 	call(guest, "POST", "/api/room/join", entry, 200, "")
-	ownerAgain := get(owner)
+	ownerAgain := act(owner, get(owner), move{Action: startRoomAction}, 200)
 	act(owner, ownerAgain, move{Action: "choose", Role: ownerAgain.Choices[0]}, 200)
 	guestAgain := get(guest)
 	act(guest, guestAgain, move{Action: "choose", Role: guestAgain.Choices[0]}, 200)
@@ -295,29 +307,65 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 
 	call(owner, "POST", "/api/room", map[string]string{"mode": "unknown"}, 400, "")
 	solo, _ := call(owner, "POST", "/api/room", map[string]string{"mode": "solo"}, 201, "")
-	if !solo.Solo || solo.Phase != choosing || solo.Rival == nil || solo.Rival.Name != "电脑对手" {
+	if !solo.Solo || solo.Phase != waiting || solo.Rival == nil || solo.Rival.Name != "电脑对手" {
 		t.Fatalf("单人房间创建错误: %+v", solo)
 	}
 	call(guest, "POST", "/api/room/join", map[string]string{"code": solo.Code}, 409, "")
+	avatar := solo.Seats[0].LobbyAvatar
+	solo = act(owner, solo, move{Action: moveRoomSeat, Target: 1}, 200)
+	if !solo.IsHost || !solo.Seats[0].Bot || !solo.Seats[1].IsYou || solo.Seats[1].LobbyAvatar != avatar {
+		t.Fatalf("与电脑换座后应按账号保留房主权限和头像: %+v", solo.Seats)
+	}
+	restrictHeroes("caocao", "zhaoyun")
+	solo = act(owner, solo, move{Action: startRoomAction}, 200)
 	solo = act(owner, solo, move{Action: "choose", Role: solo.Choices[0]}, 200)
 	if solo.Phase != playing || solo.Rival.Role == "" {
 		t.Fatalf("电脑没有自动选角并开局: %+v", solo)
 	}
-	// 固定电脑可用的牌，避免随机击杀遮住本用例要检查的行动间隔和回合交接。
+	// 固定一次杀与闪的交互，避免弃牌重洗后引入额外技能询问。
+	var hands [2][]card
+	for _, seat := range solo.Seats {
+		if seat.Bot {
+			hands[seat.Seat] = []card{testCard("slash", heart, 7)}
+		} else {
+			hands[seat.Seat] = []card{testCard("jink", diamond, 2)}
+		}
+	}
+	firstHand, err := json.Marshal(hands[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondHand, err := json.Marshal(hands[1])
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(`UPDATE rooms SET state = CAST(json_set(CAST(state AS TEXT),
-		'$.Deck', json('[]'), '$.Discard', json('[]'), '$.Players[1].Hand', json('[]')) AS BLOB) WHERE code = ?`, solo.Code); err != nil {
+		'$.Deck', json('[]'), '$.Discard', json('[]'), '$.Players[0].Hand', json(?), '$.Players[1].Hand', json(?)) AS BLOB)
+		WHERE code = ?`, string(firstHand), string(secondHand), solo.Code); err != nil {
 		t.Fatal(err)
 	}
 	solo = finishPhasePrompts(owner, get(owner))
+	previousEventID := 0
 	if solo.YourTurn && solo.TurnNumber == 1 {
+		if n := len(solo.CombatEvents); n > 0 {
+			previousEventID = solo.CombatEvents[n-1].ID
+		}
 		solo = endWithDiscards(owner, solo)
 	}
 	checkedPace := false
+	answeredStrike := false
 	for steps := 0; steps < 80 && (solo.AIWaitMS != nil || solo.Responding); steps++ {
 		if solo.AIWaitMS != nil {
 			if !checkedPace {
-				if *solo.AIWaitMS <= int64(defaultAIDelayMS) || *solo.AIWaitMS > int64(maxAIDelayMS) {
-					t.Fatalf("重启后未应用房主保存的电脑间隔: %d 毫秒", *solo.AIWaitMS)
+				var playbackMS int64
+				for _, event := range solo.CombatEvents {
+					if event.ID > previousEventID {
+						playbackMS += int64(event.DurationMS)
+					}
+				}
+				maxWait := max(int64(maxAIDelayMS), playbackMS+500)
+				if *solo.AIWaitMS <= int64(defaultAIDelayMS) || *solo.AIWaitMS > maxWait {
+					t.Fatalf("重启后未按房主设置和播放时长推进行动: %d 毫秒，最大间隔 %d 毫秒", *solo.AIWaitMS, maxWait)
 				}
 				if early := act(owner, solo, move{Action: "advance-ai"}, 200); early.Revision != solo.Revision {
 					t.Fatal("等待结束前不应推进电脑行动")
@@ -341,6 +389,9 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 			solo = next
 			continue
 		}
+		if solo.PendingKind != "strike" {
+			t.Fatalf("本用例预期收到杀的响应，实际为 %s %s", solo.PendingKind, solo.PromptText)
+		}
 		response := move{Action: "accept"}
 		for _, c := range solo.Hand {
 			if c.Playable {
@@ -349,8 +400,9 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 			}
 		}
 		solo = act(owner, solo, response, 200)
+		answeredStrike = response.Action == "play"
 	}
-	if !checkedPace || solo.Phase != playing || solo.Pending || !solo.YourTurn || solo.TurnNumber < 2 {
+	if !checkedPace || !answeredStrike || solo.Phase != playing || solo.Pending || !solo.YourTurn || solo.TurnNumber < 2 {
 		t.Fatalf("电脑回合或响应后没有交还行动权: %+v", solo)
 	}
 	solo = act(owner, solo, move{Action: "surrender"}, 200)
@@ -358,7 +410,7 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 		t.Fatalf("单人认输结算错误: %+v", solo)
 	}
 	solo = act(owner, solo, move{Action: "rematch"}, 200)
-	if solo.Phase != choosing || solo.You.Ready || !solo.Rival.Ready {
+	if solo.Phase != waiting || solo.You.Ready || solo.Rival.Ready || !solo.Seats[1].IsYou {
 		t.Fatalf("电脑没有自动接受再战: %+v", solo)
 	}
 	act(owner, solo, move{Action: "leave"}, 200)

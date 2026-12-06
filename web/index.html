@@ -167,10 +167,10 @@
               <h2 id="settings-ai-heading">电脑</h2>
               <div class="settings-field">
                 <label for="ai-delay">AI 出牌速度</label>
-                <output id="ai-delay-value" for="ai-delay" aria-live="off">2.0 秒 / 步</output>
+                <output id="ai-delay-value" for="ai-delay" aria-live="off">2.6 秒 / 步</output>
               </div>
-              <p id="ai-delay-hint" class="settings-hint">调整电脑每步行动的等待时间。</p>
-              <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2000" aria-describedby="ai-delay-hint">
+              <p id="ai-delay-hint" class="settings-hint">设置电脑每步的基本间隔。本步有多段结算时，电脑会等效果展示后再行动。</p>
+              <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2600" aria-describedby="ai-delay-hint">
               <div class="settings-range-labels" aria-hidden="true"><span>更快</span><span>更慢</span></div>
               <fieldset id="ai-difficulty" class="settings-difficulty" aria-describedby="ai-difficulty-hint">
                 <legend>AI 难度</legend>
@@ -228,6 +228,7 @@
       <div class="seg admin-tabs" role="tablist" aria-label="后台管理">
         <button type="button" role="tab" id="admin-tab-heroes" aria-controls="admin-heroes" aria-selected="true">武将与技能</button>
         <button type="button" role="tab" id="admin-tab-users" aria-controls="admin-users" aria-selected="false">用户管理</button>
+        <button type="button" role="tab" id="admin-tab-matches" aria-controls="admin-matches" aria-selected="false">对局记录</button>
       </div>
       <div id="admin-heroes" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-heroes">
         <p class="admin-note">停用会移除尚未选定的候选武将，再次启用后可重新入选。</p>
@@ -238,47 +239,57 @@
         <p class="admin-note">密码以加盐哈希保存，无法查看明文。重置密码后，该用户的登录会话会全部失效，需要重新登录。删除用户会连同他所在的房间一起删除。</p>
         <div id="admin-user-list" class="admin-user-list"></div>
       </div>
+      <div id="admin-matches" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-matches" hidden>
+        <p class="admin-note">每月自动清理上一个自然月之前已结束的对局。</p>
+        <form id="admin-match-filter" class="admin-match-tools">
+          <label for="admin-match-id">对局 ID</label>
+          <input id="admin-match-id" class="admin-input" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="19" placeholder="留空查看最近记录">
+          <button id="admin-match-search" class="pill" type="submit">查询</button>
+        </form>
+        <div class="admin-match-tools">
+          <button id="admin-match-delete" type="button" class="pill-danger" disabled>删除所选</button>
+          <span id="admin-match-status" class="admin-note" role="status"></span>
+        </div>
+        <div id="admin-match-list" class="admin-user-list"></div>
+        <button id="admin-match-more" type="button" class="pill admin-match-more" hidden>加载更多</button>
+      </div>
     </section>
 
     <section id="pre-game" class="pre" aria-labelledby="pre-heading" hidden>
       <aside class="room-side">
-        <div class="room-tab">
-          <strong id="room-tab-title">演武</strong>
-          <span id="room-tab-code"></span>
-          <button id="room-collapse" type="button" class="room-up" aria-label="收起房间信息" title="暂未开放" disabled>▲</button>
-        </div>
-        <h1 id="pre-heading" class="visually-hidden">房间</h1>
-        <p id="pre-kicker" class="room-kicker"></p>
-        <p id="pre-status" class="room-status" aria-live="polite"></p>
+        <h1 id="pre-heading">房间</h1>
         <dl class="room-info">
-          <div><dt>房间号：</dt><dd id="invite-code-text"></dd></div>
-          <div><dt>出牌限制：</dt><dd id="room-limit" title="暂未开放">—</dd></div>
+          <div><dt>房间号</dt><dd id="invite-code-text"></dd></div>
         </dl>
-        <label class="room-switch" title="暂未开放">
-          <span>查看队友手牌</span>
-          <input type="checkbox" id="room-peek" disabled>
-          <span class="room-switch-ui" aria-hidden="true"></span>
-        </label>
-        <div class="pre-actions">
-          <button id="add-teammate" type="button" class="pill" hidden>添加电脑队友</button>
-          <button id="add-ai" type="button" class="pill" hidden>添加两个电脑</button>
-          <button id="remove-ai" type="button" class="pill" hidden>移除电脑</button>
-          <button id="start-three" type="button" class="pill-gold" hidden>开始</button>
-          <button id="leave-early" type="button" class="pill">离开房间</button>
-        </div>
         <div id="invite-strip" class="invite-actions">
           <button id="copy-code" type="button" class="pill">复制房间号</button>
-          <button id="copy-link" type="button" class="pill-gold">复制邀请链接</button>
+          <button id="copy-link" type="button" class="pill">复制邀请</button>
+        </div>
+        <p id="pre-status" class="room-status" aria-live="polite"></p>
+        <p id="pre-hint" class="pre-hint"></p>
+        <div id="pre-swap" class="pre-swap" hidden>
+          <p id="pre-swap-status" aria-live="polite"></p>
+          <div class="pre-actions">
+            <button id="accept-seat-swap" type="button" class="pill-gold" hidden>同意</button>
+            <button id="decline-seat-swap" type="button" class="pill" hidden>拒绝</button>
+            <button id="cancel-seat-swap" type="button" class="pill" hidden>撤回请求</button>
+          </div>
         </div>
       </aside>
       <div class="room-main">
-        <button id="last-game" type="button" class="room-last" disabled title="暂未开放">上局详情</button>
-        <div id="pre-seats" class="pre-seats" aria-label="席位"></div>
-        <p id="pre-hint" class="pre-hint" aria-live="polite"></p>
-        <p id="pre-avatar-credit" class="pre-avatar-credit" hidden>
+        <div id="pre-seats" class="pre-seats" role="group" aria-label="房间阵营"></div>
+        <p class="pre-avatar-credit">
           <a href="https://www.peppercarrot.com/en/wiki/Characters.html" target="_blank" rel="noreferrer">头像插画 David Revoy</a>
           · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
         </p>
+      </div>
+      <div class="room-footer">
+        <button id="leave-early" type="button" class="pill">离开房间</button>
+        <div class="pre-actions">
+          <button id="remove-ai" type="button" class="pill" hidden>移除电脑</button>
+          <button id="add-ai" type="button" class="pill" hidden>电脑补齐空席</button>
+          <button id="start-room" type="button" class="pill-gold" hidden>开始</button>
+        </div>
       </div>
     </section>
 
@@ -300,9 +311,9 @@
             <div class="table-core">
               <div class="played-slot">
                 <span id="played-empty" class="played-empty" aria-hidden="true"></span>
-                <div id="played-card" class="played-card" hidden></div>
-                <p id="played-caption" class="played-caption"></p>
+                <div id="played-card" class="played-card" role="img" hidden></div>
               </div>
+              <p id="played-caption" class="played-caption"></p>
             </div>
           </div>
           <p id="combat-callout" class="combat-callout" aria-live="polite"></p>
@@ -311,6 +322,7 @@
           <div class="turn-actions" aria-live="polite">
             <div class="action-head">
               <strong id="turn-title" class="action-title">等待开局</strong>
+              <strong id="dying-peaches" class="dying-peaches" hidden></strong>
               <span id="turn-note" class="action-note"></span>
             </div>
             <div class="turn-actions-row">
@@ -328,10 +340,10 @@
             <div id="target-hint" class="target-hint" hidden>
               <span id="target-copy">选择目标</span>
             </div>
-            <div id="grace-pick" class="grace-pick" hidden>
-              <p id="grace-title" class="grace-title">五谷丰登：选择一张牌</p>
-              <div id="grace-cards" class="hand grace-cards"></div>
-            </div>
+          </div>
+          <div id="grace-pick" class="grace-pick" role="region" aria-labelledby="grace-title" hidden>
+            <p id="grace-title" class="grace-title">五谷丰登：选择一张牌</p>
+            <div id="grace-cards" class="hand grace-cards"></div>
           </div>
           <div class="player-row">
             <div id="equipment" class="equipment-bar" role="group" aria-label="装备栏"></div>
@@ -358,19 +370,30 @@
             </div>
           </div>
         </div>
-        <div id="choose-dock" class="choose-dock" hidden>
-          <div class="choose-head">
-            <p id="choose-status" class="choose-status" aria-live="polite"></p>
-            <button id="lock-role" type="button" class="cta" disabled>锁定武将</button>
-          </div>
-          <div id="roles" class="roles" role="group" aria-label="本次候选武将"></div>
-          <div class="choose-progress" aria-hidden="true"><span id="choose-progress-fill"></span></div>
+        <div id="choose-stage" class="choose-stage" hidden>
+          <div id="choose-seats" class="choose-seats"></div>
+          <section id="choose-dock" class="choose-dock" aria-labelledby="choose-heading">
+            <div class="choose-head">
+              <h2 id="choose-heading">选择武将</h2>
+              <p id="choose-count" class="choose-count" aria-live="polite"></p>
+              <p id="choose-seating" class="choose-seating"></p>
+            </div>
+            <div id="roles" class="role-grid" role="group" aria-label="我的候选武将"></div>
+            <div id="choose-variants" class="choose-variants" role="group" aria-label="武将版本" hidden></div>
+            <div id="choose-details" class="choose-details" aria-label="武将资料" tabindex="0" hidden></div>
+            <div class="choose-footer">
+              <p id="choose-status" aria-live="polite"></p>
+              <button id="lock-role" type="button" class="pill-gold" disabled>锁定武将</button>
+            </div>
+          </section>
+          <div id="choose-self" class="choose-self"></div>
         </div>
         <div id="result" class="result" hidden>
           <div class="result-card">
             <p id="result-kicker" class="result-kicker"></p>
             <h2 id="result-title"></h2>
             <p id="result-note"></p>
+            <p id="result-match-id" hidden></p>
             <div class="result-actions">
               <button id="leave-result" type="button" class="pill">返回大厅</button>
               <button id="rematch" type="button" class="pill-gold">再战一局</button>
@@ -383,6 +406,27 @@
       </div>
     </section>
   </main>
+
+  <dialog id="admin-match-dialog" aria-labelledby="admin-match-heading">
+    <div class="dialog-top">
+      <h2 id="admin-match-heading">对局记录</h2>
+      <form method="dialog"><button type="submit" class="pill" autofocus>关闭</button></form>
+    </div>
+    <div class="admin-match-tools">
+      <a id="admin-match-export" class="pill" hidden>导出 JSON</a>
+      <span id="admin-match-detail-status" class="admin-note" role="status"></span>
+    </div>
+    <ol id="admin-match-steps" class="admin-match-steps"></ol>
+    <button id="admin-match-steps-more" type="button" class="pill admin-match-more" hidden>加载后续步骤</button>
+  </dialog>
+  <dialog id="admin-match-delete-dialog" aria-labelledby="admin-match-delete-heading">
+    <h2 id="admin-match-delete-heading">删除对局记录</h2>
+    <p id="admin-match-delete-summary"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="pill" autofocus>取消</button>
+      <button value="delete" class="pill-danger">确认删除</button>
+    </form>
+  </dialog>
 
   <dialog id="direction-dialog" aria-labelledby="direction-heading">
     <div class="dialog-top"><h2 id="direction-heading">选择结算方向</h2></div>

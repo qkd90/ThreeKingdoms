@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"testing"
@@ -31,6 +33,34 @@ func testApply(t *testing.T, g *room, seat int, action move) {
 	t.Helper()
 	if err := g.apply(seat, action); err != nil {
 		t.Fatalf("执行 %+v 失败: %v", action, err)
+	}
+}
+
+func TestCombatDrawAndConvertedResponseViews(t *testing.T) {
+	g := testRoom("caocao", "zhenji")
+	g.Players[0].ID, g.Players[1].ID = 1, 2
+	black := testCard("ex_nihilo", spade, 7)
+	g.Deck = []card{black}
+	g.draw(1, 2)
+	attack := testCard("slash", diamond, 8)
+	g.Players[0].Hand = []card{attack}
+	testApply(t, &g, 0, move{Action: "play", CardID: attack.ID})
+	testApply(t, &g, 1, move{Action: "play", CardID: black.ID})
+	for seat := range 2 {
+		events := g.view(seat).CombatEvents
+		if len(events) != 3 {
+			t.Fatalf("应按顺序收到摸牌、杀和闪: %+v", events)
+		}
+		draw, play, reply := events[0], events[1], events[2]
+		if draw.Type != "draw" || draw.Count != 1 || draw.Source != -1 || draw.Target != 1^seat || draw.Card != "" || draw.Suit != "" || draw.Rank != 0 {
+			t.Fatalf("摸牌应只公开实际张数及席位: %+v", draw)
+		}
+		if play.Card != "slash" || play.Source != 0^seat || play.Target != 1^seat || play.DurationMS <= draw.DurationMS {
+			t.Fatalf("杀应显示牌名、席位及出牌停留时间: %+v", play)
+		}
+		if !reply.Response || reply.Card != "jink" || reply.Skill != "qingguo" || reply.Against != "slash" || reply.Source != 1^seat || reply.Target != 0^seat {
+			t.Fatalf("应展示倾国转化后的闪及其响应对象: %+v", reply)
+		}
 	}
 }
 
@@ -100,6 +130,50 @@ func TestFreePlayAndSlashLimit(t *testing.T) {
 	}
 }
 
+func TestDrawTricksCannotRecycleTheirOwnCards(t *testing.T) {
+	t.Run("无中生有", func(t *testing.T) {
+		g := testRoom("caoren", "caoren")
+		trick, draw := testCard("ex_nihilo", heart, 7), testCard("jink", diamond, 2)
+		g.Players[0].Hand, g.Discard = []card{trick}, []card{draw}
+		testApply(t, &g, 0, move{Action: "play", CardID: trick.ID})
+		if g.Pending || !slices.Equal(g.Players[0].Hand, []card{draw}) || !slices.Equal(g.Discard, []card{trick}) {
+			t.Fatalf("无中生有应只摸到可重洗的牌，结算完才弃置自身: 手牌=%v 弃牌=%v", g.Players[0].Hand, g.Discard)
+		}
+	})
+	t.Run("五谷丰登", func(t *testing.T) {
+		g := testRoom("caoren", "caoren")
+		trick, draw := testCard("amazing_grace", heart, 3), testCard("jink", diamond, 2)
+		g.Players[0].Hand, g.Discard = []card{trick}, []card{draw}
+		testApply(t, &g, 0, move{Action: "play", CardID: trick.ID})
+		if g.PendingKind != "grace" || !slices.Equal(g.GracePool, []card{draw}) {
+			t.Fatalf("五谷丰登只应亮出可重洗的牌: %v", g.GracePool)
+		}
+		testApply(t, &g, 0, move{Action: "accept"})
+		if g.Pending || !slices.Equal(g.Discard, []card{trick}) {
+			t.Fatalf("最后一张亮牌被选走后应结束结算并弃置五谷丰登: 弃牌=%v", g.Discard)
+		}
+	})
+	t.Run("奇策", func(t *testing.T) {
+		g := testRoom("xunyou", "caoren")
+		a, b := testCard("slash", spade, 6), testCard("jink", club, 6)
+		g.Players[0].Hand = []card{a, b}
+		testApply(t, &g, 0, move{Action: "skill", Skill: "qice", Choice: "ex_nihilo"})
+		if g.Pending || len(g.Players[0].Hand) != 0 || !slices.Equal(g.Discard, []card{a, b}) {
+			t.Fatalf("奇策转化所用实体牌应在结算后弃置: 手牌=%v 弃牌=%v", g.Players[0].Hand, g.Discard)
+		}
+	})
+	t.Run("蛊惑", func(t *testing.T) {
+		g := testRoom("yuji", "caoren")
+		c := testCard("slash", heart, 7)
+		g.Players[0].Hand = []card{c}
+		testApply(t, &g, 0, move{Action: "skill", Skill: "guhuo", Choice: "ex_nihilo", CardIDs: []int{c.ID}})
+		testApply(t, &g, 1, move{Action: "accept"})
+		if g.Pending || len(g.Players[0].Hand) != 0 || !slices.Equal(g.Discard, []card{c}) || len(g.PublicDiscards) != 0 {
+			t.Fatalf("未质疑的蛊惑牌应在结算后不公开地进入弃牌堆: 手牌=%v 弃牌=%v", g.Players[0].Hand, g.Discard)
+		}
+	})
+}
+
 func TestZhugeliannuAndPaoxiaoUnlimitedSlash(t *testing.T) {
 	g := testRoom("zhangfei", "caoren")
 	g.Players[0].Hand = []card{
@@ -138,17 +212,33 @@ func TestWeaponRangeAndDistance(t *testing.T) {
 
 func TestNullifyChainCancelsAndRestores(t *testing.T) {
 	g := testRoom("caoren", "caoren")
-	g.Players[0].Hand = []card{testCard("ex_nihilo", heart, 7)}
+	trick := testCard("ex_nihilo", heart, 7)
+	g.Players[0].Hand = []card{trick}
 	g.Players[1].Hand = []card{testCard("nullification", spade, 11), testCard("nullification", club, 12)}
 	g.Deck = []card{testCard("slash", spade, 1), testCard("slash", spade, 2)}
 	testApply(t, &g, 0, move{Action: "play", CardID: g.Players[0].Hand[0].ID})
 	if !g.Pending || g.PendingKind != "nullify" || g.PendingTarget != 1 {
 		t.Fatalf("对手持有无懈可击时应进入无懈窗口: %+v", g)
 	}
+	if len(g.Discard) != 0 {
+		t.Fatal("等待无懈响应时，无中生有应留在结算区")
+	}
+	state, err := json.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g = room{}
+	if err := json.Unmarshal(state, &g); err != nil {
+		t.Fatal(err)
+	}
+	normalizeRoom(&g)
 	testApply(t, &g, 1, move{Action: "play", CardID: g.Players[1].Hand[0].ID})
 	// 使用者没有无懈可击，无中生有被抵消，不摸牌。
 	if g.Pending || len(g.Players[0].Hand) != 0 {
 		t.Fatalf("无懈可击应抵消无中生有: pending=%v hand=%d", g.Pending, len(g.Players[0].Hand))
+	}
+	if len(g.Discard) != 2 || !slices.Contains(g.Discard, trick) {
+		t.Fatalf("恢复后，抵消的无中生有应随无懈一并进入弃牌堆: %v", g.Discard)
 	}
 }
 
@@ -304,6 +394,114 @@ func TestTeammateCanSaveDyingAlly(t *testing.T) {
 	}
 }
 
+func TestDyingResolvesBeforeDamageSkills(t *testing.T) {
+	t.Run("遗计等待救活并在重连后继续", func(t *testing.T) {
+		g := teamRoom("guojia", "caoren", "caoren", "caoren")
+		g.Turn, g.Players[0].HP = 3, 1
+		first, second := testCard("peach", heart, 3), testCard("peach", heart, 4)
+		g.Players[1].Hand = []card{first, second}
+		g.Deck = []card{testCard("jink", club, 2), testCard("slash", spade, 3), testCard("duel", diamond, 4), testCard("peach", heart, 5)}
+		g.startPending("savage", 3, 0, 2)
+		g.PendingQueue = []pendingState{{Kind: "savage", Source: 3, Target: 2, Aim: 2, Damage: 1, Guard: 1}}
+		testApply(t, &g, 0, move{Action: "accept"})
+		if g.PendingKind != "dying" || g.Players[0].HP != -1 || len(g.Players[0].Hand) != 0 || len(g.Deck) != 4 {
+			t.Fatal("濒死时不应摸遗计牌，包括牌堆顶可能用于救援的桃")
+		}
+		testApply(t, &g, 0, move{Action: "accept"})
+		testApply(t, &g, 1, move{Action: "play", CardID: first.ID})
+		if g.PendingKind != "dying" || g.Players[0].HP != 0 || len(g.Players[0].Hand) != 0 {
+			t.Fatal("第一张桃只回到 0 点，必须继续救援")
+		}
+		data, err := json.Marshal(&g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var restored room
+		if err := json.Unmarshal(data, &restored); err != nil {
+			t.Fatal(err)
+		}
+		normalizeRoom(&restored)
+		testApply(t, &restored, 1, move{Action: "play", CardID: second.ID})
+		if restored.Players[0].HP != 1 || len(restored.Players[0].Hand) != 4 || restored.PendingKind != "savage" || restored.PendingTarget != 2 {
+			t.Fatalf("救活后应按伤害点数摸牌，再结算下一席：%+v", restored.currentSpec())
+		}
+		heal := slices.IndexFunc(restored.CombatEvents, func(e combatEvent) bool { return e.Type == "heal" && e.HP != nil && *e.HP == 1 })
+		draw := slices.IndexFunc(restored.CombatEvents, func(e combatEvent) bool { return e.Type == "draw" && e.Target == 0 })
+		if heal < 0 || draw <= heal {
+			t.Fatal("牌桌应先播放恢复到 1 点体力，再播放摸牌")
+		}
+	})
+
+	t.Run("救援失败不结算阵亡者的遗计", func(t *testing.T) {
+		g := teamRoom("guojia", "caoren", "caoren", "caoren")
+		g.Turn, g.Players[0].HP = 3, 1
+		g.Players[1].Hand = []card{testCard("peach", heart, 3)}
+		g.Deck = []card{testCard("slash", spade, 9), testCard("peach", heart, 5)}
+		g.damage(3, 0, 1, "savage")
+		for seat := range 4 {
+			testApply(t, &g, seat, move{Action: "accept"})
+		}
+		if !g.Players[0].Dead || g.Phase != playing || len(g.Deck) != 2 || g.Pending {
+			t.Fatal("救援失败后应阵亡，牌堆保留，队友继续游戏")
+		}
+	})
+
+	t.Run("奸雄在获救后取得原伤害牌", func(t *testing.T) {
+		g := testRoom("caoren", "caocao")
+		g.Players[1].HP = 1
+		slash, peach := testCard("slash", spade, 7), testCard("peach", heart, 3)
+		g.Players[0].Hand, g.Players[1].Hand = []card{slash}, []card{peach}
+		testApply(t, &g, 0, move{Action: "play", CardID: slash.ID})
+		testApply(t, &g, 1, move{Action: "accept"})
+		if !slices.Equal(g.Players[1].Hand, []card{peach}) {
+			t.Fatal("濒死时不可提前获得伤害牌")
+		}
+		testApply(t, &g, 1, move{Action: "play", CardID: peach.ID})
+		if !slices.Equal(g.Players[1].Hand, []card{slash}) || slices.Contains(g.Discard, slash) {
+			t.Fatal("救活后奸雄应从弃牌堆取得原伤害牌")
+		}
+	})
+
+	t.Run("刚烈造成新的濒死时先救援", func(t *testing.T) {
+		g := teamRoom("xiahoudun", "caoren", "caoren", "caoren")
+		g.Turn, g.Players[0].HP, g.Players[3].HP = 3, 1, 1
+		g.Players[0].AcquiredSkills = []string{"yiji"}
+		first, second := testCard("peach", heart, 3), testCard("peach", heart, 4)
+		g.Players[1].Hand = []card{first, second}
+		g.Deck = []card{testCard("slash", club, 2), testCard("jink", spade, 3), testCard("duel", heart, 4)}
+		g.damage(3, 0, 1, "strike")
+		testApply(t, &g, 0, move{Action: "accept"})
+		testApply(t, &g, 1, move{Action: "play", CardID: first.ID})
+		if g.PendingKind != "dying" || g.PendingAim != 3 || len(g.Players[0].Hand) != 0 || len(g.Deck) != 2 {
+			t.Fatal("刚烈导致另一角色濒死时，应暂停还未结算的受伤后技能")
+		}
+		for _, seat := range []int{3, 0} {
+			testApply(t, &g, seat, move{Action: "accept"})
+		}
+		testApply(t, &g, 1, move{Action: "play", CardID: second.ID})
+		if g.PendingKind != "qingjian" || g.Players[3].HP != 1 || len(g.Players[0].Hand) != 2 || len(g.Deck) != 0 {
+			t.Fatalf("反伤救援结束后应继续剩余技能，刚烈不可再次判定：体力=%d，手牌=%d，牌堆=%d，响应=%q，战报=%v",
+				g.Players[3].HP, len(g.Players[0].Hand), len(g.Deck), g.PendingKind, g.Log)
+		}
+	})
+
+	t.Run("诈降在失去体力并救活后才摸牌", func(t *testing.T) {
+		g := testRoom("huanggai", "caoren")
+		g.Players[0].HP = 1
+		cost, wine := testCard("jink", diamond, 2), testCard("analeptic", spade, 3)
+		g.Players[0].Hand = []card{cost, wine}
+		g.Deck = []card{testCard("jink", heart, 2), testCard("slash", club, 2), testCard("peach", heart, 3)}
+		testApply(t, &g, 0, move{Action: "skill", Skill: "kurou", CardIDs: []int{cost.ID}})
+		if g.PendingKind != "dying" || g.Players[0].Zhaxiang || len(g.Players[0].Hand) != 1 || len(g.Deck) != 3 {
+			t.Fatal("苦肉应先打开酒的救援窗口，诈降牌暂留在牌堆")
+		}
+		testApply(t, &g, 0, move{Action: "play", CardID: wine.ID})
+		if g.Pending || g.Players[0].HP != 1 || !g.Players[0].Zhaxiang || len(g.Players[0].Hand) != 3 {
+			t.Fatal("自救结束后应结算诈降并摸三张")
+		}
+	})
+}
+
 func TestDelayedIndulgenceSkipsPlayPhase(t *testing.T) {
 	g := testRoom("caoren", "caoren")
 	g.Turn = 0
@@ -357,22 +555,23 @@ func TestNormalizeLegacyRoomResetsToChoosing(t *testing.T) {
 	}
 }
 
-func TestDealChoicesSevenPerSeat(t *testing.T) {
+func TestDealChoicesTenPerSeat(t *testing.T) {
 	g := room{Version: roomVersion, Phase: choosing, Players: [seatLimit]player{{ID: 1, Name: "甲"}, {ID: -1, Name: "电脑对手"}}}
 	g.dealChoices()
-	if len(g.Choices[0]) != 7 || len(g.Choices[1]) != 7 {
-		t.Fatalf("每人应分发 7 名候选: %+v", g.Choices)
+	if len(g.Choices[0]) != 10 || len(g.Choices[1]) != 10 {
+		t.Fatalf("每人应分发 10 名候选: %+v", g.Choices)
 	}
 	seen := map[string]bool{}
 	for _, id := range append(append([]string{}, g.Choices[0]...), g.Choices[1]...) {
-		if seen[id] {
+		key := draftHeroKey(id)
+		if seen[key] {
 			t.Fatalf("候选武将重复: %s", id)
 		}
-		seen[id] = true
+		seen[key] = true
 	}
 	var outsider string
 	for i := range roles {
-		if !seen[roles[i].ID] {
+		if !seen[draftHeroKey(roles[i].ID)] {
 			outsider = roles[i].ID
 			break
 		}
@@ -385,6 +584,51 @@ func TestDealChoicesSevenPerSeat(t *testing.T) {
 	}
 	if err := g.apply(0, move{Action: "choose", Role: g.Choices[0][0]}); err != nil {
 		t.Fatalf("候选武将选择失败: %v", err)
+	}
+}
+
+func TestDraftHeroVariants(t *testing.T) {
+	for _, variant := range []struct {
+		id    string
+		hp    int
+		skill string
+	}{
+		{"jie_zhaoyun", 4, "yajiao"},
+		{"sp_zhaoyun", 3, "chongzhen"},
+	} {
+		t.Run(variant.id, func(t *testing.T) {
+			g := room{Version: roomVersion, Phase: choosing, Players: [seatLimit]player{{ID: 1}, {ID: 2}},
+				Choices: [seatLimit][]string{{"zhaoyun"}, {"caocao"}}}
+			if options := g.view(0).ChoiceVariants["zhaoyun"]; !slices.Equal(options, []string{"jie_zhaoyun", "sp_zhaoyun"}) {
+				t.Fatalf("赵云的可切换版本为 %v", options)
+			}
+			if len(g.view(1).ChoiceVariants["zhaoyun"]) != 0 || g.apply(1, move{Action: "choose", Role: variant.id}) == nil {
+				t.Fatal("其他席位不应看到或锁定本席的候选版本")
+			}
+			g.DisabledHeroes = []string{variant.id}
+			if slices.Contains(g.view(0).ChoiceVariants["zhaoyun"], variant.id) || g.apply(0, move{Action: "choose", Role: variant.id}) == nil {
+				t.Fatal("已停用的版本不应出现在候选中或接受锁定")
+			}
+			g.DisabledHeroes = nil
+			if err := g.apply(0, move{Action: "choose", Role: variant.id}); err != nil {
+				t.Fatal(err)
+			}
+			chosen := g.view(0).You
+			if chosen.Role != variant.id || chosen.HP != variant.hp || chosen.MaxHP != variant.hp || !g.hasSkill(0, variant.skill) {
+				t.Fatalf("应使用所选版本的体力和技能: %+v", chosen)
+			}
+		})
+	}
+	legacy := room{Version: roomVersion, Phase: choosing, Players: [seatLimit]player{{ID: 1}, {ID: 2}},
+		Choices: [seatLimit][]string{{"zhaoyun"}, {"sp_zhaoyun"}}}
+	if options := legacy.view(0).ChoiceVariants["zhaoyun"]; !slices.Equal(options, []string{"jie_zhaoyun"}) {
+		t.Fatalf("已独立发给另一席的 SP 版应保留在该席: %v", options)
+	}
+	if legacy.apply(0, move{Action: "choose", Role: "sp_zhaoyun"}) == nil {
+		t.Fatal("不应允许从另一席的旧候选抢选 SP 版")
+	}
+	if err := legacy.apply(1, move{Action: "choose", Role: "sp_zhaoyun"}); err != nil {
+		t.Fatalf("旧候选的持有席仍应能锁定 SP 版: %v", err)
 	}
 }
 
@@ -432,6 +676,7 @@ func TestSnatchCanTargetTeammate(t *testing.T) {
 		t.Fatalf("应能指定队友为目标: %d %v", target, err)
 	}
 	testApply(t, &g, 0, move{Action: "play", CardID: snatch.ID, Target: 1})
+	testApply(t, &g, 0, move{Action: "skill", Skill: "area-pick", Choice: "hand:1"})
 	if len(g.Players[1].Hand) != 0 || len(g.Players[0].Hand) != 1 || g.Players[0].Hand[0].Kind != "peach" {
 		t.Fatalf("应获得队友的一张牌: 我方 %+v 队友 %+v", g.Players[0].Hand, g.Players[1].Hand)
 	}
@@ -448,6 +693,7 @@ func TestSnatchAndDismantleReachJudgementArea(t *testing.T) {
 		t.Fatal("对方只有判定区有牌时也应能使用顺手牵羊")
 	}
 	testApply(t, &g, 0, move{Action: "play", CardID: snatch.ID, Target: 1})
+	testApply(t, &g, 0, move{Action: "skill", Skill: "area-pick", Choice: strconv.Itoa(indulgence.ID)})
 	if len(g.Players[1].Delayed) != 0 {
 		t.Fatalf("判定区的牌应被牵走: %+v", g.Players[1].Delayed)
 	}
@@ -460,6 +706,7 @@ func TestSnatchAndDismantleReachJudgementArea(t *testing.T) {
 	dismantle := testCard("dismantlement", club, 4)
 	g.Players[0].Hand = []card{dismantle}
 	testApply(t, &g, 0, move{Action: "play", CardID: dismantle.ID, Target: 1})
+	testApply(t, &g, 0, move{Action: "skill", Skill: "area-pick", Choice: strconv.Itoa(lightning.ID)})
 	if len(g.Players[1].Delayed) != 0 {
 		t.Fatalf("过河拆桥应能弃置判定区的牌: %+v", g.Players[1].Delayed)
 	}
@@ -473,22 +720,67 @@ func TestAreaTrickCanSelectPublicCardWithoutRevealingHand(t *testing.T) {
 	trick := testCard("dismantlement", heart, 12)
 	private := testCard("peach", heart, 3)
 	weapon := testCard("blade", spade, 5)
-	delay := testCard("indulgence", club, 6)
+	delay := testCard("slash", club, 6)
+	delay.DelayedAs = "supply_shortage"
 	g.Players[0].Hand = []card{trick}
 	g.Players[1].Hand = []card{private}
 	g.Players[1].Weapon, g.Players[1].Delayed = &weapon, []card{delay}
 	testApply(t, &g, 0, move{Action: "play", CardID: trick.ID, Target: 1})
 	view := g.view(0)
-	if view.PendingKind != "area-pick" || len(view.Skills) != 3 || len(view.RevealedHand) != 0 || len(g.view(1).Skills) != 0 {
-		t.Fatal("只有锦囊使用者能选择公开牌和一张背面手牌")
+	pick := view.AreaPick
+	if view.PendingKind != "area-pick" || pick == nil || pick.HandCount != 1 || len(view.RevealedHand) != 0 || g.view(1).AreaPick != nil {
+		t.Fatal("只有锦囊使用者能看到选牌窗口和手牌张数")
+	}
+	if len(pick.Equipment) != 1 || pick.Equipment[0].ID != weapon.ID || len(pick.Delayed) != 1 ||
+		pick.Delayed[0].ID != delay.ID || pick.Delayed[0].Kind != "supply_shortage" || pick.Delayed[0].Rank != 6 {
+		t.Fatalf("应公开装备与判定牌，并按转化后的名称显示判定牌: %+v", pick)
 	}
 	if slices.ContainsFunc(view.Skills, func(a skillAction) bool { return a.Choice == strconv.Itoa(private.ID) }) {
 		t.Fatal("不能给对方展示手牌实体 ID")
 	}
+	for _, choice := range []string{strconv.Itoa(private.ID), "hand:0", "hand:2"} {
+		if err := g.apply(0, move{Action: "skill", Skill: "area-pick", Choice: choice}); err == nil {
+			t.Fatalf("应拒绝无效选牌 %q", choice)
+		}
+	}
+	if err := g.apply(1, move{Action: "skill", Skill: "area-pick", Choice: "hand:1"}); err == nil {
+		t.Fatal("被指定者不能代替用牌者选择")
+	}
 	testApply(t, &g, 0, move{Action: "skill", Skill: "area-pick", Choice: strconv.Itoa(delay.ID)})
-	if g.Pending || len(g.Players[1].Delayed) != 0 || !slices.Contains(g.Discard, delay) ||
+	discarded := slices.ContainsFunc(g.Discard, func(c card) bool { return c.ID == delay.ID && c.Kind == "slash" && c.DelayedAs == "" })
+	if g.Pending || len(g.Players[1].Delayed) != 0 || !discarded ||
 		!slices.Equal(g.Players[1].Hand, []card{private}) || g.Players[1].Weapon == nil {
 		t.Fatal("应只弃置玩家指定的判定牌")
+	}
+}
+
+func TestSnatchChoosesOneFaceDownCardAfterReload(t *testing.T) {
+	g := testRoom("caocao", "zhangliao")
+	trick := testCard("snatch", spade, 3)
+	g.Players[0].Hand = []card{trick}
+	g.Players[1].Hand = []card{testCard("peach", heart, 3), testCard("jink", club, 4), testCard("slash", spade, 7)}
+	testApply(t, &g, 0, move{Action: "play", CardID: trick.ID, Target: 1})
+	if view := g.view(0).AreaPick; view == nil || view.HandCount != 3 || len(view.Equipment) != 0 || len(view.Delayed) != 0 {
+		t.Fatalf("只有手牌时也应展示每张牌背: %+v", view)
+	}
+	order := rand.New(rand.NewPCG(g.PendingAreaSeed, 0)).Perm(3)
+	want := g.Players[1].Hand[order[1]]
+	data, err := json.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reloaded room
+	if err := json.Unmarshal(data, &reloaded); err != nil {
+		t.Fatal(err)
+	}
+	normalizeRoom(&reloaded)
+	testApply(t, &reloaded, 0, move{Action: "skill", Skill: "area-pick", Choice: "hand:2"})
+	if reloaded.Pending || len(reloaded.Players[1].Hand) != 2 || !slices.Equal(reloaded.Players[0].Hand, []card{want}) {
+		t.Fatal("重连后应取得与所选牌背对应的那张手牌")
+	}
+	event := reloaded.CombatEvents[len(reloaded.CombatEvents)-1]
+	if event.Type != "give" || event.Card != "" || event.Suit != "" || event.Rank != 0 {
+		t.Fatalf("顺走的手牌不应在公开战报中亮牌: %+v", event)
 	}
 }
 
@@ -512,6 +804,42 @@ func TestCombatEventCarriesSuitAndRank(t *testing.T) {
 	if played.Source != 1 || played.Target != 0 {
 		t.Fatalf("打出事件应指向出杀的一方: %+v", played)
 	}
+}
+
+func TestCombatSkillResponsesShowOnlyTheirPublicFace(t *testing.T) {
+	attack := testCard("slash", spade, 7)
+	t.Run("矫诏沿用原牌花色和点数", func(t *testing.T) {
+		g := testRoom("caocao", "guohuanghou")
+		material := testCard("peach", heart, 9)
+		g.Players[0].Hand, g.Players[1].Hand = []card{attack}, []card{material}
+		g.Players[1].JiaozhaoCard, g.Players[1].JiaozhaoKind = material.ID, "jink"
+		testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
+		testApply(t, &g, 1, move{Action: "skill", Skill: "jiaozhao-use", Choice: "jink", CardIDs: []int{material.ID}})
+		if reply := g.CombatEvents[len(g.CombatEvents)-1]; reply.Card != "jink" || reply.Suit != heart || reply.Rank != 9 || !reply.Response {
+			t.Fatalf("矫诏当闪应展示原牌的红桃 9: %+v", reply)
+		}
+	})
+	t.Run("八卦阵视为打出的闪不沿用判定牌点数", func(t *testing.T) {
+		g := testRoom("caocao", "zhangliao")
+		armor, judgment := testCard("eight_diagram", club, 2), testCard("peach", heart, 6)
+		g.Players[0].Hand, g.Players[1].Armor, g.Deck = []card{attack}, &armor, []card{judgment}
+		testApply(t, &g, 0, move{Action: "play", CardID: attack.ID, Target: 1})
+		testApply(t, &g, 1, move{Action: "skill", Skill: "eight_diagram"})
+		if reply := g.CombatEvents[len(g.CombatEvents)-1]; reply.Card != "jink" || reply.Suit != "none" || reply.Rank != 0 || !reply.Response {
+			t.Fatalf("八卦阵的闪应标记为无花色、无点数: %+v", reply)
+		}
+	})
+	t.Run("未翻开的蛊惑保留牌面隐私", func(t *testing.T) {
+		for _, revealed := range []bool{false, true} {
+			g := testRoom("yuji", "zhangliao")
+			c := testCard("slash", heart, 5)
+			g.resolveGuhuo(0, 1, c, "slash", revealed)
+			event := g.CombatEvents[0]
+			if event.Card != "slash" || revealed && (event.Suit != heart || event.Rank != 5) || !revealed && (event.Suit != "" || event.Rank != 0) {
+				t.Fatalf("蛊惑牌仅在翻开后公开花色点数，已翻开 %t: %+v", revealed, event)
+			}
+		}
+	})
 }
 
 func TestSingleTargetCardsCanTargetTeammate(t *testing.T) {
@@ -582,12 +910,129 @@ func TestAmazingGraceRevealsAndEachPicksOne(t *testing.T) {
 	if !g.Pending || g.PendingTarget != 1 {
 		t.Fatalf("应轮到对手选择: %+v", g.currentSpec())
 	}
+	if len(g.Discard) != 0 {
+		t.Fatalf("还有角色未选牌时，五谷丰登应留在结算区: %+v", g.Discard)
+	}
 	testApply(t, &g, 1, move{Action: "accept"})
 	if g.Pending || len(g.GracePool) != 0 {
 		t.Fatalf("选完后不应再有响应: %+v %+v", g.currentSpec(), g.GracePool)
 	}
 	if len(g.Players[0].Hand) != 1 || g.Players[0].Hand[0].ID != pick.ID || len(g.Players[1].Hand) != 1 {
 		t.Fatalf("双方应各获得一张: %+v %+v", g.Players[0].Hand, g.Players[1].Hand)
+	}
+	if !slices.Equal(g.Discard, []card{grace}) {
+		t.Fatalf("五谷丰登结算后应只弃置一次: %+v", g.Discard)
+	}
+}
+
+func TestAmazingGraceReshufflesRemainingDeckAndDiscards(t *testing.T) {
+	grace, completedGrace := testCard("amazing_grace", heart, 3), testCard("amazing_grace", heart, 4)
+	tail := testCard("slash", spade, 5)
+	discs := []card{completedGrace}
+	for rank := 2; rank <= 9; rank++ {
+		discs = append(discs, testCard("jink", diamond, rank))
+	}
+	// 旧牌堆的尾牌参与重洗后，也可能留在未亮出的新牌堆里。
+	for range 32 {
+		g := hulaoTestBattle()
+		g.Deck, g.Players[0].Hand = []card{tail}, []card{grace}
+		g.discardPublic(discs...)
+		testApply(t, g, 0, move{Action: "play", CardID: grace.ID})
+		if !g.Pending || g.PendingKind != "grace" || len(g.GracePool) != 4 || g.Hulao.Reshuffles != 1 || g.Hulao.Stage != 1 {
+			t.Fatalf("应先计一次重洗并亮出四张，等选牌完成再切换阶段: %+v，%+v", g.currentSpec(), g.Hulao)
+		}
+		available := append(slices.Clone(g.GracePool), g.Deck...)
+		if len(available) != len(discs)+1 || !slices.Contains(available, completedGrace) || slices.Contains(available, grace) ||
+			len(g.Discard) != 0 || len(g.PublicDiscards) != 0 {
+			t.Fatalf("应合洗旧牌和已弃牌，当前使用的五谷丰登仍在结算区: %+v", available)
+		}
+		if slices.Contains(g.Deck, tail) {
+			return
+		}
+	}
+	t.Fatal("旧牌堆尾牌总是先被亮出，未与弃牌合洗")
+}
+
+func TestAmazingGraceWithEmptyDeckFinishes(t *testing.T) {
+	g := testRoom("caocao", "lvbu")
+	grace := testCard("amazing_grace", heart, 3)
+	g.Players[0].Hand = []card{grace}
+	testApply(t, &g, 0, move{Action: "play", CardID: grace.ID})
+	if g.Pending || len(g.GracePool) != 0 || len(g.Players[0].Hand) != 0 || len(g.Deck) != 0 || !slices.Equal(g.Discard, []card{grace}) {
+		t.Fatal("没有可亮出的牌时应直接结束结算，当前五谷丰登入弃牌堆")
+	}
+}
+
+func TestAmazingGraceWithOneCardResumesAfterReload(t *testing.T) {
+	g := testRoom("xunyou", "zhangliao")
+	material := []card{testCard("slash", spade, 6), testCard("jink", club, 6)}
+	last := testCard("peach", heart, 7)
+	g.Players[0].Hand = slices.Clone(material)
+	g.Deck = []card{last}
+	testApply(t, &g, 0, move{Action: "skill", Skill: "qice", Choice: "amazing_grace"})
+	data, err := json.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reloaded room
+	if err := json.Unmarshal(data, &reloaded); err != nil {
+		t.Fatal(err)
+	}
+	normalizeRoom(&reloaded)
+	if !reloaded.Pending || reloaded.PendingTarget != 0 || !slices.Equal(reloaded.GracePool, []card{last}) || len(reloaded.Discard) != 0 {
+		t.Fatal("恢复对局后只应亮出实际可用的一张，奇策材料仍在结算区")
+	}
+	testApply(t, &reloaded, 0, move{Action: "grace", CardID: last.ID})
+	if reloaded.Pending || len(reloaded.GracePool) != 0 || len(reloaded.Players[1].Hand) != 0 || !slices.Equal(reloaded.Discard, material) {
+		t.Fatal("亮牌选完后应直接结束后续选牌，奇策材料各弃置一次")
+	}
+}
+
+func TestAmazingGraceStartsWithUserAndFollowsSeatNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		mode         string
+		g            room
+		source, dead int
+		order        []int
+	}{
+		{"1v1", testRoom("caoren", "caoren"), 1, -1, []int{1, 0}},
+		{"2v2", teamTestRoom(), 1, 2, []int{1, 3, 0}},
+		{"3v3", *threeVThreeBattle(), 3, 4, []int{3, 5, 0, 1, 2}},
+		{"虎牢关", room{Version: roomVersion, Phase: playing, Hulao: &hulaoBattle{Stage: 2}}, 2, 1, []int{2, 3, 0}},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			g := tc.g
+			g.Turn = tc.source
+			for seat := range g.seatCount() {
+				p := &g.Players[seat]
+				p.ID, p.Role, p.HP, p.MaxHP = int64(seat+1), "caoren", 4, 4
+				p.Dead = seat == tc.dead
+			}
+			played := testCard("amazing_grace", heart, 3)
+			g.Players[tc.source].Hand = []card{played}
+			for i := range len(tc.order) {
+				g.Deck = append(g.Deck, testCard("jink", club, i+2))
+			}
+			testApply(t, &g, tc.source, move{Action: "play", CardID: played.ID, Direction: "counterclockwise"})
+			if len(g.GracePool) != len(tc.order) || !slices.Equal(g.CombatEvents[0].Targets, tc.order) {
+				t.Fatal("亮牌、特效目标和实际选牌应使用相同的席号顺序")
+			}
+			if err := g.apply(tc.order[1], move{Action: "grace", CardID: g.GracePool[0].ID}); err == nil {
+				t.Fatal("不能在出牌者之前选牌")
+			}
+			for i, seat := range tc.order {
+				if g.PendingKind != "grace" || g.PendingTarget != seat || len(g.GracePool) != len(tc.order)-i {
+					t.Fatalf("本次应由 %d 号位先选：%+v", seat+1, g.currentSpec())
+				}
+				testApply(t, &g, seat, move{Action: "grace", CardID: g.GracePool[0].ID})
+				if len(g.Players[seat].Hand) != 1 {
+					t.Fatalf("%d 号位应获得且仅获得一张牌", seat+1)
+				}
+			}
+			if g.Pending || len(g.GracePool) != 0 {
+				t.Fatal("最后一个合法目标选完后应结束五谷结算")
+			}
+		})
 	}
 }
 
@@ -601,6 +1046,10 @@ func TestIceSwordPreventsDamageAndDiscards(t *testing.T) {
 	g.Players[1].Hand = []card{testCard("peach", heart, 3), testCard("duel", spade, 1)}
 	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
 	testApply(t, &g, 1, move{Action: "accept"})
+	if g.PendingKind != "ice_sword" || g.PendingTarget != 0 || len(g.Players[1].Hand) != 2 {
+		t.Fatalf("应由出杀者选择是否发动寒冰剑: %+v", g.currentSpec())
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: "ice_sword"})
 	if g.Players[1].HP != 4 {
 		t.Fatalf("寒冰剑应防止伤害: %d", g.Players[1].HP)
 	}
@@ -651,14 +1100,25 @@ func TestAxeNeedsTwoCardsBesidesWeapon(t *testing.T) {
 	g2 := testRoom("caocao", "zhangliao")
 	g2.Turn = 0
 	g2.Players[0].Weapon = &axe
+	g2.Players[0].Drunk = true
 	slash2 := testCard("slash", spade, 7)
 	jink2 := testCard("jink", heart, 2)
-	g2.Players[0].Hand = []card{slash2, testCard("peach", heart, 3), testCard("jink", club, 4)}
+	cost := testCard("jink", club, 4)
+	horse := testCard("chitu", heart, 5)
+	g2.Players[0].HorseMinus = &horse
+	g2.Players[0].Hand = []card{slash2, cost}
 	g2.Players[1].Hand = []card{jink2}
 	testApply(t, &g2, 0, move{Action: "play", CardID: slash2.ID, Target: 1})
 	testApply(t, &g2, 1, move{Action: "play", CardID: jink2.ID})
-	if g2.Players[1].HP != 3 {
-		t.Fatalf("弃两张牌后贯石斧应使杀命中: %d", g2.Players[1].HP)
+	if g2.PendingKind != "axe" || g2.PendingTarget != 0 || g2.Players[1].HP != 4 {
+		t.Fatalf("贯石斧应等待出杀者选牌: %+v", g2.currentSpec())
+	}
+	if err := g2.apply(0, move{Action: "skill", Skill: "axe", CardIDs: []int{axe.ID, cost.ID}}); err == nil {
+		t.Fatal("贯石斧不能作为自己的弃牌代价")
+	}
+	testApply(t, &g2, 0, move{Action: "skill", Skill: "axe", CardIDs: []int{cost.ID, horse.ID}})
+	if g2.Players[1].HP != 2 || g2.Players[0].HorseMinus != nil || len(g2.Players[0].Hand) != 0 {
+		t.Fatalf("贯石斧应弃置所选牌并保留酒杀伤害: %d", g2.Players[1].HP)
 	}
 }
 
@@ -676,7 +1136,11 @@ func TestKylinBowDiscardsOneHorse(t *testing.T) {
 	g.Players[1].Hand = nil
 	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
 	testApply(t, &g, 1, move{Action: "accept"})
-	if g.Players[1].HorseMinus != nil || g.Players[1].HorsePlus == nil {
+	if g.PendingKind != "kylin_bow" || g.Players[1].HorsePlus == nil || g.Players[1].HorseMinus == nil {
+		t.Fatal("麒麟弓应等待出杀者选择坐骑")
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: "kylin_bow", Choice: plus.Kind})
+	if g.Players[1].HorseMinus == nil || g.Players[1].HorsePlus != nil || g.Players[1].HP != 3 {
 		t.Fatalf("麒麟弓应只弃置一张坐骑: +1 %v -1 %v", g.Players[1].HorsePlus, g.Players[1].HorseMinus)
 	}
 }
@@ -713,11 +1177,74 @@ func TestDoubleSwordTargetChooses(t *testing.T) {
 	g.Players[0].Hand = []card{slash}
 	g.Players[1].Hand = []card{peach}
 	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
+	if g.PendingKind != "double-sword-invoke" || g.PendingTarget != 0 {
+		t.Fatalf("雌雄双股剑应先由出杀者决定是否发动: %+v", g.currentSpec())
+	}
+	testApply(t, &g, 0, move{Action: "skill", Skill: "double_sword"})
 	if !g.Pending || g.PendingKind != "double_sword" || g.PendingTarget != 1 {
 		t.Fatalf("雌雄双股剑应先让目标选择: %+v", g.currentSpec())
 	}
 	testApply(t, &g, 1, move{Action: "play", CardID: peach.ID})
 	if !g.Pending || g.PendingKind != "strike" || len(g.Players[1].Hand) != 0 {
 		t.Fatalf("目标弃牌后应继续结算杀: %+v %+v", g.currentSpec(), g.Players[1].Hand)
+	}
+}
+
+func TestOptionalWeaponPassResumesSlash(t *testing.T) {
+	for _, weapon := range []string{"double_sword", "blade", "axe", "ice_sword", "kylin_bow"} {
+		t.Run(weapon, func(t *testing.T) {
+			g := testRoom("caocao", "diaochan")
+			w := testCard(weapon, spade, 2)
+			slash := testCard("slash", spade, 7)
+			jink := testCard("jink", heart, 2)
+			horse := testCard("chitu", heart, 5)
+			g.Players[0].Weapon = &w
+			g.Players[0].Hand = []card{slash, testCard("slash", club, 2), testCard("peach", heart, 3)}
+			g.Players[1].HorseMinus = &horse
+			g.Players[1].Hand = []card{jink}
+			testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
+
+			wantPending, wantHP := weapon, g.Players[1].HP
+			switch weapon {
+			case "double_sword":
+				wantPending = "double-sword-invoke"
+			case "blade", "axe":
+				testApply(t, &g, 1, move{Action: "play", CardID: jink.ID})
+			default:
+				wantHP--
+				testApply(t, &g, 1, move{Action: "accept"})
+			}
+			if g.PendingKind != wantPending || g.PendingTarget != 0 {
+				t.Fatalf("应由出杀者选择: %+v", g.currentSpec())
+			}
+			if err := g.apply(1, move{Action: "accept"}); err == nil {
+				t.Fatal("被杀者不能替出杀者放弃武器效果")
+			}
+			testApply(t, &g, 0, move{Action: "accept"})
+			if weapon == "double_sword" {
+				testApply(t, &g, 1, move{Action: "play", CardID: jink.ID})
+			}
+			if g.Pending || g.Players[1].HP != wantHP || g.Players[1].HorseMinus == nil || len(g.Players[0].Hand) != 2 {
+				t.Fatalf("放弃后应正确恢复原结算: %+v", g.currentSpec())
+			}
+		})
+	}
+}
+
+func TestBladePlaysChosenSlashAfterConvertedJink(t *testing.T) {
+	g := testRoom("caocao", "zhenji")
+	blade := testCard("blade", spade, 5)
+	slash, first, chosen := testCard("slash", spade, 7), testCard("slash", club, 2), testCard("slash", heart, 10)
+	black := testCard("duel", spade, 1)
+	g.Players[0].Weapon, g.Players[0].Hand = &blade, []card{slash, first, chosen}
+	g.Players[1].Hand = []card{black}
+	testApply(t, &g, 0, move{Action: "play", CardID: slash.ID, Target: 1})
+	testApply(t, &g, 1, move{Action: "play", CardID: black.ID})
+	if g.PendingKind != "blade" || len(g.Players[0].Hand) != 2 {
+		t.Fatalf("倾国打出的闪也应开放青龙偃月刀选择: %+v", g.currentSpec())
+	}
+	testApply(t, &g, 0, move{Action: "play", CardID: chosen.ID})
+	if g.PendingKind != "strike" || g.PendingTarget != 1 || len(g.Players[0].Hand) != 1 || g.Players[0].Hand[0] != first {
+		t.Fatalf("追击应只消耗选中的杀: %+v %+v", g.currentSpec(), g.Players[0].Hand)
 	}
 }

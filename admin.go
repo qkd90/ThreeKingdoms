@@ -159,6 +159,7 @@ func (s *server) adminSetHero(w http.ResponseWriter, r *http.Request, _ user) er
 		for i := range rooms {
 			game := &rooms[i]
 			game.DisabledHeroes = disabled
+			game.matchTrace = new([]matchEvent)
 			normalizeRoom(game)
 			if game.Phase == choosing {
 				game.fillChoices()
@@ -168,7 +169,8 @@ func (s *server) adminSetHero(w http.ResponseWriter, r *http.Request, _ user) er
 					}
 				}
 			}
-			if err := game.save(ctx, tx); err != nil {
+			if err := game.save(ctx, tx, matchCommand{Action: "hero-availability", Seat: -1,
+				Input: &move{Role: id, Choice: strconv.FormatBool(*input.Enabled)}}); err != nil {
 				return err
 			}
 		}
@@ -225,6 +227,15 @@ func (s *server) adminDeleteUser(w http.ResponseWriter, r *http.Request, account
 		return requestError{http.StatusNotFound, "用户不存在"}
 	} else if err != nil {
 		return err
+	}
+	game, seat, err := findMembership(ctx, tx, user{ID: id})
+	if err != nil {
+		return err
+	}
+	if game != nil {
+		if err := game.archiveDisband(ctx, tx, matchCommand{Action: "account-deleted", Seat: seat}, "房间因账号删除而解散"); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM rooms WHERE code IN (SELECT room_code FROM room_seats WHERE user_id = ?)`, id); err != nil {
 		return err

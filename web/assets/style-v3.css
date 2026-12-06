@@ -89,7 +89,10 @@
   animation: bloom-pop .62s ease-out both;
 }
 .combat-slash.fx-lightning::before { animation: slash-sweep .34s steps(3) both; }
-.combat-slash.fx-savage::before { animation: savage-wave .5s ease-out both; }
+.combat-slash.fx-savage::before {
+  background: radial-gradient(circle, transparent 24%, #ff6c3e40 30%, #ffb582 34%, transparent 38%, #ff562978 48%, transparent 62%);
+  animation: savage-wave .82s ease-out both;
+}
 @keyframes bloom-pop {
   0% { transform: scale(.25); opacity: 0; }
   40% { opacity: 1; }
@@ -113,6 +116,14 @@
   0% { opacity: 0; transform: scale(.4) rotate(-8deg); }
   30% { opacity: 1; transform: scale(1.15); }
   100% { opacity: 0; transform: scale(1.55); }
+}
+.combat-slash[class*="fx-"]::before, .combat-slash.fx-slash::after, .combat-glyph { animation-delay: var(--fx-delay, 0ms); }
+
+@media (min-width: 900px) {
+  html:not(.table-landscape) .arena.three-v-three .combat-callout {
+    align-self: center; max-width: min(28vw, 430px);
+    translate: calc(50% + var(--played-width) / 2 + 16px) 0;
+  }
 }
 
 @media (max-width: 900px) {

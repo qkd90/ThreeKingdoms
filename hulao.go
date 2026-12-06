@@ -36,9 +36,10 @@ func (g *room) resetHulaoLobby() {
 	g.Choices = [seatLimit][]string{}
 	for i := range hulaoBossSeat {
 		p := g.Players[i]
-		g.Players[i] = player{ID: p.ID, Name: p.Name}
+		g.Players[i] = player{ID: p.ID, Name: p.Name, LobbyAvatar: p.LobbyAvatar}
 	}
-	g.Players[hulaoBossSeat] = player{ID: computerID, Name: "吕布", Role: hulaoBossRole, HP: hulaoGuardHP, MaxHP: hulaoGuardHP}
+	g.Players[hulaoBossSeat] = player{ID: computerID, Name: "吕布", Role: hulaoBossRole, HP: hulaoGuardHP, MaxHP: hulaoGuardHP,
+		LobbyAvatar: g.Players[hulaoBossSeat].LobbyAvatar}
 }
 
 // 守关阶段由吕布在两名联军之间行动，决战阶段按存活座次推进。
@@ -90,6 +91,7 @@ func (g *room) startHulaoFinale() bool {
 	boss.FaceDown, boss.Chained, boss.Broken = false, false, false
 	boss.YijueTurn, boss.TiejiTurn = 0, 0
 	g.record("进入决战阶段，吕布重置体力与手牌，由 " + g.Players[first].Name + " 先行动")
+	g.recordCombat(combatEvent{Type: "stage", Source: hulaoBossSeat, Target: hulaoBossSeat})
 	g.draw(hulaoBossSeat, 4)
 	g.startTurn(first)
 	return true

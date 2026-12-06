@@ -41,12 +41,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "file:D:/github/ThreeKingdoms/AGENTS.md",
+                "file": "卡牌说明.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "AGENTS"
+              "title": "卡牌说明"
             }
           }
         ],
@@ -71,7 +71,7 @@
               "state": {
                 "sortOrder": "alphabetical",
                 "autoReveal": false,
-                "showSearch": false,
+                "showSearch": true,
                 "searchQuery": ""
               },
               "icon": "lucide-folder-closed",
@@ -220,20 +220,25 @@
   },
   "active": "daffe1cb355b934e",
   "lastOpenFiles": [
-    "玩法/3v3-组队.md.tmp.17948.1796393288683",
-    "规则说明.md",
-    "file:D:/github/ThreeKingdoms/AGENTS.md",
-    "规则说明.md.tmp.17948.1796387977247",
-    "规则说明.md.tmp.17948.1796387973953",
-    "玩法/3v3-组队.md.tmp.17948.1796387959338",
+    "总规则.md",
     "卡牌说明.md",
     "武将技能.md",
+    "玩法/虎牢关.md.tmp.35948.3ce1f31b47f5",
+    "玩法/1v1.md.tmp.35948.bc5fa6adbe4f",
+    "玩法/2v2.md.tmp.35948.757314529e7f",
+    "卡牌说明.md.tmp.35948.c227a68de05b",
+    "玩法/虎牢关.md.tmp.35948.2fd78a78cfe8",
+    "玩法/2v2.md.tmp.35948.1564056db42b",
+    "玩法/2v2.md.tmp.35948.531111199c7b",
+    "玩法/3v3.md.tmp.35948.f32e3b49a19d",
+    "玩法/3v3.md.tmp.35948.652157e14ca7",
+    "玩法/3v3.md.tmp.35948.8a96f44dbcbb",
+    "玩法/3v3.md",
+    "玩法/2v2.md",
+    "玩法/1v1.md",
     "玩法/虎牢关.md",
-    "玩法/3v3-组队.md",
-    "玩法/2v2-组队.md",
-    "玩法/1v1-好友对战.md",
     "玩法/1v1-单人对弈.md",
-    "玩法",
+    "file:D:/github/ThreeKingdoms/AGENTS.md",
     "file:D:/github/ThreeKingdoms/wiki/卡牌说明.md",
     "file:D:/github/ThreeKingdoms/wiki/规则说明.md",
     "模型训练/CGM-ShiftBoost/模型说明.md",
@@ -249,12 +254,6 @@
     "模型训练/CGM-ShiftBoost/分段基线特征指标.md",
     "模型训练/CGM-ShiftBoost/病型分层训练与验证.md",
     "模型训练/CGM-ShiftBoost/训练过程/重训对照.md",
-    "模型训练/CGM-ShiftBoost/训练过程",
-    "模型训练/CGM-ShiftBoost/全天偏移识别.md",
-    "使用与部署/部署.md.tmp.35764.1796284063678",
-    "算法论文/Multidimensional continuous glucose.pdf",
-    "算法论文/预测前沿探索.pdf",
-    "算法论文/评估时序基础模型与多模态饮食上下文用于CGM预测.pdf",
-    "算法论文/Performance of continuous glucose monitoring-based meal detection algorithms in young healthy adults.pdf"
+    "模型训练/CGM-ShiftBoost/全天偏移识别.md"
   ]
 }

@@ -121,6 +121,7 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		// 调试发牌只设置手牌，保留当前响应与技能结算。
 		target.Hand = append(target.Hand, dealt...)
 		g.record(fmt.Sprintf("房主给 %s 发了 %d 张调试用牌", target.Name, len(dealt)))
+		g.recordCombat(combatEvent{Type: "deal", Source: -1, Target: action.Target, Count: len(dealt)})
 	case "debug-step-response":
 		if g.Phase != playing || g.DebugPausedAt == 0 || !g.Pending || g.aiSeat() < 0 {
 			return requestError{http.StatusConflict, "当前没有可以单步处理的电脑响应"}
@@ -136,12 +137,6 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		if action.Action == "debug-turn" {
 			if g.Turn == seat {
 				return requestError{http.StatusConflict, "当前已是你的回合"}
-			}
-			if m := g.ThreeVThree; m != nil {
-				if g.teamIndex(m.RegularSeat) != g.teamIndex(seat) {
-					m.RightTurns = 0
-				}
-				g.assignThreeVThreeTurn(seat)
 			}
 			if m := g.Hulao; m != nil {
 				m.RegularSeat, m.NextAlly = seat, (seat+1)%hulaoBossSeat

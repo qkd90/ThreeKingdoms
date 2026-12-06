@@ -27,6 +27,7 @@ var webFiles embed.FS
 
 type server struct {
 	db           *sql.DB
+	dataDir      string
 	secureCookie bool
 	authSlots    chan struct{}
 	origin       *http.CrossOriginProtection
@@ -84,7 +85,16 @@ func run(addr string) error {
 		return err
 	}
 	defer db.Close()
-	s := &server{db: db, secureCookie: os.Getenv("COOKIE_SECURE") == "1", authSlots: make(chan struct{}, 4), origin: origin,
+	maintenanceDone := make(chan struct{})
+	go func() {
+		defer close(maintenanceDone)
+		runMatchRetention(ctx, db)
+	}()
+	defer func() {
+		stop()
+		<-maintenanceDone
+	}()
+	s := &server{db: db, dataDir: dir, secureCookie: os.Getenv("COOKIE_SECURE") == "1", authSlots: make(chan struct{}, 4), origin: origin,
 		adminNames: parseAdminNames(os.Getenv("ADMIN_NAMES"))}
 	httpServer := &http.Server{
 		Addr:              addr,
@@ -163,6 +173,28 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 		);
 		CREATE TABLE IF NOT EXISTS disabled_heroes (
 			role_id TEXT PRIMARY KEY NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS match_records (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			room_code TEXT NOT NULL,
+			mode TEXT NOT NULL,
+			players TEXT NOT NULL,
+			started_at INTEGER NOT NULL,
+			ended_at INTEGER NOT NULL DEFAULT 0,
+			status TEXT NOT NULL,
+			result TEXT NOT NULL DEFAULT '',
+			partial INTEGER NOT NULL DEFAULT 0,
+			step_count INTEGER NOT NULL DEFAULT 0
+		);
+		CREATE INDEX IF NOT EXISTS match_records_ended ON match_records(ended_at) WHERE ended_at > 0;
+		CREATE TABLE IF NOT EXISTS match_steps (
+			match_id INTEGER NOT NULL REFERENCES match_records(id) ON DELETE CASCADE,
+			revision INTEGER NOT NULL,
+			payload BLOB NOT NULL,
+			PRIMARY KEY (match_id, revision)
+		) WITHOUT ROWID;
+		CREATE TABLE IF NOT EXISTS match_retention (
+			month TEXT PRIMARY KEY
 		);
 	`); err != nil {
 		db.Close()
@@ -280,6 +312,10 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/admin/users", serve(s.requireAdmin(s.adminUsers)))
 	mux.HandleFunc("DELETE /api/admin/users/{id}", serve(s.requireAdmin(s.adminDeleteUser)))
 	mux.HandleFunc("POST /api/admin/users/{id}/password", serve(s.requireAdmin(s.adminResetPassword)))
+	mux.HandleFunc("GET /api/admin/matches", serve(s.requireAdmin(s.adminMatches)))
+	mux.HandleFunc("GET /api/admin/matches/{id}", serve(s.requireAdmin(s.adminMatchDetails)))
+	mux.HandleFunc("GET /api/admin/matches/{id}/export", serve(s.requireAdmin(s.adminExportMatch)))
+	mux.HandleFunc("POST /api/admin/matches/delete", serve(s.requireAdmin(s.adminDeleteMatches)))
 	origin := s.origin
 	if origin == nil {
 		origin = http.NewCrossOriginProtection()

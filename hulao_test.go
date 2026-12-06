@@ -24,12 +24,21 @@ func TestHulaoLobbyAndOpening(t *testing.T) {
 	if err := g.apply(0, move{Action: "add-ai"}); err != nil {
 		t.Fatal(err)
 	}
+	if g.Phase != waiting {
+		t.Fatal("补齐联军后应等待房主开始")
+	}
+	if err := g.apply(0, move{Action: moveRoomSeat, Target: hulaoBossSeat}); err == nil {
+		t.Fatal("守将席不能换座")
+	}
+	if err := g.apply(0, move{Action: startRoomAction}); err != nil {
+		t.Fatal(err)
+	}
 	if g.Phase != choosing || len(g.Choices[hulaoBossSeat]) != 0 {
 		t.Fatal("三席齐备后仅联军进入选将")
 	}
 	seen := map[string]bool{hulaoBossRole: true}
 	for i := range hulaoBossSeat {
-		if len(g.Choices[i]) != 7 {
+		if len(g.Choices[i]) != maxHeroChoices {
 			t.Fatalf("联军席位 %d 的候选数为 %d", i, len(g.Choices[i]))
 		}
 		for _, role := range g.Choices[i] {
@@ -39,15 +48,26 @@ func TestHulaoLobbyAndOpening(t *testing.T) {
 			seen[role] = true
 		}
 	}
+	// 联军的座位在开局时随机分配，房主不一定坐一号位；吕布固定守末席，不参与掷骰。
+	host := g.seatOf(1)
+	if g.Dice != [2]int{} || g.First != 0 || g.ownerID() != 1 || !g.isComputer(hulaoBossSeat) {
+		t.Fatalf("虎牢关不掷骰，分座后应保留房主和守将: %+v", g.Players)
+	}
+	if err := g.apply(host, move{Action: "choose", Role: hulaoBossRole}); err == nil {
+		t.Fatal("联军不能锁定守将武将")
+	}
+	// 一号位固定为普通摸牌的武将，检查每席实际发牌数。
+	if host == 0 {
+		g.Choices[0] = []string{"zhangfei"}
+	} else {
+		g.Players[0].Role, g.Players[0].HP, g.Players[0].MaxHP = "zhangfei", 4, 4
+		g.Choices[0] = nil
+	}
 	if err := g.chooseAI(); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.apply(0, move{Action: "choose", Role: hulaoBossRole}); err == nil {
-		t.Fatal("联军不能锁定守将武将")
-	}
-	// 固定房主为有普通开局摸牌的武将，检查每席实际发牌数。
-	g.Choices[0] = []string{"zhangfei"}
-	if err := g.apply(0, move{Action: "choose", Role: "zhangfei"}); err != nil {
+	g.Choices[host] = []string{"guanyu"}
+	if err := g.apply(host, move{Action: "choose", Role: "guanyu"}); err != nil {
 		t.Fatal(err)
 	}
 	if g.Phase != playing || g.Turn != 0 || g.Hulao.Stage != 1 || g.Players[hulaoBossSeat].HP != hulaoGuardHP ||
@@ -57,13 +77,13 @@ func TestHulaoLobbyAndOpening(t *testing.T) {
 	if g.distance(1, hulaoBossSeat) != 1 || !g.sameTeam(0, 2) || g.sameTeam(0, hulaoBossSeat) {
 		t.Fatal("应使用三名联军与单独守将的阵营和距离")
 	}
-	if err := g.apply(0, move{Action: "surrender"}); err != nil {
+	if err := g.apply(host, move{Action: "surrender"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.apply(0, move{Action: "rematch"}); err != nil {
+	if err := g.apply(host, move{Action: "rematch"}); err != nil {
 		t.Fatal(err)
 	}
-	if g.Phase != choosing || g.Hulao.Stage != 0 || !g.isComputer(hulaoBossSeat) || g.Players[0].Role != "" {
+	if g.Phase != waiting || g.Hulao.Stage != 0 || !g.isComputer(hulaoBossSeat) || g.Players[0].Role != "" || g.seatOf(1) != host {
 		t.Fatal("再战应保留席位并重置进度")
 	}
 }
