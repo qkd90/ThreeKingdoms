@@ -227,6 +227,11 @@ function setRoom(next, tag = "", handOrigin = null) {
     $("join-code").value = "";
   }
   room = next;
+  const pileDialog = $("pile-dialog");
+  if (pileDialog.open) {
+    if (!hasBoard || previous?.code !== next.code) pileDialog.close();
+    else showPileDialog(Number(pileDialog.dataset.seat), pileDialog.dataset.kind);
+  }
   const events = next?.combatEvents ?? [];
   const freshStart = previous?.phase === "choosing" && previous.code === next?.code;
   if (!hasBoard || enteringBoard) {
@@ -777,6 +782,7 @@ const gearSlots = [
   { type: "horse+1", className: "horse-up", mark: "+1" },
   { type: "horse-1", className: "horse-down", mark: "-1" },
 ];
+const seatPileNames = { shuCards: "书", fieldCards: "田", buquCards: "不屈" };
 
 function bindEquipmentCard(button, item, inDialog = false) {
   const canRespond = room.responseEquipment?.includes(item.id);
@@ -907,23 +913,23 @@ function buildSeat(info) {
   hand.title = `手牌 ${info.handCount} 张`;
   card.append(hand);
 
-  const pileDefs = [];
-  if (info.fieldCards?.length) pileDefs.push(["田", info.fieldCards]);
-  if (info.buquCards?.length) pileDefs.push(["不屈", info.buquCards]);
-  if (pileDefs.length) {
-    const piles = element("div", "seat-piles");
-    for (const [label, list] of pileDefs) {
-      const chip = element("button", "pile-chip", `${label} ${list.length}`);
-      chip.type = "button";
-      chip.title = `查看${label}牌`;
-      chip.addEventListener("click", (event) => {
-        event.stopPropagation();
-        showPileDialog(`${info.name} 的${label}`, list);
-      });
-      piles.append(chip);
-    }
-    card.append(piles);
+  const piles = element("div", "seat-piles");
+  for (const [kind, label] of Object.entries(seatPileNames)) {
+    const count = info[kind]?.length;
+    if (!count) continue;
+    const chip = element("button", "pile-chip", `${label} ${count}`);
+    if (kind === "shuCards") chip.classList.add("book-chip");
+    chip.type = "button";
+    chip.title = `查看${role?.name ?? info.name}的 ${count} 张「${label}」`;
+    chip.setAttribute("aria-label", chip.title);
+    chip.setAttribute("aria-haspopup", "dialog");
+    chip.addEventListener("click", (event) => {
+      event.stopPropagation();
+      showPileDialog(info.seat, kind);
+    });
+    piles.append(chip);
   }
+  if (piles.childElementCount) card.append(piles);
   const avatar = element("div", "seat-avatar");
   avatar.append(card);
   if (info.chained && !info.dead) {
@@ -1343,22 +1349,42 @@ function delayedShort(kind) {
   return { indulgence: "乐", lightning: "电", supply_shortage: "兵" }[kind] ?? cards.get(kind)?.name ?? kind;
 }
 
-function showPileDialog(title, list) {
-  $("pile-heading").textContent = title;
+function showPileDialog(seat, kind) {
+  const dialog = $("pile-dialog");
+  const owner = room?.seats?.find((info) => info.seat === seat);
+  const list = owner?.[kind];
+  if (!list?.length) {
+    dialog.close();
+    return;
+  }
+  const books = kind === "shuCards";
+  dialog.dataset.seat = seat;
+  dialog.dataset.kind = kind;
+  $("pile-heading").textContent = `${seatName(seat)}的「${seatPileNames[kind]}」 · ${list.length} 张`;
   const box = $("pile-list");
   box.replaceChildren();
+  box.classList.toggle("book-pile", books);
   for (const item of list) {
     const info = cards.get(item.kind);
+    const suitAndRank = `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`;
+    if (books && info) {
+      const face = element("div", `played-card ${typeClass(info)} ${info.id}`);
+      face.setAttribute("role", "img");
+      face.setAttribute("aria-label", `${info.name} ${suitAndRank}`);
+      face.append(...buildCardFace(info, { suit: item.suit, rank: item.rank, showCorner: true }));
+      box.append(face);
+      continue;
+    }
     const row = element("div", "pile-row");
     const red = item.suit === "heart" || item.suit === "diamond";
     row.append(
-      element("span", `pile-suit${red ? " red" : ""}`, `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`),
+      element("span", `pile-suit${red ? " red" : ""}`, suitAndRank),
       element("strong", "pile-name", info?.name ?? item.kind),
       element("span", "pile-type", info ? cardKindName(info) : "")
     );
     box.append(row);
   }
-  $("pile-dialog").showModal();
+  if (!dialog.open) dialog.showModal();
 }
 
 function showSkinDialog(role, current) {

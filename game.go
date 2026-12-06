@@ -2066,6 +2066,7 @@ type playerView struct {
 	FieldCards       []pileCardView `json:"fieldCards,omitempty"`
 	Buqu             int            `json:"buqu"`
 	BuquCards        []pileCardView `json:"buquCards,omitempty"`
+	ShuCards         []pileCardView `json:"shuCards,omitempty"`
 	Delayed          []string       `json:"delayed,omitempty"`
 	FaceDown         bool           `json:"faceDown"`
 	Broken           bool           `json:"broken"`
@@ -2092,6 +2093,7 @@ type seatView struct {
 	Zaoxian           string         `json:"zaoxian,omitempty"`
 	Buqu              int            `json:"buqu,omitempty"`
 	BuquCards         []pileCardView `json:"buquCards,omitempty"`
+	ShuCards          []pileCardView `json:"shuCards,omitempty"`
 	Delayed           []string       `json:"delayed,omitempty"`
 	FaceDown          bool           `json:"faceDown,omitempty"`
 	Chained           bool           `json:"chained,omitempty"`
@@ -2243,6 +2245,7 @@ func (g *room) view(seat int) *roomView {
 			v.Fields, v.Buqu = len(p.Fields), len(p.Buqu)
 			v.FieldCards = pileCards(p.Fields)
 			v.BuquCards = pileCards(p.Buqu)
+			v.ShuCards = pileCards(p.Shu)
 			v.GearCards = pileCards(p.equipment())
 			v.FaceDown, v.Broken, v.Drunk, v.IncarnationSkill = p.FaceDown, p.Broken, p.Drunk, p.IncarnationSkill
 			for _, c := range p.equipment() {
@@ -2329,6 +2332,7 @@ func (g *room) view(seat int) *roomView {
 				sv.Zaoxian = "ready"
 			}
 			sv.BuquCards = pileCards(p.Buqu)
+			sv.ShuCards = pileCards(p.Shu)
 			sv.GearCards = pileCards(p.equipment())
 			sv.FaceDown, sv.Broken, sv.Drunk = p.FaceDown, p.Broken, p.Drunk
 			sv.Chained = p.Chained

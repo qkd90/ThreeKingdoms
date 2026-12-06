@@ -52,6 +52,12 @@
   border: 1px solid #cba773; background: #392719; color: #ffe2a9; box-shadow: 0 2px 5px #21150e99;
 }
 .pile-chip:hover { background: #4a2c14f2; }
+.pile-chip.book-chip {
+  min-height: 20px; padding-inline: 5px; border-color: #e3c57e;
+  background: #28384a; color: #fff1c6; font-size: clamp(10px, .9vw, 14px); white-space: nowrap;
+  touch-action: manipulation;
+}
+.pile-chip.book-chip:is(:hover, :focus-visible) { background: #3c536a; }
 .seat-delayed { display: flex; gap: 4px; justify-content: center; }
 .seat-delayed .delayed-chip {
   width: 18px; height: 18px; padding: 0; border-radius: 3px; display: grid; place-items: center;
@@ -160,6 +166,10 @@
 
 /* 牌堆查看弹窗 */
 .pile-list { display: grid; gap: 6px; margin-top: 10px; max-height: 50vh; overflow: auto; }
+.pile-list.book-pile {
+  --shown-card-width: clamp(72px, 16vw, 115px);
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 9px;
+}
 .pile-row {
   display: flex; align-items: center; gap: 10px; padding: 6px 10px;
   border: 1px solid #3a2f1e; border-radius: 8px; background: #0d0b08;

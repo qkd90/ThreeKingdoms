@@ -6,6 +6,40 @@ import (
 	"testing"
 )
 
+func TestBizhuanBooksInRoomView(t *testing.T) {
+	g := testRoom("caiyong", "zhangfei")
+	g.Players[0].ID, g.Players[1].ID = 1, 2
+	weapon := testCard("qinggang_sword", spade, 6)
+	horse := testCard("dayuan", spade, 13)
+	first := testCard("peach", heart, 3)
+	second := testCard("jink", diamond, 8)
+	g.Players[0].Hand = []card{weapon, horse}
+	g.Deck = []card{second, first}
+	for _, used := range []card{weapon, horse} {
+		testApply(t, &g, 0, move{Action: "play", CardID: used.ID})
+		if g.Prompt == nil || g.Prompt.Key != "bizhuan" {
+			t.Fatalf("蔡邕使用黑桃牌后应询问辟撰: %+v", g.Prompt)
+		}
+		testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
+	}
+	want := []pileCardView{
+		{ID: first.ID, Kind: first.Kind, Suit: heart, Rank: 3},
+		{ID: second.ID, Kind: second.Kind, Suit: diamond, Rank: 8},
+	}
+	for viewer := range 2 {
+		view := g.view(viewer)
+		if got := view.Seats[0].ShuCards; !slices.Equal(got, want) {
+			t.Errorf("%d 号位应能查看两张书的牌名、花色和点数: %+v", viewer+1, got)
+		}
+	}
+	if owner := g.view(0); !slices.Equal(owner.You.ShuCards, want) || owner.HandLimit != g.Players[0].HP+2 {
+		t.Fatalf("蔡邕应保有两张书，手牌上限加二: %+v，手牌上限 %d", owner.You.ShuCards, owner.HandLimit)
+	}
+	if opponent := g.view(1).Rival; opponent == nil || !slices.Equal(opponent.ShuCards, want) {
+		t.Fatalf("对手视图应显示同一组书: %+v", opponent)
+	}
+}
+
 func TestPojunExilesTargetCardsUntilTurnEnd(t *testing.T) {
 	g := testRoom("xusheng", "caocao")
 	g.Players[0].ID, g.Players[1].ID = 1, 2

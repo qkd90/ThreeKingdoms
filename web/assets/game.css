@@ -525,7 +525,7 @@ body:has(#match:not([hidden])) .notice {
   --log-width: clamp(144px, 14.8vw, 236px);
   --log-space: calc(var(--log-width) + var(--log-gutter) + 12px);
   --field-log-space: 0px;
-  --rival-width: clamp(75px, min(10.8vw, 18svh), 167px);
+  --rival-width: clamp(82px, min(12vw, 19.5svh), 184px);
   --your-width: clamp(80px, min(12vw, 17svh), 164px);
   --equipment-width: clamp(118px, 12vw, 180px);
   --hand-card-width: clamp(55px, min(9.6vw, 13.4svh), 132px);
@@ -627,9 +627,9 @@ body:has(#match:not([hidden])) .notice {
   position: absolute; z-index: 3; left: calc(var(--seal-size) + 6px); right: calc(var(--seal-size) + 5px); bottom: 6px;
   display: grid; grid-template-rows: repeat(4, clamp(15px, 2.2svh, 20px)); gap: 2px;
 }
-.seat-card .gear-row { gap: 3px; padding: 0 3px; }
+.seat-card .gear-row { gap: 2px; padding: 0 2px; }
 .seat-card .gear-range {
-  padding: 0 2px; border: 1px solid #8a6a35; border-radius: 2px;
+  padding: 0 1px; border: 1px solid #8a6a35; border-radius: 2px;
   background: #2c1f12; color: #f2d795; font-size: .9em;
 }
 .gear-row {
@@ -1140,7 +1140,7 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   .arena {
     --table-gutter: 8px;
     --log-width: clamp(96px, 26vw, 156px);
-    --rival-width: clamp(52px, min(17.5vw, 12svh), 105px);
+    --rival-width: clamp(56px, min(19vw, 13svh), 115px);
     --your-width: clamp(63px, min(19vw, 14svh), 108px);
     --equipment-width: 68px;
     --hand-card-width: clamp(48px, min(16vw, 12svh), 82px);
@@ -1313,6 +1313,7 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   html:not(.table-landscape) .arena.three-v-three .hand-area { padding-inline-start: calc(var(--three-seat-start) + var(--three-seat-width) - var(--table-gutter) + 12px); }
 }
 @media (min-width: 1101px) {
+  .arena.hulao:has(.log-panel:not([hidden])) .seats { padding-inline-end: var(--log-space); }
   .arena.two-v-two .played-cards.spread {
     max-width: min(68%, 1080px, max(var(--shown-card-width), calc(100% - 2 * (var(--log-space) + var(--rival-width) + 8px))));
   }
@@ -1384,9 +1385,9 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
     display: block; overflow: hidden; text-overflow: ellipsis;
     padding: 2px; writing-mode: horizontal-tb; font-size: 11px;
   }
-  html:not(.table-landscape) .seat-card:has(.seat-gear) .seat-hp { flex-direction: row; gap: 1px; right: 3px; }
-  html:not(.table-landscape) .seat-card:has(.seat-gear) .hp-pip { width: 7px; }
-  html:not(.table-landscape) .seat-card:has(.seat-gear) .seat-hp:has(.hp-pip:nth-child(5)) .hp-pip { display: none; }
+  html:not(.table-landscape) .seat-card:has(.seat-gear, .book-chip) .seat-hp { flex-direction: row; gap: 1px; right: 3px; }
+  html:not(.table-landscape) .seat-card:has(.seat-gear, .book-chip) .hp-pip { width: 7px; }
+  html:not(.table-landscape) .seat-card:has(.seat-gear, .book-chip) .seat-hp:has(.hp-pip:nth-child(5)) .hp-pip { display: none; }
   html:not(.table-landscape) .seat-card .seat-gear { display: none; }
   html:not(.table-landscape) .seats .seat-gear-button {
     position: absolute; z-index: 3; inset: auto 4px 23px; display: grid; min-height: 22px;
