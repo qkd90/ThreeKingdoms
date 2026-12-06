@@ -76,7 +76,6 @@ func init() {
 	registerPrompt("zhiyu-discard", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if !a.Declined {
 			g.takeSkillCards(a.Seat, a.Cards)
-			g.recordCombat(combatEvent{Type: "discard", Source: a.Seat, Target: a.Seat, Card: a.Cards[0].Kind, Skill: "zhiyu", Count: 1}, a.Cards[0])
 		}
 	}})
 
@@ -140,7 +139,6 @@ func init() {
 			}
 			if a.Option == "弃置武器" {
 				g.takeSkillCards(a.Seat, a.Cards)
-				g.recordCombat(combatEvent{Type: "discard", Source: a.Seat, Target: a.Seat, Card: a.Cards[0].Kind, Skill: "jiefan", Count: 1}, a.Cards[0])
 			} else if g.alive(a.Aim) {
 				g.draw(a.Aim, 1)
 			}

@@ -181,7 +181,7 @@ func (g *room) qianxi(seat int) {
 	g.draw(seat, 1)
 	c := p.Hand[rand.IntN(len(p.Hand))]
 	g.removeCard(seat, c)
-	g.discardPublic(c)
+	g.discardCards(seat, seat, c)
 	red := g.isRed(seat, c)
 	g.luoying(seat, c)
 	g.record(fmt.Sprintf("%s 发动「潜袭」，弃置 %s%s", p.Name, suitName(c.suit()), rankName(cardRank(c))))
@@ -278,7 +278,7 @@ func (g *room) jieweiFlip(seat int) {
 	g.announceSkill(seat, "jiewei")
 	c := p.Hand[rand.IntN(len(p.Hand))]
 	g.removeCard(seat, c)
-	g.discardPublic(c)
+	g.discardCards(seat, seat, c)
 	g.luoying(seat, c)
 	g.record(fmt.Sprintf("%s 发动「解围」，弃置「%s」并移动场上一张牌", p.Name, cardByID(c.Kind).Name))
 }
@@ -308,7 +308,7 @@ func (g *room) jujian(seat int) {
 	g.announceSkill(seat, "jujian")
 	c := p.Hand[index]
 	g.removeCard(seat, c)
-	g.discardPublic(c)
+	g.discardCards(seat, seat, c)
 	g.luoying(seat, c)
 	victim := &g.Players[target]
 	switch {

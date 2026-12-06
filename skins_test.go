@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -16,12 +17,11 @@ import (
 
 func TestRoleSkinsHaveAssets(t *testing.T) {
 	for _, role := range roles {
-		skins := roleSkins[role.ID]
-		if len(skins) == 0 {
+		if len(role.Skins) == 0 {
 			t.Fatalf("%s 没有皮肤，请重新运行 python scripts/fetch-skins.py", role.ID)
 		}
-		for _, skin := range skins {
-			if _, err := os.Stat(filepath.Join("web", "assets", "skins", role.ID+"-"+skin.Key+".jpg")); err != nil {
+		for _, skin := range role.Skins {
+			if _, err := os.Stat(filepath.Join("web", "assets", "skins", cmp.Or(role.ArtRole, role.ID)+"-"+skin.Key+".jpg")); err != nil {
 				t.Fatalf("%s 的皮肤 %s 缺少立绘: %v", role.ID, skin.Key, err)
 			}
 		}
@@ -115,7 +115,7 @@ func TestSkinChoiceIsSharedWithRoom(t *testing.T) {
 	}
 
 	role := get(owner).You.Role
-	skin := roleSkins[role][0].Key
+	skin := roleByID(role).Skins[0].Key
 	if seatSkin(guestState, "守关人") != "" {
 		t.Fatal("未选择皮肤时不应带皮肤")
 	}

@@ -474,7 +474,6 @@ func init() {
 	registerPrompt("skill-discard", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if !a.Declined {
 			g.takeSkillCards(a.Seat, a.Cards)
-			g.recordCombat(combatEvent{Type: "discard", Source: a.Seat, Target: a.Seat, Skill: a.Tag, Count: len(a.Cards)})
 		}
 	}})
 	registerPrompt("zhenlie", promptHandler{Resolve: func(g *room, a promptAnswer) {
@@ -567,7 +566,7 @@ func init() {
 		c := g.Discard[i]
 		g.removeDiscard(c)
 		g.announceSkill(a.Seat, "shenduan")
-		g.recordCombat(combatEvent{Source: a.Seat, Target: target, Card: "supply_shortage", Suit: c.suit(), Rank: c.rank(), Skill: "shenduan"})
+		g.recordCombat(combatEvent{Source: a.Seat, Target: target, Card: "supply_shortage", Suit: c.suit(), Rank: c.rank(), Skill: "shenduan"}, c)
 		g.placeDelayed(target, c, "supply_shortage")
 	}})
 	registerPrompt("yonglve", promptHandler{Resolve: func(g *room, a promptAnswer) {
@@ -576,7 +575,7 @@ func init() {
 		}
 		c := a.Cards[0]
 		if g.removeAreaCard(a.Aim, c) {
-			g.discardPublic(c)
+			g.discardCards(a.Seat, a.Aim, c)
 			g.noteDiscarded(a.Aim, c)
 			g.announceSkill(a.Seat, "yonglve")
 			slash := card{Kind: "slash", ConvertedBy: "yonglve"}

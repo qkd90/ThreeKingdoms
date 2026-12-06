@@ -74,16 +74,18 @@ func (c card) physical() card {
 }
 
 type combatEvent struct {
-	ID         int              `json:"id"`
-	Type       string           `json:"type,omitempty"`
-	Source     int              `json:"source"`
-	Target     int              `json:"target"`
-	Targets    []int            `json:"targets,omitempty"`
+	ID      int    `json:"id"`
+	Type    string `json:"type,omitempty"`
+	Source  int    `json:"source"`
+	Target  int    `json:"target"`
+	Targets []int  `json:"targets,omitempty"`
+	// 出牌时 Card 用于提示和音效，Cards 保存公开的实体牌面。
 	Card       string           `json:"card,omitempty"`
 	Cards      []combatCardFace `json:"cards,omitempty"`
 	Suit       string           `json:"suit,omitempty"`
 	Rank       int              `json:"rank,omitempty"`
 	Skill      string           `json:"skill,omitempty"`
+	VoiceRole  string           `json:"voiceRole,omitempty"`
 	Response   bool             `json:"response,omitempty"`
 	Against    string           `json:"against,omitempty"`
 	Count      int              `json:"count,omitempty"`
@@ -331,11 +333,13 @@ type room struct {
 	PublicDiscards    map[int]string                `json:",omitempty"`
 	PublicPasses      map[int]map[string]publicPass `json:",omitempty"`
 	TurnDiscards      []card
-	LastDamageCard    *card  `json:",omitempty"`
-	LastSlashCard     *card  `json:",omitempty"`
-	LastSlashDrunk    bool   `json:",omitempty"`
-	CollateralVictim  int    `json:",omitempty"`
-	GracePool         []card `json:",omitempty"`
+	TurnDiscardSuits  []string `json:",omitempty"`
+	LastRegularSeat   int      `json:",omitempty"`
+	LastDamageCard    *card    `json:",omitempty"`
+	LastSlashCard     *card    `json:",omitempty"`
+	LastSlashDrunk    bool     `json:",omitempty"`
+	CollateralVictim  int      `json:",omitempty"`
+	GracePool         []card   `json:",omitempty"`
 	ResumeEnd         bool
 	ResumeDiscard     []int          `json:",omitempty"`
 	ResumeNextTurn    bool           `json:",omitempty"`
@@ -623,9 +627,6 @@ func (g *room) nextAliveSeat(seat int) int {
 
 // nextTurnSeat 给出当前回合结束后的下一个回合，额外回合优先于按座位的普通回合。
 func (g *room) nextTurnSeat(seat int) int {
-	if g.ThreeVThree != nil {
-		g.closeThreeVThreeRound(seat)
-	}
 	next := g.nextSeat(seat)
 	dynamicOrder := g.Hulao != nil
 	if dynamicOrder {
@@ -638,9 +639,7 @@ func (g *room) nextTurnSeat(seat int) int {
 	}
 	if g.Players[seat].ExtraTurn {
 		g.Players[seat].ExtraTurn = false
-		if !dynamicOrder {
-			next = seat
-		} else if g.alive(seat) {
+		if g.alive(seat) {
 			g.ExtraTurnReturns = append(g.ExtraTurnReturns, next)
 			next = seat
 		}
@@ -651,6 +650,13 @@ func (g *room) nextTurnSeat(seat int) int {
 			g.ExtraTurnReturns = append(g.ExtraTurnReturns, next)
 			next = target
 		}
+	}
+	if g.ThreeVThree != nil && len(g.ExtraTurnReturns) == 0 {
+		previous := seat
+		if g.LastRegularSeat > 0 {
+			previous = g.LastRegularSeat - 1
+		}
+		g.closeThreeVThreeRound(previous)
 	}
 	return next
 }
@@ -1268,7 +1274,7 @@ func (g *room) applyAction(seat int, action move) error {
 	}
 
 	switch action.Action {
-	case "play":
+	case "play", "recast":
 		return g.playCard(seat, action)
 	case "skill":
 		return g.useSkill(seat, action)
@@ -1286,6 +1292,21 @@ func (g *room) playCard(seat int, action move) error {
 		return requestError{http.StatusBadRequest, "这张牌不在你的手牌中"}
 	}
 	original := self.Hand[index]
+	if action.Action == "recast" {
+		if !g.canRecast(seat, original) {
+			return requestError{http.StatusConflict, "当前不能重铸这张牌"}
+		}
+		if len(action.Targets) != 0 {
+			return requestError{http.StatusBadRequest, "重铸铁索连环时不指定目标"}
+		}
+		self.Hand = slices.Delete(self.Hand, index, index+1)
+		g.discardPublic(original)
+		g.record(fmt.Sprintf("%s 重铸了「%s」%s%s", self.Name, cardByID(original.Kind).Name, suitName(original.suit()), rankName(original.rank())))
+		g.recordCombat(combatEvent{Type: "discard", Source: seat, Target: seat, Detail: "重铸"}, original)
+		g.afterHandLost(seat)
+		g.draw(seat, 1)
+		return nil
+	}
 	played := g.effectiveCard(seat, original)
 	if !g.canPlay(seat, original) {
 		if played.Kind == "analeptic" {
@@ -1338,8 +1359,8 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 			return requestError{http.StatusBadRequest, "铁索连环至多指定两名角色"}
 		}
 		for i, candidate := range targets {
-			if slices.Contains(targets[:i], candidate) || !g.alive(candidate) {
-				return requestError{http.StatusBadRequest, "请选择不同且存活的铁索连环目标"}
+			if resolved, err := g.cardTarget(seat, played, candidate); err != nil || resolved != candidate || slices.Contains(targets[:i], candidate) {
+				return requestError{http.StatusBadRequest, "请选择不同且合法的铁索连环目标"}
 			}
 		}
 		if len(targets) > 0 {
@@ -1467,8 +1488,16 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 	if slices.ContainsFunc(actualTargets, func(i int) bool { return i != seat }) {
 		self.mark("used-on-other", 1)
 	}
-	g.record(fmt.Sprintf("%s 使用「%s」", self.Name, info.Name))
 	event := combatEvent{Source: source, Target: target, Card: played.Kind, Suit: g.effectiveSuit(seat, played), Rank: played.rank(), Skill: played.ConvertedBy}
+	if played.Kind == "iron_chain" {
+		names := make([]string, 0, len(actualTargets))
+		for _, aim := range actualTargets {
+			names = append(names, g.Players[aim].Name)
+		}
+		g.record(fmt.Sprintf("%s 对 %s 使用「%s」%s%s", g.Players[source].Name, strings.Join(names, "、"), info.Name, suitName(event.Suit), rankName(event.Rank)))
+	} else {
+		g.record(fmt.Sprintf("%s 使用「%s」", self.Name, info.Name))
+	}
 	if played.OriginalKind == "analeptic" {
 		event.Skill = "jinjiu"
 	}
@@ -1497,7 +1526,7 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 			event.Targets = actualTargets
 		}
 	}
-	g.recordCombat(event)
+	g.recordCombat(event, payment...)
 	if g.effectiveSuit(seat, played) == spade {
 		for _, owner := range g.livingTargets(func(i int) bool {
 			return (i == seat || slices.Contains(actualTargets, i)) && g.hasSkill(i, "bizhuan") && len(g.Players[i].Shu) < 4
@@ -1524,6 +1553,7 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 			g.record(g.Players[receiver].Name + " 使用了酒，本回合下一张杀伤害 +1")
 		}
 	case played.Kind == "iron_chain":
+		g.onTrickUsed(source, played.Kind)
 		g.discardPublic(payment...)
 		g.LastDamageCard = &played
 		g.startAreaTrick(source, "iron_chain", actualTargets)
@@ -1646,7 +1676,8 @@ func (g *room) cardTarget(seat int, played card, requested int) (int, error) {
 		valid := make([]int, 0, 3)
 		for i := range g.seatCount() {
 			if g.alive(i) && (i != seat || g.Players[seat].Counters["caishi-self"] != g.TurnNumber+1) &&
-				(i == seat || g.Players[seat].SelfOnlyTurn != g.TurnNumber+1) && !(blackTrick && g.hasSkill(i, "weimu")) {
+				(i == seat || g.Players[seat].SelfOnlyTurn != g.TurnNumber+1 && !(g.Players[i].Counters["juexiang-shield"] > 0 && g.isClub(seat, played))) &&
+				!(blackTrick && g.hasSkill(i, "weimu")) {
 				valid = append(valid, i)
 			}
 		}
@@ -1720,7 +1751,7 @@ func (g *room) playableAs(seat int, c card) string {
 		return ""
 	}
 	if p.Counters["caishi-self"] == g.TurnNumber+1 &&
-		(!g.Pending && (c.Kind == "peach" || c.Kind == "analeptic" || c.Kind == "ex_nihilo" || c.Kind == "lightning" || isEquipKind(c.Kind)) ||
+		(!g.Pending && (c.Kind == "peach" || c.Kind == "ex_nihilo" || c.Kind == "lightning" || isEquipKind(c.Kind)) ||
 			g.PendingKind == "dying" && g.PendingAim == seat) {
 		return ""
 	}
@@ -1865,15 +1896,18 @@ func (g *room) canPlay(seat int, c card) bool {
 	c = g.effectiveCard(seat, c)
 	switch c.Kind {
 	case "slash", "fire_slash", "thunder_slash", "duel", "indulgence", "supply_shortage",
-		"snatch", "dismantlement", "collateral", "fire_attack":
+		"snatch", "dismantlement", "collateral", "fire_attack", "iron_chain":
 		_, err := g.cardTarget(seat, c, -1)
 		return err == nil
-	case "iron_chain":
-		return true
 	case "lightning":
 		return !p.hasDelayed("lightning") && !(g.hasSkill(seat, "weimu") && g.isBlack(seat, c))
 	}
 	return true
+}
+
+func (g *room) canRecast(seat int, c card) bool {
+	return c.Kind == "iron_chain" && g.Phase == playing && g.Turn == seat && g.alive(seat) &&
+		!g.Pending && !g.AwaitingDraw && !g.Players[seat].SkipPlay
 }
 
 func (g *room) canStrike(seat int) bool {
@@ -2074,6 +2108,7 @@ type handView struct {
 	Suit            string `json:"suit"`
 	Rank            int    `json:"rank"`
 	Playable        bool   `json:"playable"`
+	CanRecast       bool   `json:"canRecast,omitempty"`
 	BlockedReason   string `json:"blockedReason,omitempty"`
 	EligibleTargets []int  `json:"eligibleTargets,omitempty"`
 	MaxTargets      int    `json:"maxTargets,omitempty"`
@@ -2392,7 +2427,7 @@ func (g *room) view(seat int) *roomView {
 	}
 	for _, c := range self.Hand {
 		h := handView{card: c, Suit: g.effectiveSuit(seat, c), Rank: c.rank(), Playable: canAct && g.canPlay(seat, c),
-			DiscardExempt: g.discardExempt(seat, c.ID)}
+			CanRecast: canAct && g.canRecast(seat, c), DiscardExempt: g.discardExempt(seat, c.ID)}
 		c = g.effectiveCard(seat, c)
 		h.Kind = c.Kind
 		if !h.Playable && yourTurn && !v.CanDraw && c.Kind == "analeptic" {
@@ -2400,7 +2435,7 @@ func (g *room) view(seat int) *roomView {
 		}
 		if h.Playable && !g.Pending {
 			switch c.Kind {
-			case "slash", "fire_slash", "thunder_slash", "snatch", "dismantlement", "duel", "collateral", "indulgence", "supply_shortage", "fire_attack":
+			case "slash", "fire_slash", "thunder_slash", "snatch", "dismantlement", "duel", "collateral", "indulgence", "supply_shortage", "fire_attack", "iron_chain":
 				for candidate := range g.seatCount() {
 					if target, err := g.cardTarget(seat, c, candidate); err == nil && target == candidate {
 						h.EligibleTargets = append(h.EligibleTargets, candidate)
@@ -2408,6 +2443,9 @@ func (g *room) view(seat int) *roomView {
 				}
 				if isSlashKind(c.Kind) {
 					h.MaxTargets = min(g.maxSlashTargets(seat, c.Kind), len(h.EligibleTargets))
+				}
+				if c.Kind == "iron_chain" {
+					h.MaxTargets = min(2, len(h.EligibleTargets))
 				}
 				if g.xianzhenExtraTrick(c.Kind) && len(h.EligibleTargets) >= 2 && slices.Contains(h.EligibleTargets, self.XianzhenTarget-1) &&
 					g.xianzhenAgainst(seat, self.XianzhenTarget-1) {

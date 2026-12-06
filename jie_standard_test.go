@@ -83,18 +83,41 @@ func TestJieFankuiTriggersForEachDamagePoint(t *testing.T) {
 	}
 }
 
-func TestJieTishenRestoresToMaxHPOnce(t *testing.T) {
-	g := testRoom("jie_zhangfei", "caoren")
-	g.Players[0].HP, g.Players[0].TishenHP = 1, 2
-	g.Deck = []card{testCard("slash", spade, 7), testCard("slash", club, 2), testCard("peach", heart, 3)}
-	g.awaken(0)
-	if g.Players[0].HP != 4 || len(g.Players[0].Hand) != 3 {
-		t.Fatal("界替身应按体力上限回复并摸等量的牌")
-	}
-	g.Players[0].HP = 1
-	g.awaken(0)
-	if g.Players[0].HP != 1 {
-		t.Fatal("界替身一局只能发动一次")
+func TestTishenCanBeSavedForALaterPreparation(t *testing.T) {
+	for _, tc := range []struct {
+		role, skill string
+		healedTo    int
+	}{{"zhangfei", "tishen", 2}, {"jie_zhangfei", "tishen_jie", 4}} {
+		t.Run(tc.role, func(t *testing.T) {
+			g := testRoom(tc.role, "caoren")
+			p := &g.Players[0]
+			p.HP, p.TishenHP = 1, 2
+			for i := range 10 {
+				g.Deck = append(g.Deck, testCard("slash", spade, i+1))
+			}
+			g.startTurn(0)
+			if g.Prompt == nil || g.Prompt.Key != "tishen" || !g.Prompt.Skip || g.Prompt.Amount != tc.healedTo-1 || p.HP != 1 || len(p.Hand) != 0 || len(p.LimitedSkills) != 0 {
+				t.Fatal("准备阶段应先询问，作答前不回复体力或消耗替身次数")
+			}
+			testApply(t, &g, 0, move{Action: "accept"})
+			if g.Pending || p.HP != 1 || len(p.Hand) != 2 || len(p.LimitedSkills) != 0 {
+				t.Fatal("放弃替身后应保留次数，并继续正常摸牌")
+			}
+			g.startTurn(0)
+			if g.Prompt == nil || g.Prompt.Key != "tishen" {
+				t.Fatal("下一个符合条件的准备阶段应再次询问")
+			}
+			testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
+			if g.Pending || p.HP != tc.healedTo || len(p.Hand) != 4+tc.healedTo-1 || !slices.Contains(p.LimitedSkills, "tishen") ||
+				!slices.ContainsFunc(g.CombatEvents, func(event combatEvent) bool { return event.Type == "skill" && event.Skill == tc.skill }) {
+				t.Fatal("发动替身后应回复到对应版本的体力，摸等量牌并记录一次用量")
+			}
+			p.HP = 1
+			g.startTurn(0)
+			if p.HP != 1 || g.Pending {
+				t.Fatal("用过替身后不能再次发动")
+			}
+		})
 	}
 }
 

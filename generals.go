@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -21,6 +22,7 @@ type roleInfo struct {
 	HP      int         `json:"hp"`
 	Skills  []skillInfo `json:"skills"`
 	Skins   []skinInfo  `json:"skins,omitempty"`
+	ArtRole string      `json:"artRole,omitempty"`
 }
 
 var skillCatalog = map[string]skillInfo{
@@ -47,7 +49,7 @@ var skillCatalog = map[string]skillInfo{
 	"wusheng": {ID: "wusheng", Name: "武圣", Text: "可以将一张红色手牌或装备当杀使用或打出。方块杀无距离限制。"},
 	"yijue":   {ID: "yijue", Name: "义绝", Text: "出牌阶段限一次。弃一张牌并令另一名角色亮出一张手牌。黑牌令其本回合不能使用或打出手牌且非锁定技失效，你的红桃杀对其伤害加 1。红牌归你，并可令其回复 1 点体力。"},
 	"paoxiao": {ID: "paoxiao", Name: "咆哮", Text: "锁定技。出牌阶段，你使用杀无次数限制。"},
-	"tishen":  {ID: "tishen", Name: "替身", Text: "限定技。准备阶段开始时，若你的体力值小于上回合结束时的体力值，你回复至该数值，然后每以此法回复 1 点体力，你摸一张牌。"},
+	"tishen":  {ID: "tishen", Name: "替身", Text: "限定技。准备阶段开始时，若你的体力值小于上回合结束时的体力值，你可以回复至该数值，再按实际回复的体力值摸等量的牌。"},
 	"longdan": {ID: "longdan", Name: "龙胆", Text: "你可以将一张杀当闪、将一张闪当杀使用或打出。"},
 	"yajiao":  {ID: "yajiao", Name: "涯角", Text: "每当你于回合外使用或打出手牌时，你可以展示牌堆顶一张牌：若类别相同，你获得之；否则置入弃牌堆。"},
 	"tieji":   {ID: "tieji", Name: "铁骑", Text: "使用杀指定目标后，令其本回合非锁定技失效并判定。若其不能弃置与判定牌同花色的牌，不能使用闪抵消。"},
@@ -64,6 +66,7 @@ var skillCatalog = map[string]skillInfo{
 	"keji":    {ID: "keji", Name: "克己", Text: "若你未于出牌阶段内使用或打出杀，你可以跳过弃牌阶段。"},
 	"qinxue":  {ID: "qinxue", Name: "勤学", Text: "觉醒技。准备或结束阶段，若手牌数比体力值至少多 2，减 1 点体力上限并获得攻心。已受伤则回复 1 点体力，否则摸两张牌。"},
 	"gongxin": {ID: "gongxin", Name: "攻心", Text: "出牌阶段限一次。可以私下查看另一名角色的手牌，并任选一张红桃牌展示后弃置或置于牌堆顶。"},
+	"botu":    {ID: "botu", Name: "博图", Text: "回合结束时，若本回合进入弃牌堆的牌集齐四种花色，可以再行动一回合。每轮发动次数至多为存活角色数，最多三次。"},
 	"kurou":   {ID: "kurou", Name: "苦肉", Text: "出牌阶段限一次，你可以弃置一张牌，然后失去 1 点体力。"},
 	"zhaxiang": {ID: "zhaxiang", Name: "诈降",
 		Text: "锁定技。每当你失去 1 点体力后，你摸三张牌；若在你的回合内，本回合你可以额外使用一张杀，红色杀无距离限制且不能被闪响应。"},
@@ -113,7 +116,7 @@ var skillCatalog = map[string]skillInfo{
 	"dimeng":    {ID: "dimeng", Name: "缔盟", Text: "出牌阶段限一次，弃置等同于两名其他角色手牌数差的牌（可为装备牌），令这两名角色交换手牌。"},
 	"wansha":    {ID: "wansha", Name: "完杀", Text: "锁定技。在你的回合内，发起濒死求桃时只有你和当前濒死者可以用桃。"},
 	"weimu":     {ID: "weimu", Name: "帷幕", Text: "锁定技，黑色锦囊牌不能指定你为目标。"},
-	"luanwu":    {ID: "luanwu", Name: "乱武", Text: "限定技。出牌阶段令其他角色依次选择对距离最近的合法目标使用一张杀，或失去 1 点体力。"},
+	"luanwu":    {ID: "luanwu", Name: "乱武", Text: "限定技。出牌阶段，你可以令其他角色依次选择对距离最近的合法目标使用一张杀，或失去 1 点体力。"},
 	"jiuchi":    {ID: "jiuchi", Name: "酒池", Text: "可将一张黑桃手牌当酒使用，使本回合下一张杀的伤害 +1。"},
 	"roulin":    {ID: "roulin", Name: "肉林", Text: "锁定技，你与女性角色互相使用杀时，须连续使用两张闪才能抵消。"},
 	"benghuai":  {ID: "benghuai", Name: "崩坏", Text: "锁定技。结束阶段，若有其他角色的体力值比你低，选择失去 1 点体力或减少 1 点体力上限。"},
@@ -124,11 +127,11 @@ var skillCatalog = map[string]skillInfo{
 	"jieming": {ID: "jieming", Name: "节命", Text: "每受到 1 点伤害后，可以令一名角色将手牌补至其体力上限，最多补到五张。"},
 	"qiangxi": {ID: "qiangxi", Name: "强袭", Text: "出牌阶段最多两次，目标不能重复。可以失去 1 点体力或弃一张武器，对所选的另一名角色造成 1 点伤害。"},
 	"bazhen":  {ID: "bazhen", Name: "八阵", Text: "锁定技。没有装备防具时视为装备八卦阵。需要打出闪时，你可选择判定，红色视为打出一张闪。"},
-	"huoji":   {ID: "huoji", Name: "火计", Text: "可弃置一张红色手牌并展示对手一张手牌；若再弃置一张同花色手牌，对其造成 1 点火焰伤害。"},
+	"huoji":   {ID: "huoji", Name: "火计", Text: "出牌阶段，可将一张红色手牌当火攻，对有手牌的对手使用。"},
 	"kanpo":   {ID: "kanpo", Name: "看破", Text: "可将一张黑色手牌当无懈可击使用。"},
 	"lianhuan": {ID: "lianhuan", Name: "连环",
 		Text: "一张梅花手牌可重铸并摸一张牌，也可当铁索连环令一至两名角色切换连环状态。"},
-	"niepan": {ID: "niepan", Name: "涅槃", Text: "限定技，濒死时自动弃置所有牌，翻至正面并将体力回复至 3 点，再摸三张牌。"},
+	"niepan": {ID: "niepan", Name: "涅槃", Text: "限定技。自己濒死且轮到自己救援时，你可以弃置手牌、装备区和判定区里的所有牌，解除连环并翻至正面，回复至 3 点体力（不超过体力上限），再摸三张牌。"},
 	"tianyi": {ID: "tianyi", Name: "天义", Text: "出牌阶段限一次。拼点获胜后，本回合可多用一张杀且不受距离限制，普通杀可多选一个目标。未获胜则本回合不能使用杀。"},
 	"luanji": {ID: "luanji", Name: "乱击", Text: "可将两张相同花色的手牌当万箭齐发使用，对手须打出闪，否则受到 1 点伤害。"},
 	"xueyi":  {ID: "xueyi", Name: "血裔", Text: "主公技。本作不设置主公，本技能不启用。"},
@@ -233,7 +236,7 @@ var skillCatalog = map[string]skillInfo{
 	"lihuo":    {ID: "lihuo", Name: "疠火", Text: "可以将普通【杀】当火【杀】使用。若这张转化的牌造成过伤害，整张牌结算完后你失去 1 点体力。你使用火【杀】时可额外指定一名目标。"},
 	"chunlao":  {ID: "chunlao", Name: "醇醪", Text: "结束阶段，若没有「醇」，可以将任意张手牌中的【杀】置于武将牌上成为「醇」。一名角色处于濒死状态时，可以移去一张「醇」令其视为使用【酒】。"},
 	"gongqi":   {ID: "gongqi", Name: "弓骑", Text: "出牌阶段限一次，弃置一张牌令本回合攻击范围无限。若弃置的是装备牌，可以再弃置一名其他角色的一张牌。"},
-	"jiefan":   {ID: "jiefan", Name: "解烦", Text: "限定技，出牌阶段选择一名角色。攻击范围内包含其的角色依次选择弃置一张武器牌，或令其摸一张牌。"},
+	"jiefan":   {ID: "jiefan", Name: "解烦", Text: "限定技。出牌阶段，你可以选择一名角色。攻击范围内包含其的角色依次选择弃置一张武器牌，或令其摸一张牌。"},
 
 	"chengxiang":       {ID: "chengxiang", Name: "称象", Text: "受到伤害后，可亮出牌堆顶四张牌，获得点数和不大于 13 的任意张。"},
 	"renxin":           {ID: "renxin", Name: "仁心", Text: "一名体力为 1 的其他角色受到伤害时，可弃置一张装备牌并翻面，防止此次伤害。"},
@@ -248,11 +251,11 @@ var skillCatalog = map[string]skillInfo{
 	"zongxuan":         {ID: "zongxuan", Name: "纵玄", Text: "你的牌因弃置而置入弃牌堆后，可将其中任意张依次置于牌堆顶。"},
 	"zhiyan":           {ID: "zhiyan", Name: "直言", Text: "结束阶段，可令一名角色摸牌并展示。若为装备牌，其使用之并回复一点体力。"},
 	"danshou":          {ID: "danshou", Name: "胆守", Text: "出牌阶段第 X 次发动时弃置 X 张牌并选攻击范围内的一名其他角色。依次为弃置其一张牌、其交给你一张牌、造成一点伤害、双方各摸两张牌。"},
-	"zhuikong":         {ID: "zhuikong", Name: "惴恐", Text: "其他角色回合开始时，若你受伤可与其拼点。赢：其本回合只能对自己用牌；未赢：其到你的距离本回合视为 1。"},
+	"zhuikong":         {ID: "zhuikong", Name: "惴恐", Text: "其他角色回合开始时，若你已受伤且双方都有手牌，可与其拼点。若你赢，其本回合只能对自己使用牌。若你没赢，其本回合到你的距离视为 1。"},
 	"qiuyuan":          {ID: "qiuyuan", Name: "求援", Text: "成为【杀】的目标时，可令另一名角色交给你一张【闪】，或也成为此杀的目标。"},
 	"mieji":            {ID: "mieji", Name: "灭计", Text: "出牌阶段限一次，将一张黑色锦囊置于牌堆顶。目标弃置一张锦囊，或弃置两张非锦囊。"},
 	"juece":            {ID: "juece", Name: "绝策", Text: "结束阶段，可对一名没有手牌的其他角色造成一点伤害。"},
-	"fencheng":         {ID: "fencheng", Name: "焚城", Text: "限定技，其他角色依次弃置比上一位更多的牌，或受到两点火焰伤害。"},
+	"fencheng":         {ID: "fencheng", Name: "焚城", Text: "限定技。出牌阶段，你可以令其他角色依次弃置比上一位更多的牌，或受到两点火焰伤害。"},
 	"enyuan":           {ID: "enyuan", Name: "恩怨", Text: "从其他角色获得至少两张牌后，可令其摸一张牌。每受到一点伤害后，可令伤害来源交你一张手牌或失去一点体力。"},
 	"xuanhuo":          {ID: "xuanhuo", Name: "眩惑", Text: "摸牌阶段可改为令另一名角色摸两张牌。其视为对你选定的目标出杀，或交给你两张牌。"},
 
@@ -277,7 +280,7 @@ var skillCatalog = map[string]skillInfo{
 	"jianying":  {ID: "jianying", Name: "渐营", Text: "出牌阶段使用的牌与上一张点数或花色相同时，可摸一张牌。"},
 	"shibei":    {ID: "shibei", Name: "矢北", Text: "锁定技，每回合首次受到伤害后回复一点体力。该回合再次受到伤害后失去一点体力。"},
 	"qieting":   {ID: "qieting", Name: "窃听", Text: "他人回合结束后，若其未对其他角色使用过牌，可摸一张牌或将其一张装备移入你的装备区。"},
-	"xianzhou":  {ID: "xianzhou", Name: "献州", Text: "限定技，交给其他角色你的全部装备。其选择令你按装备数回复体力，或对攻击范围内至多等量角色各造成一点伤害。"},
+	"xianzhou":  {ID: "xianzhou", Name: "献州", Text: "限定技。出牌阶段，你可以将全部装备交给一名其他角色。其选择令你按装备数回复体力，或对攻击范围内至多等量角色各造成一点伤害。"},
 
 	"huituo":    {ID: "huituo", Name: "恢拓", Text: "受伤后可令一名角色判定，红色回复一点体力，黑色摸等同伤害值的牌。"},
 	"mingjian":  {ID: "mingjian", Name: "明鉴", Text: "出牌阶段限一次，交给一名其他角色所有手牌。其下回合手牌上限和杀次数各加一。"},
@@ -343,11 +346,17 @@ func general(id, name, pack, kingdom, gender string, hp int, ids ...string) role
 	for _, skillID := range ids {
 		skills = append(skills, skillCatalog[skillID])
 	}
-	return roleInfo{ID: id, Name: name, Pack: pack, Kingdom: kingdom, Gender: gender, HP: hp, Skills: skills, Skins: roleSkins[id]}
+	artRole := ""
+	if id == "jie_lvmeng" {
+		artRole = "lvmeng"
+	}
+	return roleInfo{ID: id, Name: name, Pack: pack, Kingdom: kingdom, Gender: gender, HP: hp,
+		Skills: skills, Skins: roleSkins[cmp.Or(artRole, id)], ArtRole: artRole}
 }
 
-func hasSkin(role, key string) bool {
-	return slices.ContainsFunc(roleSkins[role], func(skin skinInfo) bool { return skin.Key == key })
+func hasSkin(id, key string) bool {
+	role := roleByID(id)
+	return role != nil && slices.ContainsFunc(role.Skins, func(skin skinInfo) bool { return skin.Key == key })
 }
 
 var roles = []roleInfo{
@@ -392,6 +401,7 @@ var roles = []roleInfo{
 	general("jie_zhenji", "界甄姬", "jie", "wei", "female", 3, "qingguo", "luoshen_jie"),
 	general("jie_zhangfei", "界张飞", "jie", "shu", "male", 4, "tishen_jie", "paoxiao_jie"),
 	general("jie_sunquan", "界孙权", "jie", "wu", "male", 4, "zhiheng_jie", "jiuyuan"),
+	general("jie_lvmeng", "界吕蒙", "jie", "wu", "male", 4, "keji", "qinxue", "botu"),
 	general("jie_diaochan", "界貂蝉", "jie", "qun", "female", 3, "lijian", "biyue_jie"),
 	general("jie_huaxiong", "界华雄", "jie", "qun", "male", 6, "yaowu_jie", "shizhan"),
 	// SP

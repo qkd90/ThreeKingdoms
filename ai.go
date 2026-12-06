@@ -18,7 +18,7 @@ func (g *room) rememberPublicDiscards(cards ...card) {
 
 func (g *room) discardPublic(cards ...card) {
 	for _, c := range cards {
-		g.Discard = append(g.Discard, c.physical())
+		g.putInDiscard(c.physical())
 	}
 	if len(cards) > 0 {
 		g.rememberPublicDiscards(g.Discard[len(g.Discard)-len(cards):]...)

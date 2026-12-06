@@ -344,7 +344,7 @@ func init() {
 				g.record(p.Name + " 发动「将驰」，摸一张牌，本回合不能使用或打出【杀】")
 			} else {
 				g.removeCard(a.Seat, a.Cards[0])
-				g.discardPublic(a.Cards[0])
+				g.discardCards(a.Seat, a.Seat, a.Cards[0])
 				g.onCardLost(a.Seat, a.Cards[0])
 				p.ExtraSlash++
 				p.SlashNoDistance = true

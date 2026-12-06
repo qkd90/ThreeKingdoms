@@ -287,6 +287,14 @@ func (g *room) offerQiuyuan(source, target int, used *card, damage int) bool {
 	return true
 }
 
+func (g *room) canZhuikong(holder, turn int) bool {
+	if holder == turn || !g.alive(holder) || !g.alive(turn) || len(g.Players[turn].Hand) == 0 {
+		return false
+	}
+	p := &g.Players[holder]
+	return p.HP < p.MaxHP && len(p.Hand) > 0 && g.hasSkill(holder, "zhuikong")
+}
+
 func init() {
 	registerPindian("qiaoshuo", func(g *room, source, _ int, _, _ card, win bool) {
 		p := &g.Players[source]
@@ -314,12 +322,18 @@ func init() {
 				if a.Key == "qiaoshuo" {
 					target = a.Targets[0]
 				}
-				g.announceSkill(a.Seat, a.Key)
-				g.startPindian(a.Key, a.Seat, target)
+				if g.startPindian(a.Key, a.Seat, target, a.Cards...) {
+					g.announceSkill(a.Seat, a.Key)
+				}
 			}
 		}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
-			if !slices.ContainsFunc(g.Players[s.Seat].Hand, func(c card) bool { return c.rank() >= 10 }) {
+			hand := g.Players[s.Seat].Hand
+			if !slices.ContainsFunc(hand, func(c card) bool { return c.rank() >= 10 }) {
 				return promptAnswer{Declined: true}.base(s), true
+			}
+			if s.Key == "zhuikong" && s.MinCards == 1 {
+				best := slices.MaxFunc(hand, func(a, b card) int { return a.rank() - b.rank() })
+				return promptAnswer{Cards: []card{best}}.base(s), true
 			}
 			return promptAnswer{}, false
 		}})

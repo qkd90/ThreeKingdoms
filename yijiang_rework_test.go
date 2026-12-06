@@ -7,6 +7,80 @@ import (
 	"testing"
 )
 
+func TestZhuikongPindianBeforeTurnPhases(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rank int
+		win  bool
+	}{
+		{"拼赢限制目标", 12, true},
+		{"平点缩短距离", 7, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := teamRoom("zhaoyun", "zhangfei", "caocao", "fuhuanghou")
+			queenCard, turnCard := testCard("dismantlement", heart, tc.rank), testCard("slash", spade, 7)
+			g.Players[3].HP, g.Players[3].MaxHP = 2, 3
+			g.Players[3].Hand, g.Players[1].Hand = []card{queenCard}, []card{turnCard}
+			g.Players[0].AcquiredSkills = []string{"zhuikong"}
+			g.Players[0].HP--
+			g.Players[0].Hand = []card{testCard("jink", diamond, 10)}
+			g.Deck = []card{testCard("peach", heart, 3), testCard("slash", club, 5)}
+			g.startTurn(1)
+			// 先放弃首个询问，验证另一名持有者仍能选牌。
+			testApply(t, &g, 0, move{Action: "accept"})
+			owner := g.view(3)
+			if g.TablePhase != "round" || !owner.Responding || !owner.PromptSkip || owner.PromptName != "惴恐" ||
+				len(owner.Skills) != 1 || owner.Skills[0].Cards != 1 || g.view(1).CanDraw {
+				t.Fatalf("应在摸牌和准备阶段前直接询问伏皇后选一张拼点牌: %+v", g.Prompt)
+			}
+			testApply(t, &g, 3, move{Action: "skill", Skill: promptKind, CardIDs: []int{queenCard.ID}})
+			if g.Prompt == nil || g.Prompt.Seat != 1 || g.Prompt.Key != "pindian" || g.Prompt.Skip ||
+				len(g.Discard) != 0 || !slices.Contains(g.Players[3].Hand, queenCard) {
+				t.Fatal("伏皇后确认后，应等待回合角色选牌，再一起展示并弃置")
+			}
+			testApply(t, &g, 1, move{Action: "skill", Skill: promptKind, CardIDs: []int{turnCard.ID}})
+			if g.TablePhase != "play" || !g.view(1).YourTurn || !slices.Equal(g.Discard, []card{queenCard, turnCard}) {
+				t.Fatal("拼点完成后应继续当前回合，并将两张实体牌放入弃牌堆")
+			}
+			if tc.win && g.Players[1].SelfOnlyTurn != g.TurnNumber+1 || !tc.win && g.distance(1, 3) != 1 {
+				t.Fatal("惴恐应按拼点结果限制用牌目标，或令当前角色到伏皇后的距离为一")
+			}
+		})
+	}
+}
+
+func TestZhuikongChecksEligibilityBeforeAsking(t *testing.T) {
+	for _, condition := range []string{"伏皇后满体力", "伏皇后无手牌", "当前角色无手牌", "上一次拼点用尽当前角色手牌"} {
+		t.Run(condition, func(t *testing.T) {
+			g := teamRoom("zhaoyun", "zhangfei", "caocao", "fuhuanghou")
+			first, active, later := testCard("peach", heart, 12), testCard("slash", spade, 7), testCard("jink", diamond, 5)
+			g.Players[3].HP, g.Players[3].MaxHP = 2, 3
+			g.Players[3].Hand, g.Players[1].Hand = []card{later}, []card{active}
+			g.Deck = []card{testCard("peach", heart, 3), testCard("slash", club, 5)}
+			switch condition {
+			case "伏皇后满体力":
+				g.Players[3].HP = g.Players[3].MaxHP
+			case "伏皇后无手牌":
+				g.Players[3].Hand = nil
+			case "当前角色无手牌":
+				g.Players[1].Hand = nil
+			case "上一次拼点用尽当前角色手牌":
+				g.Players[0].AcquiredSkills = []string{"zhuikong"}
+				g.Players[0].HP--
+				g.Players[0].Hand = []card{first}
+			}
+			g.startTurn(1)
+			if condition == "上一次拼点用尽当前角色手牌" {
+				testApply(t, &g, 0, move{Action: "skill", Skill: promptKind, CardIDs: []int{first.ID}})
+				testApply(t, &g, 1, move{Action: "skill", Skill: promptKind, CardIDs: []int{active.ID}})
+			}
+			if g.Pending || g.TablePhase != "play" || !g.view(1).YourTurn {
+				t.Fatalf("应跳过不再符合条件的惴恐并继续当前回合: %+v", g.Prompt)
+			}
+		})
+	}
+}
+
 func TestYijiangChengxiangAfterRescueAndReload(t *testing.T) {
 	g := teamRoom("zhangfei", "caochong", "guanyu", "zhaoyun")
 	peach := testCard("peach", heart, 3)
@@ -376,14 +450,20 @@ func TestYijiangQiceAndZhiyu(t *testing.T) {
 	if !slices.Equal(g.Discard, []card{a, b}) || !slices.Equal(g.Players[0].Hand, []card{y, x}) {
 		t.Fatal("奇策应使用全部实体手牌，再走无中生有正常结算")
 	}
+	used := slices.IndexFunc(g.CombatEvents, func(event combatEvent) bool { return event.Card == "ex_nihilo" && event.Skill == "qice" })
+	material := []combatCardFace{{Kind: "slash", Suit: spade, Rank: 6}, {Kind: "jink", Suit: club, Rank: 6}}
+	if used < 0 || !slices.Equal(g.CombatEvents[used].Cards, material) {
+		t.Fatalf("奇策应展示生效牌名和实际打出的杀、闪: %+v", g.CombatEvents)
+	}
 	if err := g.apply(0, move{Action: "skill", Skill: "qice", Choice: "ex_nihilo"}); err == nil {
 		t.Fatal("同一出牌阶段不能再次发动奇策")
 	}
 	g.Deck = []card{testCard("jink", heart, 3)}
 	g.Players[1].Hand = []card{testCard("slash", club, 7)}
+	beforeDamage := len(g.CombatEvents)
 	g.damage(1, 0, 1, "skill")
 	start := len(g.CombatEvents)
-	if slices.ContainsFunc(g.view(1).CombatEvents, func(event combatEvent) bool { return len(event.Cards) > 0 }) {
+	if slices.ContainsFunc(g.view(1).CombatEvents[beforeDamage:], func(event combatEvent) bool { return len(event.Cards) > 0 }) {
 		t.Fatal("公开手牌前，对手不应收到整手牌面")
 	}
 	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})

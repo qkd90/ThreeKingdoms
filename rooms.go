@@ -605,7 +605,7 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 					return requestError{http.StatusConflict, "对局已暂停，请等待房主继续"}
 				}
 				switch action.Action {
-				case "play", "skill", "draw", "end", "accept", "grace", "question":
+				case "play", "recast", "skill", "draw", "end", "accept", "grace", "question":
 				default:
 					return requestError{http.StatusConflict, "暂停期间仅可操作自己的回合或响应"}
 				}

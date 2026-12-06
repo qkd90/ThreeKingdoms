@@ -190,6 +190,7 @@ func (g *room) yijiang2015Active(seat, target int, id string, selected []card) {
 	case "yanyu":
 		g.removeCard(seat, selected[0])
 		g.discardPublic(selected[0])
+		g.recordCombat(combatEvent{Type: "discard", Source: seat, Target: seat, Skill: id, Detail: "重铸"}, selected[0])
 		g.onCardLost(seat, selected[0])
 		p.mark(id, p.Counters[id]+1)
 		g.draw(seat, 1)

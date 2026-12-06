@@ -162,7 +162,7 @@ func (g *room) applyPending(seat int, action move) error {
 		}
 	}
 	if eff == "discard" {
-		g.recordCombat(combatEvent{Type: "discard", Source: seat, Target: seat, Count: 1})
+		g.recordCombat(combatEvent{Type: "discard", Source: seat, Target: seat}, played)
 	} else {
 		if g.PendingKind != "duel" && g.PendingKind != "savage" {
 			self.mark("used:"+cardNameKey(eff), g.TurnNumber+1)
@@ -174,7 +174,11 @@ func (g *room) applyPending(seat int, action move) error {
 			g.announceSkill(seat, "blade")
 			g.record(self.Name + " 发动「青龙偃月刀」追击")
 		}
-		g.recordCombat(combatEvent{Source: seat, Target: target, Card: eff, Suit: g.effectiveSuit(seat, played), Rank: played.rank(), Skill: skill, Against: against, Response: response})
+		event := combatEvent{Source: seat, Target: target, Card: eff, Suit: g.effectiveSuit(seat, played), Rank: played.rank(), Skill: skill, Against: against, Response: response}
+		if convertedBy != "" && skill == convertedBy {
+			event.VoiceRole = self.Role
+		}
+		g.recordCombat(event, played)
 	}
 	if eff == "jink" && g.PendingKind == "strike" && g.LastSlashCard != nil {
 		for i, step := range g.PendingQueue {
@@ -307,7 +311,7 @@ func (g *room) finishDyingRescue(dying int) {
 	g.advancePending()
 }
 
-func (g *room) resolveVirtualSlashResponse(seat int, action move, c card) error {
+func (g *room) resolveSkillSlashResponse(seat int, action move, c card, material ...card) error {
 	aim := g.PendingAim
 	switch g.PendingKind {
 	case "luanwu":
@@ -316,7 +320,8 @@ func (g *room) resolveVirtualSlashResponse(seat int, action move, c card) error 
 		aim = g.PendingSource
 	}
 	delete(g.PublicPasses[seat], "slash")
-	g.recordCombat(combatEvent{Source: seat, Target: aim, Card: c.Kind, Skill: c.ConvertedBy, Against: g.PendingKind, Response: true}, c)
+	g.recordCombat(combatEvent{Source: seat, Target: aim, Card: c.Kind, Suit: g.effectiveSuit(seat, c), Rank: c.rank(),
+		Skill: c.ConvertedBy, Against: g.PendingKind, Response: true}, material...)
 	switch g.PendingKind {
 	case "duel":
 		if g.PendingGuard > 1 {
@@ -340,15 +345,16 @@ func (g *room) resolveVirtualSlashResponse(seat int, action move, c card) error 
 	return nil
 }
 
-func (g *room) resolveDeclaredResponse(seat int, action move, c card) error {
+func (g *room) resolveDeclaredResponse(seat int, action move, c card, material ...card) error {
 	g.announceSkill(seat, c.ConvertedBy)
 	p := &g.Players[seat]
 	p.mark("used:"+cardNameKey(c.Kind), g.TurnNumber+1)
 	if isSlashKind(c.Kind) {
-		return g.resolveVirtualSlashResponse(seat, action, c)
+		return g.resolveSkillSlashResponse(seat, action, c, material...)
 	}
 	target := g.PendingAim
-	g.recordCombat(combatEvent{Source: seat, Target: target, Card: c.Kind, Skill: c.ConvertedBy, Against: g.PendingKind, Response: true}, c)
+	g.recordCombat(combatEvent{Source: seat, Target: target, Card: c.Kind, Suit: g.effectiveSuit(seat, c), Rank: c.rank(),
+		Skill: c.ConvertedBy, Against: g.PendingKind, Response: true}, material...)
 	switch g.PendingKind {
 	case "strike", "archery":
 		g.finishDodge(seat)
@@ -397,7 +403,7 @@ func (g *room) yajiaoCheck(seat int, played card) {
 		g.record("「涯角」获得同类别的一张牌")
 		return
 	}
-	g.Discard = append(g.Discard, revealed)
+	g.discardCards(seat, seat, revealed)
 }
 
 func (g *room) acceptPending(seat int) {
@@ -570,10 +576,9 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 			return requestError{http.StatusBadRequest, "所选弃牌包含重复或无效的牌"}
 		}
 		p.Hand = kept
-		g.Discard = append(g.Discard, discarded...)
+		g.discardCards(seat, seat, discarded...)
 		g.TurnDiscards = append(g.TurnDiscards, discarded...)
 		g.record(fmt.Sprintf("%s 弃置了 %d 张牌", p.Name, excess))
-		g.recordCombat(combatEvent{Type: "discard", Source: seat, Target: seat, Count: excess})
 		g.afterHandLost(seat)
 		g.luoying(seat, discarded...)
 		g.noteDiscarded(seat, discarded...)
@@ -619,6 +624,10 @@ func (g *room) finishAfterDiscard(seat int) {
 		}
 	}
 	g.offerQingjian()
+	if g.alive(seat) && g.hasSkill(seat, "botu") {
+		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "skill-prompt",
+			SkillPrompt: &promptSpec{Key: "botu-check", Seat: seat, Automatic: true}})
+	}
 	if g.Pending {
 		g.ResumeNextTurn = true
 		return
@@ -745,11 +754,21 @@ func (g *room) startTurn(seat int) {
 			continue
 		}
 		g.clearPending()
+		// 守关阶段只按联军的普通行动轮转，吕布穿插行动与额外回合均不刷新博图次数。
+		if len(g.ExtraTurnReturns) == 0 && (g.Hulao == nil || g.Hulao.Stage != 1 || seat != hulaoBossSeat) {
+			if seat < g.LastRegularSeat {
+				for i := range g.seatCount() {
+					delete(g.Players[i].Counters, "botu-uses")
+				}
+			}
+			g.LastRegularSeat = seat + 1
+		}
 		g.Turn, g.TurnNumber = seat, g.TurnNumber+1
 		g.setTablePhase("round")
 		g.AwaitingDraw = false
 		g.JudgmentStep = 0
 		g.TurnDiscards = nil
+		g.TurnDiscardSuits = nil
 		g.ResumeEnd = false
 		g.ResumeNextTurn = false
 		g.DangxianPlay = false
@@ -816,13 +835,16 @@ func (g *room) startTurn(seat int) {
 		}
 		g.recordCombat(combatEvent{Type: "turn", Source: seat, Target: seat, Count: g.TurnNumber})
 		var offers []promptSpec
-		if len(p.Hand) > 0 {
-			for i := range g.seatCount() {
-				other := &g.Players[i]
-				if i != seat && g.alive(i) && g.hasSkill(i, "zhuikong") && other.HP < other.MaxHP && len(other.Hand) > 0 {
-					offers = append(offers, promptSpec{Key: "zhuikong", Name: "惴恐", Text: "可与当前回合角色拼点", Seat: i, Source: i, Aim: seat, Skip: true})
-				}
+		for i := range g.seatCount() {
+			if !g.canZhuikong(i, seat) {
+				continue
 			}
+			offer := promptSpec{Key: "zhuikong", Name: "惴恐", Text: "当前角色的回合开始，可与其拼点", Seat: i, Source: i, Aim: seat, Skip: true}
+			if !g.hasSkill(i, "tianbian") {
+				offer.MinCards, offer.MaxCards = 1, 1
+				offer.Text = "当前角色的回合开始。选择一张手牌与其拼点，或点不发动。"
+			}
+			offers = append(offers, offer)
 		}
 		if len(offers) > 0 {
 			g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "after-round-start", Target: seat})
@@ -860,9 +882,41 @@ func (g *room) beginPreparation(seat int) {
 	g.setTablePhase("prepare")
 	g.changeIncarnation(seat)
 	g.awaken(seat)
-	if g.Phase == playing && g.alive(seat) {
-		g.preparePhase(seat)
+	if g.Phase != playing || !g.alive(seat) {
+		return
 	}
+	p := &g.Players[seat]
+	id, hp := "tishen", min(p.TishenHP, p.MaxHP)
+	if g.hasSkill(seat, "tishen_jie") {
+		id, hp = "tishen_jie", p.MaxHP
+	}
+	if !g.Pending && p.HP > 0 && hp > p.HP && g.hasSkill(seat, id) && !slices.Contains(p.LimitedSkills, "tishen") {
+		count := hp - p.HP
+		g.askPrompt(promptSpec{Key: "tishen", Tag: id, Name: "替身", Seat: seat, Source: seat, Aim: seat, Amount: count, Skip: true,
+			Text: fmt.Sprintf("可回复 %d 点体力并摸 %d 张牌。放弃本次发动会保留次数。", count, count)})
+		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-prepare", Target: seat})
+		return
+	}
+	g.preparePhase(seat)
+}
+
+func init() {
+	registerPrompt("tishen", promptHandler{
+		Resolve: func(g *room, answer promptAnswer) {
+			if answer.Declined {
+				return
+			}
+			p := &g.Players[answer.Seat]
+			p.LimitedSkills = append(p.LimitedSkills, "tishen")
+			g.announceSkill(answer.Seat, answer.Tag)
+			g.heal(answer.Seat, answer.Amount)
+			g.draw(answer.Seat, answer.Amount)
+			g.record(fmt.Sprintf("%s 发动限定技「替身」，回复 %d 点体力并摸 %d 张牌", p.Name, answer.Amount, answer.Amount))
+		},
+		AI: func(g *room, spec promptSpec) (promptAnswer, bool) {
+			return promptAnswer{Declined: spec.Amount < 2 && g.Players[spec.Seat].HP > 1}, true
+		},
+	})
 }
 
 // preparePhase 结算准备阶段的技能并进入判定阶段；发起询问时排队在询问结束后继续。
@@ -1207,20 +1261,62 @@ func (g *room) announceSkill(seat int, id string) {
 	g.recordCombat(combatEvent{Type: "skill", Source: seat, Target: seat, Skill: id})
 }
 
+func (g *room) putInDiscard(cards ...card) {
+	g.Discard = append(g.Discard, cards...)
+	for _, c := range cards {
+		if len(g.TurnDiscardSuits) == 4 {
+			break
+		}
+		suit := c.suit()
+		switch suit {
+		case spade, heart, club, diamond:
+			if !slices.Contains(g.TurnDiscardSuits, suit) {
+				g.TurnDiscardSuits = append(g.TurnDiscardSuits, suit)
+			}
+		}
+	}
+}
+
+func (g *room) discardCards(source, target int, discarded ...card) {
+	if len(discarded) == 0 {
+		return
+	}
+	g.discardPublic(discarded...)
+	g.recordCombat(combatEvent{Type: "discard", Source: source, Target: target}, discarded...)
+}
+
 func (g *room) recordCombat(event combatEvent, revealed ...card) {
 	const eventLimit = 96
-	group := event.Type == "pool" || event.Type == "reveal" && event.Card == ""
+	speaker := -1
+	switch event.Type {
+	case "skill":
+		speaker = event.Source
+	case "defeat":
+		speaker = event.Target
+	}
+	if speaker >= 0 && speaker < g.seatCount() {
+		event.VoiceRole = g.Players[speaker].Role
+	}
+	discard := event.Type == "discard"
+	group := discard || event.Type == "pool" || event.Type == "reveal" && event.Card == ""
+	use := event.Card != "" && (event.Type == "" || event.Type == "area")
 	for _, c := range revealed {
-		suit := c.suit()
-		if event.Type != "pool" && event.Skill != "chengxiang" && event.Source >= 0 && event.Source < g.seatCount() {
+		kind, suit := c.Kind, c.suit()
+		if discard {
+			kind = c.delayedKind()
+		} else if event.Type != "pool" && event.Skill != "chengxiang" && event.Source >= 0 && event.Source < g.seatCount() {
 			suit = g.effectiveSuit(event.Source, c)
 		}
-		if !group {
+		if !group && len(revealed) == 1 && event.Rank == 0 {
 			event.Suit, event.Rank = suit, c.rank()
+		}
+		if use && c.ID > 0 {
+			kind, suit = c.physical().Kind, c.suit()
+		} else if !group {
 			break
 		}
 		// 同一批公开牌随一个事件保存，只广播可见的牌面。
-		event.Cards = append(event.Cards, combatCardFace{Kind: c.Kind, Suit: suit, Rank: c.rank()})
+		event.Cards = append(event.Cards, combatCardFace{Kind: kind, Suit: suit, Rank: c.rank()})
 	}
 	event.DurationMS = 1850
 	switch event.Type {
@@ -1243,7 +1339,15 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 	}
 	if len(event.Cards) > 0 {
 		event.Count = len(event.Cards)
-		event.DurationMS = min(5500, 2200+event.Count*180)
+		if discard {
+			if event.Count == 1 {
+				face := event.Cards[0]
+				event.Card, event.Suit, event.Rank = face.Kind, face.Suit, face.Rank
+			}
+			event.DurationMS = min(3200, 1350+(event.Count-1)*160)
+		} else if !use || event.Count > 1 {
+			event.DurationMS = min(5500, 2200+event.Count*180)
+		}
 	}
 	event.Targets = slices.Clone(event.Targets)
 	g.combatPaceMS += event.DurationMS
@@ -1284,6 +1388,17 @@ func (g *room) aiSkillTarget(seat int, action skillAction) int {
 			return foe
 		}
 		return action.EligibleTargets[0]
+	}
+	if action.ID == "huoji" {
+		// 火攻要求目标有手牌，默认敌人没有手牌时换一名有手牌的敌人。
+		if foe := g.defaultEnemy(seat); foe >= 0 && len(g.Players[foe].Hand) > 0 {
+			return foe
+		}
+		for _, foe := range g.enemies(seat) {
+			if len(g.Players[foe].Hand) > 0 {
+				return foe
+			}
+		}
 	}
 	if action.Choice == "slash" {
 		if target := g.aiAttackTarget(seat); target >= 0 {
@@ -1456,6 +1571,18 @@ func (g *room) stepAI(seat, difficulty int) error {
 		}
 		actions := g.skillActions(seat)
 		for _, skill := range actions {
+			if skill.ID == "niepan" {
+				// 能用自己的牌脱离濒死且还能留下足够的牌时，保留涅槃。
+				needed, rescue := 1-self.HP, 0
+				for _, c := range self.Hand {
+					if g.canPlay(seat, c) {
+						rescue++
+					}
+				}
+				if rescue >= needed && len(self.Hand)+len(self.equipment())-needed >= 3 {
+					continue
+				}
+			}
 			ids := g.aiSkillCards(seat, skill)
 			if len(ids) < max(skill.Min, skill.Cards) {
 				continue

@@ -319,6 +319,18 @@ func TestThreeVThreeTurnOrderAndExtraTurn(t *testing.T) {
 	if g.ringDistance(0, 5) != 1 || g.ringDistance(0, 3) != 2 {
 		t.Fatal("距离应跳过阵亡成员，并沿存活座位取较短一侧")
 	}
+
+	g = threeVThreeBattle()
+	g.startTurn(5)
+	g.Players[5].ExtraTurn = true
+	end(5)
+	if g.ThreeVThree.Round != 1 {
+		t.Fatal("末位的额外回合仍应属于当前轮")
+	}
+	end(0)
+	if g.ThreeVThree.Round != 2 {
+		t.Fatal("额外回合结束并回到一号位后才进入下一轮")
+	}
 }
 
 func TestThreeVThreeDirectedTrickAndRescue(t *testing.T) {

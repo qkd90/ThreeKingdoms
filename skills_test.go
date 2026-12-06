@@ -6,9 +6,66 @@ import (
 	"testing"
 )
 
+func TestNiepanCanBeDeclinedAndUsedInALaterRescue(t *testing.T) {
+	g := testRoom("caoren", "pangtong")
+	p := &g.Players[1]
+	p.HP, p.FaceDown, p.Chained = 1, true, true
+	peach := testCard("peach", heart, 2)
+	hand, weapon, delayed := testCard("jink", heart, 3), testCard("blade", spade, 5), testCard("indulgence", club, 6)
+	g.Players[0].Hand = []card{peach}
+	p.Hand, p.Weapon, p.Delayed = []card{hand}, &weapon, []card{delayed}
+	g.Deck = []card{testCard("slash", spade, 7), testCard("slash", club, 8), testCard("slash", diamond, 9)}
+	g.dealDamage(0, 1, 1, "duel", true)
+	if g.PendingKind != "dying" || g.PendingTarget != 1 || p.HP != 0 || len(p.LimitedSkills) != 0 {
+		t.Fatal("庞统濒死时应留下发动涅槃的选择")
+	}
+	testApply(t, &g, 1, move{Action: "accept"})
+	if g.PendingKind != "dying" || g.PendingTarget != 0 || len(p.LimitedSkills) != 0 {
+		t.Fatal("放弃自救应继续询问其他席，保留涅槃次数")
+	}
+	testApply(t, &g, 0, move{Action: "play", CardID: peach.ID})
+	if g.Pending || p.HP != 1 || len(p.Hand) != 1 || p.Weapon == nil || len(p.Delayed) != 1 || !p.FaceDown || !p.Chained {
+		t.Fatal("其他角色可用桃救援，放弃涅槃时不清理庞统的牌或状态")
+	}
+	g.dealDamage(0, 1, 2, "duel", true)
+	if g.PendingKind != "dying" || g.PendingTarget != 1 || p.HP != -1 {
+		t.Fatal("再次濒死时即使全场没有救援牌也应可选涅槃")
+	}
+	testApply(t, &g, 1, move{Action: "skill", Skill: "niepan"})
+	if g.Pending || p.HP != 3 || len(p.Hand) != 3 || p.Weapon != nil || len(p.Delayed) != 0 || p.FaceDown || p.Chained || !slices.Equal(p.LimitedSkills, []string{"niepan"}) {
+		t.Fatal("涅槃应弃牌、复原、回复并摸牌，随后退出濒死结算")
+	}
+	g.dealDamage(0, 1, 3, "duel", true)
+	if g.Pending || !p.Dead || g.Phase != finished {
+		t.Fatal("涅槃用过后再次濒死，无其他救援应阵亡")
+	}
+}
+
+func TestAINiepanCanKeepItForWhenCardsCannotSave(t *testing.T) {
+	g := testRoom("caoren", "pangtong")
+	p := &g.Players[1]
+	p.HP = 1
+	p.Hand = []card{testCard("peach", heart, 2), testCard("jink", heart, 3), testCard("slash", spade, 4), testCard("dismantlement", club, 5)}
+	g.Deck = []card{testCard("slash", spade, 7), testCard("slash", club, 8), testCard("jink", diamond, 9)}
+	g.dealDamage(0, 1, 1, "duel", true)
+	if err := g.stepAI(1, aiHell); err != nil {
+		t.Fatal(err)
+	}
+	if g.Pending || p.HP != 1 || len(p.Hand) != 3 || len(p.LimitedSkills) != 0 {
+		t.Fatal("电脑能自救且手牌充足时应使用桃，保留涅槃")
+	}
+	g.dealDamage(0, 1, 1, "duel", true)
+	if err := g.stepAI(1, aiHell); err != nil {
+		t.Fatal(err)
+	}
+	if g.Pending || p.HP != 3 || !slices.Equal(p.LimitedSkills, []string{"niepan"}) {
+		t.Fatal("电脑无法用牌自救时可以发动涅槃")
+	}
+}
+
 func TestSkillsRoleCatalog(t *testing.T) {
-	if len(roles) != 143 {
-		t.Fatalf("武将数量为 %d，期望 143（原有 71 名及一将成名 72 名）", len(roles))
+	if len(roles) != 144 {
+		t.Fatalf("武将数量为 %d，期望 144", len(roles))
 	}
 	ids := make(map[string]bool, len(roles))
 	packs := make(map[string]int)
@@ -34,8 +91,8 @@ func TestSkillsRoleCatalog(t *testing.T) {
 	if packs["standard"] != 28 {
 		t.Errorf("标准包包含 %d 名武将，期望 28 名", packs["standard"])
 	}
-	if packs["jie"] != 9 || packs["sp"] != 1 {
-		t.Errorf("界限突破 %d 名、SP %d 名，期望 9 名与 1 名", packs["jie"], packs["sp"])
+	if packs["jie"] != 10 || packs["sp"] != 1 {
+		t.Errorf("界限突破 %d 名、SP %d 名，期望 10 名与 1 名", packs["jie"], packs["sp"])
 	}
 	for pack, want := range map[string]int{"wind": 9, "woods": 8, "fire": 8, "mountain": 8} {
 		if packs[pack] != want {
@@ -387,6 +444,43 @@ func TestFangquanExtraTurnReturnsToNormalOrder(t *testing.T) {
 	testApply(t, &g, 3, move{Action: "end", DiscardID: g.autoDiscardIDs(3)})
 	if g.Turn != normalNext {
 		t.Fatal("额外回合结束后应恢复原座次")
+	}
+}
+
+func TestBotuCountsDiscardedSuitsAndLimitsExtraTurns(t *testing.T) {
+	g := testRoom("jie_lvmeng", "zhaoyun")
+	g.startTurn(0)
+	endWithFourSuits := func() {
+		t.Helper()
+		g.putInDiscard(testCard("jink", spade, 2), testCard("jink", heart, 3))
+		if !g.reshuffleDeck() {
+			t.Fatal("弃牌堆应能重洗，之前入弃牌堆的花色仍计入博图")
+		}
+		g.discardPublic(testCard("slash", club, 4), testCard("jink", diamond, 5))
+		testApply(t, &g, 0, move{Action: "end", DiscardID: g.autoDiscardIDs(0)})
+	}
+	for i := 1; i <= 2; i++ {
+		endWithFourSuits()
+		if g.Prompt == nil || g.Prompt.Key != "botu" || !g.Prompt.Skip {
+			t.Fatal("本轮次数可用时应询问是否发动博图")
+		}
+		testApply(t, &g, 0, move{Action: "skill", Skill: promptKind})
+		if g.Turn != 0 || g.Players[0].Counters["botu-uses"] != i || len(g.TurnDiscardSuits) != 0 {
+			t.Fatal("应进入额外回合，保留本轮发动次数并重新统计弃牌花色")
+		}
+	}
+	endWithFourSuits()
+	if g.Turn != 1 || g.Pending {
+		t.Fatal("两人对局本轮最多发动两次，随后应按原座次交还回合")
+	}
+	testApply(t, &g, 1, move{Action: "end", DiscardID: g.autoDiscardIDs(1)})
+	if g.Turn != 0 || g.Players[0].Counters["botu-uses"] != 0 {
+		t.Fatal("普通轮转开启下一轮时应刷新博图次数")
+	}
+	endWithFourSuits()
+	testApply(t, &g, 0, move{Action: "accept"})
+	if g.Turn != 1 || g.Players[0].Counters["botu-uses"] != 0 {
+		t.Fatal("放弃博图时应按原座次继续，且不消耗次数")
 	}
 }
 

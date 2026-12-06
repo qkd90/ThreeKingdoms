@@ -80,11 +80,13 @@ func (g *room) startHulaoFinale() bool {
 	}
 	battle.Stage, battle.RegularSeat, battle.Shift = 2, first, ""
 	g.ExtraTurnTarget, g.ExtraTurnReturns = 0, nil
+	g.LastRegularSeat = 0
 	for i := range g.seatCount() {
 		g.Players[i].ExtraTurn = false
+		delete(g.Players[i].Counters, "botu-uses")
 	}
 	boss := &g.Players[hulaoBossSeat]
-	g.Discard = append(g.Discard, boss.Hand...)
+	g.putInDiscard(boss.Hand...)
 	g.discardPublic(boss.Delayed...)
 	boss.Hand, boss.Delayed = nil, nil
 	boss.HP, boss.MaxHP = hulaoFinaleHP, hulaoFinaleHP

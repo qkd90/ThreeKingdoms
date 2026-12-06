@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -144,8 +145,9 @@ func TestIronChainCardTogglesChainState(t *testing.T) {
 	g := teamRoom("caocao", "sunquan", "simayi", "zhangliao")
 	chain := testCard("iron_chain", spade, 11)
 	g.Players[0].Hand = []card{chain}
-	if !g.canPlay(0, chain) {
-		t.Fatal("铁索连环应可作为锦囊牌使用")
+	hand := g.view(0).Hand[0]
+	if !hand.Playable || !hand.CanRecast || hand.MaxTargets != 2 || !slices.Equal(hand.EligibleTargets, []int{0, 1, 2, 3}) {
+		t.Fatalf("铁索连环应可重铸或选择至多两名角色，包括自己: %+v", hand)
 	}
 	testApply(t, &g, 0, move{Action: "play", CardID: chain.ID, Targets: []int{0, 2}})
 	if !g.Players[0].Chained || !g.Players[2].Chained {
@@ -154,13 +156,65 @@ func TestIronChainCardTogglesChainState(t *testing.T) {
 	if g.Players[1].Chained || g.Players[3].Chained {
 		t.Fatal("未指定的角色不应进入连环状态")
 	}
+	if !slices.ContainsFunc(g.Log, func(line string) bool { return strings.Contains(line, "对 甲、丙 使用「铁索连环」黑桃J") }) {
+		t.Fatalf("战报应记录实体牌及两名目标: %v", g.Log)
+	}
+	chain = testCard("iron_chain", club, 12)
+	g.Players[0].Hand = []card{chain}
+	testApply(t, &g, 0, move{Action: "play", CardID: chain.ID, Targets: []int{2}})
+	if !g.Players[0].Chained || g.Players[2].Chained {
+		t.Fatal("指定一名已连环角色时，应只解除该角色的连环状态")
+	}
 }
 
-func TestIronChainRejectsMoreThanTwoTargets(t *testing.T) {
-	g := teamRoom("caocao", "sunquan", "simayi", "zhangliao")
+func TestIronChainRejectsInvalidTargets(t *testing.T) {
+	g := teamRoom("caocao", "sunquan", "jiaxu", "zhangliao")
 	chain := testCard("iron_chain", club, 10)
 	g.Players[0].Hand = []card{chain}
-	if err := g.apply(0, move{Action: "play", CardID: chain.ID, Targets: []int{0, 1, 2}}); err == nil {
-		t.Fatal("铁索连环至多指定两名角色")
+	g.Players[3].Dead = true
+	if got := g.view(0).Hand[0].EligibleTargets; !slices.Equal(got, []int{0, 1}) {
+		t.Fatalf("帷幕和阵亡角色不应出现在可选目标中: %v", got)
+	}
+	for _, targets := range [][]int{{0, 1, 2}, {0, 0}, {0, 2}, {0, 3}} {
+		if err := g.apply(0, move{Action: "play", CardID: chain.ID, Targets: targets}); err == nil {
+			t.Fatalf("应拒绝不合法的目标: %v", targets)
+		}
+	}
+	if !slices.Equal(g.Players[0].Hand, []card{chain}) || len(g.CombatEvents) != 0 {
+		t.Fatal("目标不合法时不得消费手牌或记录出牌事件")
+	}
+}
+
+func TestIronChainRecastDrawsWithoutUsingTrick(t *testing.T) {
+	g := testRoom("huangyueying", "sunquan")
+	chain := testCard("iron_chain", spade, 12)
+	drawn := testCard("peach", heart, 3)
+	g.Players[0].Hand = []card{chain}
+	g.Players[0].QiaoshuoLost = true
+	g.Players[1].Hand = []card{testCard("nullification", club, 13)}
+	g.Players[1].Chained = true
+	g.Deck = []card{drawn}
+	if hand := g.view(0).Hand[0]; hand.Playable || !hand.CanRecast || len(hand.EligibleTargets) != 0 {
+		t.Fatalf("受限不能使用锦囊时仍可重铸: %+v", hand)
+	}
+	bad := move{Action: "recast", CardID: chain.ID, Targets: []int{1}}
+	if err := g.apply(0, bad); err == nil || !slices.Equal(g.Players[0].Hand, []card{chain}) {
+		t.Fatal("指定目标时应拒绝重铸并保留手牌")
+	}
+	action := move{Action: "recast", CardID: chain.ID}
+	testApply(t, &g, 0, action)
+	if g.Pending || g.Players[0].Chained || !g.Players[1].Chained || g.Players[0].Counters["used:iron_chain"] != 0 ||
+		!slices.Equal(g.Players[0].Hand, []card{drawn}) || !slices.Equal(g.Discard, []card{chain}) || g.PublicDiscards[chain.ID] != chain.Kind {
+		t.Fatal("重铸应公开弃置原牌并摸一张牌，保留连环状态且不触发锦囊响应")
+	}
+	if events := g.CombatEvents; len(events) != 2 || events[0].Detail != "重铸" || events[0].Card != chain.Kind || events[0].Suit != spade ||
+		events[0].Rank != 12 || events[1].Type != "draw" || events[1].Count != 1 || events[1].Card != "" {
+		t.Fatalf("战斗事件应依次展示重铸牌面和摸牌张数: %+v", events)
+	}
+	if !slices.Contains(g.Log, "甲 重铸了「铁索连环」黑桃Q") {
+		t.Fatalf("战报应记录重铸牌面: %v", g.Log)
+	}
+	if err := g.apply(0, action); err == nil {
+		t.Fatal("已离开手牌的实体牌不能再次重铸")
 	}
 }
