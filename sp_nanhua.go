@@ -69,6 +69,13 @@ func init() {
 			g.askPrompt(promptSpec{Key: "qingshu-effect", Tag: a.Option, Name: "青书", Text: "选择天书的效果",
 				Seat: a.Seat, Source: a.Seat, Options: bookChoices(bookEffects)})
 		}
+	}, AI: func(_ *room, s promptSpec) (promptAnswer, bool) {
+		for _, timing := range []string{"use", "play-start", "draw-start", "prepare", "end", "targeted", "dealt", "dodge", "damage", "equip-lost", "empty", "dying"} {
+			if option := bookTimings[timing]; slices.Contains(s.Options, option) {
+				return promptAnswer{Option: option}.base(s), true
+			}
+		}
+		return promptAnswer{}, false
 	}})
 	registerPrompt("qingshu-effect", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if a.Declined {
@@ -88,6 +95,35 @@ func init() {
 		}
 		g.addBook(book)
 		g.record(g.battleLogName(a.Seat) + " 写成一册天书")
+	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
+		p := &g.Players[s.Seat]
+		drawable := len(g.Deck) + len(g.Discard)
+		answer, best := promptAnswer{}.base(s), -1.0
+		for _, option := range s.Options {
+			score := 1.0
+			switch option {
+			case bookEffects["draw"]:
+				score = 2.0
+			case bookEffects["give-draw"]:
+				score = 2.1 + float64(min(1, len(g.allies(s.Seat))))
+			case bookEffects["fill"]:
+				score = 1.4 + .65*float64(max(0, p.MaxHP-len(p.Hand)))
+			case bookEffects["tricks"], bookEffects["nonbasic"], bookEffects["steal"]:
+				score = 3.3
+			case bookEffects["heal"]:
+				if p.HP <= 2 {
+					score = 4
+				}
+			case bookEffects["cost-hp"]:
+				if drawable >= 3 && p.HP >= 3 && len(p.Hand) < 3 {
+					score = 2.6
+				}
+			}
+			if score > best {
+				answer.Option, best = option, score
+			}
+		}
+		return answer, answer.Option != ""
 	}})
 	registerPackSkill("shoushu", packSkill{
 		Once: true,
@@ -121,7 +157,29 @@ func init() {
 			return promptError("这卷天书已不在你的武将牌上")
 		},
 		Score: func(g *room, t aiTactics, _ skillAction, _ []card, m *move) (float64, bool) {
-			return 3, g.sameTeam(t.seat, m.Target) && !slices.ContainsFunc(g.Books, func(b heavenBook) bool { return b.Holder == m.Target })
+			if !g.sameTeam(t.seat, m.Target) || slices.ContainsFunc(g.Books, func(b heavenBook) bool { return b.Holder == m.Target }) {
+				return 0, false
+			}
+			id, _ := strconv.Atoi(m.Choice)
+			for _, book := range g.Books {
+				if book.ID != id || book.Holder != t.seat {
+					continue
+				}
+				ally := &g.Players[m.Target]
+				need := g.aiCardNeed(m.Target) - g.aiCardNeed(t.seat)
+				switch book.Effect {
+				case "draw", "fill", "tricks", "nonbasic", "give-draw":
+					hasOther := slices.ContainsFunc(g.Books, func(b heavenBook) bool { return b.Holder == t.seat && b.ID != id })
+					return 3 + need, need > 0 || hasOther
+				case "cost-hp":
+					return 2 + need, ally.HP >= 3 && len(ally.Hand) < 3
+				case "heal":
+					return 3 + need, ally.HP < ally.MaxHP && ally.HP <= g.Players[t.seat].HP
+				default:
+					return 2.2 + .5*need, true
+				}
+			}
+			return 0, false
 		},
 	})
 	packOnDamagePrompts(func(g *room, step pendingState) []promptSpec {
@@ -205,18 +263,55 @@ func init() {
 		}
 	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
 		a := promptAnswer{}.base(s)
-		if s.Tag == "cost-hp" && g.Players[s.Seat].HP <= 1 {
-			return a.withDecline(), true
-		}
-		for _, seat := range s.Eligible {
-			if g.sameTeam(seat, s.Seat) != (s.Tag == "discard" || s.Tag == "steal" || s.Tag == "slash" || s.Tag == "flip") {
-				a.Targets = append(a.Targets, seat)
-				if len(a.Targets) == s.MaxTargets {
-					break
+		drawable := len(g.Deck) + len(g.Discard)
+		switch s.Tag {
+		case "cost-hp":
+			if g.Players[s.Seat].HP <= 2 || drawable < 2 {
+				return a.withDecline(), true
+			}
+		case "draw", "fill":
+			if drawable == 0 {
+				return a.withDecline(), true
+			}
+		case "tricks", "nonbasic":
+			if len(g.Deck) == 0 {
+				return a.withDecline(), true
+			}
+		case "give-draw":
+			targets := g.aiSupplyTargets(s.Seat, s.Eligible)
+			a.Targets = targets[:min(drawable, s.MaxTargets, len(targets))]
+		case "discard", "steal", "slash", "flip":
+			t := g.aiTactics(s.Seat, aiStandard)
+			best := 0.0
+			for _, other := range s.Eligible {
+				q := &g.Players[other]
+				ally := g.sameTeam(s.Seat, other)
+				score := 0.0
+				switch s.Tag {
+				case "discard", "steal":
+					if ally && (q.hasDelayed("indulgence") || q.hasDelayed("supply_shortage")) {
+						score = 4
+					} else if !ally {
+						score = 2.5 + .3*float64(len(q.equipment()))
+					}
+				case "slash":
+					if !ally {
+						score = t.slashValue(&card{Kind: "slash"}, other, 1)
+					}
+				case "flip":
+					if ally && q.FaceDown {
+						score = 4 + g.aiCardNeed(other)
+					} else if !ally && !q.FaceDown && (q.HP >= 2 && len(q.Hand) >= 2 || drawable == 0) {
+						score = 1.5
+					}
+				}
+				if score > best {
+					a.Targets, best = []int{other}, score
 				}
 			}
 		}
-		return a, len(a.Targets) >= s.MinTargets
+		a.Declined = len(a.Targets) < s.MinTargets
+		return a, true
 	}})
 	registerPrompt("tianshu-draw", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if !a.Declined {

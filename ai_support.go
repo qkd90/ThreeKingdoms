@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"math/bits"
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -34,6 +35,16 @@ func (g *room) aiSupplyTargets(seat int, eligible []int) []int {
 	return targets
 }
 
+func (g *room) aiHasDrawCombo(seat int) bool {
+	return slices.ContainsFunc(g.currentHeroSkills(seat), func(s skillInfo) bool {
+		switch s.ID {
+		case "jianying", "jianying_jie", "qiangshi", "qiangshi_jie", "jizhi", "jizhi_jie", "jingce", "xiaoji", "sp_zhanji", "jinlan":
+			return true
+		}
+		return false
+	})
+}
+
 func (g *room) aiCardDrawBonus(seat int, c card) float64 {
 	if len(g.Deck)+len(g.Discard) == 0 {
 		return 0
@@ -63,14 +74,17 @@ func (g *room) aiCardDrawBonus(seat int, c card) float64 {
 	if slot := p.slot(c.Kind); slot != nil && *slot != nil && len(g.Deck) > 0 && g.hasSkill(seat, "xiaoji") {
 		bonus += 4.5
 	}
-	if g.hasSkill(seat, "sp_zhanji") && (c.Kind == "ex_nihilo" || bonus > 0) {
+	if c.Kind == "ex_nihilo" && g.hasSkill(seat, "sp_zhanji") {
 		bonus += 1.5
+	}
+	if g.hasSkill(seat, "jinlan") {
+		bonus += max(0, g.aiAtlasGain(seat, suit))
 	}
 	return bonus
 }
 
 // aiPromptMaterial 只从本席手牌、公开装备或这个询问已展示的牌中挑选。
-func (g *room) aiPromptMaterial(s promptSpec, count int, keepBest bool) []card {
+func (g *room) aiPromptMaterial(s promptSpec, count int, preferHigh bool) []card {
 	p := &g.Players[s.Seat]
 	pool := slices.Clone(p.Hand)
 	if s.Equipment {
@@ -84,7 +98,7 @@ func (g *room) aiPromptMaterial(s promptSpec, count int, keepBest bool) []card {
 	}
 	slices.SortStableFunc(pool, func(a, b card) int {
 		value := aiCardValue(a) - aiCardValue(b)
-		if keepBest {
+		if preferHigh {
 			return -value
 		}
 		return value
@@ -220,6 +234,124 @@ func (g *room) aiSupportPrompt(s promptSpec) (promptAnswer, bool) {
 		if g.sameTeam(s.Seat, s.Aim) && (g.Players[s.Aim].HP <= 2 || g.Players[s.Aim].hasDelayed("supply_shortage")) {
 			answer.Option = "查看并获得基本牌"
 		}
+	case "funan":
+		if p.Counters["funan-upgraded"] == 0 && !g.sameTeam(s.Seat, s.Aim) {
+			response := slices.IndexFunc(g.Discard, func(c card) bool { return c.ID == s.CardID })
+			if response < 0 {
+				return pass, true
+			}
+			value := aiCardValue(g.Discard[response])
+			for _, c := range s.Pool {
+				value -= aiCardValue(c) - 2
+			}
+			if value <= 0 {
+				return pass, true
+			}
+		}
+	case "yaoming":
+		best := 0.0
+		for _, other := range s.Eligible {
+			ally := g.sameTeam(s.Seat, other)
+			option, score := "弃牌", 1.85
+			if ally {
+				if drawable == 0 {
+					continue
+				}
+				option, score = "摸牌", g.aiCardNeed(other)
+			}
+			if score > best && g.yaomingAllows(s.Seat, other, option) {
+				best, answer.Option, answer.Targets = score, option, []int{other}
+			}
+		}
+		if len(answer.Targets) == 0 {
+			return pass, true
+		}
+	case "zhiyu":
+		if drawable == 0 && (g.sameTeam(s.Seat, s.Aim) || !g.alive(s.Aim) || len(g.Players[s.Aim].Hand) == 0) {
+			return pass, true
+		}
+	case "qingxian":
+		targets := s.Eligible
+		if s.MaxTargets == 0 {
+			targets = []int{s.Aim}
+		}
+		best := 0.0
+		for _, other := range targets {
+			if !g.alive(other) {
+				continue
+			}
+			q := &g.Players[other]
+			ally := g.sameTeam(s.Seat, other)
+			for _, option := range s.Options {
+				score := 0.0
+				switch {
+				case option == "失去体力并装备" && !ally:
+					score = 2
+					if q.HP == 1 {
+						score += 4
+					}
+				case option == "回复体力并弃装备" && ally && q.HP < q.MaxHP:
+					score = 3
+					if q.HP <= 2 {
+						score += 2
+					}
+					if len(q.equipment()) > 0 {
+						score--
+					}
+				}
+				if score > best {
+					best, answer.Option = score, option
+					if s.MaxTargets > 0 {
+						answer.Targets = []int{other}
+					}
+				}
+			}
+		}
+		if answer.Option == "" {
+			return pass, true
+		}
+	case "qingxian-discard":
+		materials := g.aiPromptMaterial(s, len(p.equipment()), false)
+		if len(materials) == 0 {
+			return promptAnswer{}, false
+		}
+		answer.Cards = materials[:1]
+		if s.Tag == "qingxian" && drawable > 0 && g.sameTeam(s.Seat, s.Source) {
+			for _, c := range materials {
+				if g.isClub(s.Seat, c) && aiCardValue(c) <= aiCardValue(materials[0])+2 {
+					answer.Cards = []card{c}
+					break
+				}
+			}
+		}
+	case "yonglve":
+		if !g.alive(s.Aim) {
+			return pass, true
+		}
+		q := &g.Players[s.Aim]
+		t := g.aiTactics(s.Seat, aiStandard)
+		blocked := t.slashValue(&card{Kind: "slash"}, s.Aim, 1) == 0
+		for _, c := range s.Pool {
+			ally := g.sameTeam(s.Seat, s.Aim)
+			if ally && (blocked || q.HP > 2 && len(q.Hand) >= 2) ||
+				!ally && (c.delayedKind() == "lightning" || !blocked && q.HP == 1 && len(q.Hand) == 0) {
+				answer.Cards = []card{c}
+				break
+			}
+		}
+		if len(answer.Cards) == 0 {
+			return pass, true
+		}
+	case "shifei":
+		for _, other := range s.Eligible {
+			if !g.sameTeam(s.Seat, other) {
+				answer.Targets = []int{other}
+				break
+			}
+		}
+		if len(answer.Targets) == 0 {
+			return promptAnswer{}, false
+		}
 	case "guizao", "zili", "caishi", "danxin":
 		if len(s.Options) == 0 {
 			return promptAnswer{}, false
@@ -351,7 +483,12 @@ func (g *room) aiSupportPrompt(s promptSpec) (promptAnswer, bool) {
 			return promptAnswer{}, false
 		}
 		answer.Targets = targets[:1]
-	case "tongbo-give", "miji-give", "miji_jie-give", "sp_mubing-give", "haoshi-give", "haoshi_jie-give":
+	case "tongbo", "tongbo-replace":
+		answer.Cards = g.aiTongboCards(s)
+		if len(answer.Cards) == 0 {
+			return pass, true
+		}
+	case "tongbo-give", "miji-give", "miji_jie-give", "yiji_jie-give", "sp_mubing-give", "haoshi-give", "haoshi_jie-give":
 		targets := g.aiSupplyTargets(s.Seat, s.Eligible)
 		if len(targets) == 0 {
 			if s.Skip {
@@ -360,8 +497,11 @@ func (g *room) aiSupportPrompt(s promptSpec) (promptAnswer, bool) {
 			return promptAnswer{}, false
 		}
 		count := s.MaxCards
-		if s.Key == "sp_mubing-give" || s.Key == "miji_jie-give" {
+		if s.Key == "sp_mubing-give" || s.Key == "miji_jie-give" || s.Key == "yiji_jie-give" {
 			count = min(count, max(0, len(p.Hand)-max(1, p.HP-1)))
+			if s.Key == "yiji_jie-give" {
+				count = min(count, (len(p.Hand)-len(g.Players[targets[0]].Hand))/2)
+			}
 			if count < max(1, s.MinCards) {
 				return pass, true
 			}
@@ -528,6 +668,94 @@ func (g *room) aiSupportPrompt(s promptSpec) (promptAnswer, bool) {
 	return answer, true
 }
 
+// 通博至多交换四张牌。用花色组合找出代价最低的换法，同一次询问的两步用相同评分。
+func (g *room) aiTongboCards(s promptSpec) []card {
+	p := &g.Players[s.Seat]
+	type payment struct {
+		cards []card
+		value int
+	}
+	var costs [5][16]*payment
+	maxSwap := min(s.MaxCards, len(p.Shu), 4)
+	if s.Key == "tongbo-replace" {
+		mask, value := 0, 0
+		if len(p.TongboCost) == 0 || len(p.TongboCost) > maxSwap {
+			return nil
+		}
+		for _, c := range p.TongboCost {
+			mask |= 1 << suitOrder[c.suit()]
+			value += aiCardValue(c)
+		}
+		costs[len(p.TongboCost)][mask] = &payment{cards: p.TongboCost, value: value}
+	} else {
+		gear := p.equipment()
+		materials := g.aiPromptMaterial(s, len(p.Hand)+len(gear), false)
+		costs[0][0] = &payment{}
+		for _, c := range materials {
+			suit := 1 << suitOrder[c.suit()]
+			value := aiCardValue(c)
+			if slices.Contains(gear, c) {
+				value++
+			}
+			for n := maxSwap; n > 0; n-- {
+				for mask, prev := range costs[n-1] {
+					if prev == nil {
+						continue
+					}
+					newMask, newValue := mask|suit, prev.value+value
+					if current := costs[n][newMask]; current == nil || newValue < current.value {
+						costs[n][newMask] = &payment{cards: append(slices.Clone(prev.cards), c), value: newValue}
+					}
+				}
+			}
+		}
+	}
+	hasAlly := len(g.allies(s.Seat)) > 0
+	initialMask := 0
+	for _, c := range p.Shu {
+		initialMask |= 1 << suitOrder[c.suit()]
+	}
+	bestScore, best := 0, []card(nil)
+	for subset := 1; subset < 1<<len(p.Shu); subset++ {
+		count := bits.OnesCount(uint(subset))
+		if count < s.MinCards || count > maxSwap {
+			continue
+		}
+		remaining, gained := 0, 0
+		received := make([]card, 0, count)
+		for i, c := range p.Shu {
+			if subset&(1<<i) != 0 {
+				received = append(received, c)
+				gained += aiCardValue(c)
+			} else {
+				remaining |= 1 << suitOrder[c.suit()]
+			}
+		}
+		for mask, pay := range costs[count] {
+			if pay == nil {
+				continue
+			}
+			suits := remaining | mask
+			score := gained - pay.value
+			if hasAlly {
+				score += 2 * (bits.OnesCount(uint(suits)) - bits.OnesCount(uint(initialMask)))
+				if suits == 15 {
+					score += 12
+				}
+			} else if suits == 15 {
+				score -= 18
+			}
+			if score > bestScore || s.Key == "tongbo-replace" && best == nil {
+				bestScore, best = score, pay.cards
+				if s.Key == "tongbo-replace" {
+					best = received
+				}
+			}
+		}
+	}
+	return best
+}
+
 // 区域选择默认保留队友装备。夺牌只根据公开装备和手牌张数评估。
 func (g *room) aiAreaPick(seat int, actions []skillAction) (move, bool) {
 	target := g.PendingAim
@@ -634,6 +862,17 @@ func (t aiTactics) supportMove(actions []skillAction, bestScore float64) (move, 
 			count := len(hand)
 			if id == "rende" {
 				count = max(handExcess, 2-self.HandGiven)
+				for _, mate := range mates {
+					if self.HP < 3 || g.Players[mate].HP > 1 || len(g.Players[mate].Hand) != 0 {
+						continue
+					}
+					for _, c := range hand {
+						if c.Kind == "jink" || c.Kind == "peach" {
+							offer(mate, nil, []int{c.ID}, 2.5+g.aiCardNeed(mate))
+							break
+						}
+					}
+				}
 			}
 			ids = nil
 			for _, c := range hand {

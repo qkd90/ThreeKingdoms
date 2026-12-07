@@ -6,27 +6,24 @@ import (
 	"encoding/json"
 	"image/jpeg"
 	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
-// 界 / SP 武将的立绘取自官网武将库，统一存为 600×760 JPEG（scripts/fetch-heroes.py）。
-func TestPackRolesHavePortraits(t *testing.T) {
+// 每名武将应有默认立绘，界和 SP 武将的立绘统一存为 600×760 JPEG。
+func TestRolesHavePortraits(t *testing.T) {
 	portraits := map[[sha256.Size]byte]string{}
-	packRoles := slices.DeleteFunc(slices.Clone(roles), func(role roleInfo) bool {
-		return role.Pack != packJie && role.Pack != packSP || role.ArtRole != "" || role.MediaPending
-	})
-	if len(packRoles) == 0 {
-		t.Fatal("名册里没有界 / SP 武将")
-	}
-	for _, role := range slices.SortedFunc(slices.Values(packRoles), func(a, b roleInfo) int { return strings.Compare(a.ID, b.ID) }) {
-		data, err := os.ReadFile(filepath.Join("web", "assets", "generals", role.ID+".jpg"))
+	for _, role := range roles {
+		data, err := webFiles.ReadFile(path.Join("web/assets/generals", role.ID+".jpg"))
 		if err != nil {
 			t.Errorf("%s 缺少立绘 %s.jpg：%v", role.Name, role.ID, err)
+			continue
+		}
+		if role.PortraitRole != role.ID {
+			t.Errorf("%s 应使用自己的默认立绘，实际为 %q", role.Name, role.PortraitRole)
+		}
+		if role.Pack != packJie && role.Pack != packSP {
 			continue
 		}
 		cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
@@ -41,7 +38,7 @@ func TestPackRolesHavePortraits(t *testing.T) {
 	}
 }
 
-func TestPackRolesHaveVoices(t *testing.T) {
+func TestRolesHaveVoices(t *testing.T) {
 	const voiceRoot = "web/assets/sfx/generals"
 	type clip struct{ File string }
 	var manifest map[string]struct {
@@ -56,9 +53,6 @@ func TestPackRolesHaveVoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, role := range roles {
-		if role.Pack != packJie && role.Pack != packSP {
-			continue
-		}
 		voice := manifest[role.ID]
 		if len(voice.Death) == 0 || !slices.ContainsFunc(role.Skills, func(skill skillInfo) bool { return len(voice.Skills[skill.ID]) > 0 }) {
 			t.Errorf("%s 缺少技能或阵亡语音", role.Name)

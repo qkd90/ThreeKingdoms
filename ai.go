@@ -376,6 +376,53 @@ func (t aiTactics) drawGainAction(actions []skillAction) (move, bool) {
 				}
 			}
 			consider(action, float64(score))
+		case "luoyi":
+			if t.unseen == 0 {
+				continue
+			}
+			usable := 0
+			for kind, remaining := range t.remaining {
+				if isBasic(kind) || cardByID(kind).Type == typeWeapon || kind == "duel" {
+					usable += remaining
+				}
+			}
+			gain := float64(min(3, drawable)*usable) / float64(t.unseen)
+			bonus := 0.0
+			for _, c := range self.Hand {
+				c = g.effectiveCard(seat, c)
+				if !isSlashKind(c.Kind) && c.Kind != "duel" {
+					continue
+				}
+				for _, foe := range g.enemies(seat) {
+					if target, err := g.cardTarget(seat, c, foe); err == nil && target == foe {
+						if isSlashKind(c.Kind) {
+							bonus = max(bonus, (t.slashValue(&c, foe, 2)-t.slashValue(&c, foe, 1))/4)
+						} else {
+							bonus = max(bonus, 1-t.responseChance(foe, "slash", 1))
+						}
+					}
+				}
+			}
+			consider(action, gain+bonus)
+		case "zaiqi":
+			shown := float64(min(self.MaxHP-self.HP+1, drawable))
+			heal := min(float64(self.MaxHP-self.HP), shown/4)
+			healValue := 1.5
+			if self.HP <= 2 {
+				healValue = 2.5
+			}
+			consider(action, shown*.75+heal*healValue)
+		case "shuangxiong":
+			if drawable == 0 || len(self.Hand) < 3 || self.HP <= 1 {
+				continue
+			}
+			best := 0.0
+			for _, foe := range g.enemies(seat) {
+				if len(g.Players[foe].Hand) <= 2 || g.Players[foe].HP <= 2 {
+					best = max(best, t.attackValue(foe, 1)*(1-t.responseChance(foe, "slash", 1))/4)
+				}
+			}
+			consider(action, 1+best)
 		case "tuxi", "tuxi_jie", "qiaobian":
 			for _, enemy := range option.EligibleTargets {
 				if !g.sameTeam(seat, enemy) {
@@ -513,8 +560,9 @@ func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 	foes := g.enemies(seat)
 	var best move
 	bestScore, drawBonus := 0.0, 0.0
+	hasDrawCombo, equipping := g.aiHasDrawCombo(seat), false
 	consider := func(m move, score float64) {
-		if score > 0 || isEquipKind(g.effectiveCard(seat, cardFromHand(self.Hand, m.CardID)).Kind) {
+		if score > 0 || equipping {
 			score += drawBonus
 		}
 		if score > bestScore {
@@ -543,6 +591,11 @@ func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 			return 6
 		case typeHorseDown:
 			return 5
+		case typeTreasure:
+			if c.Kind == "forge_case" {
+				return 6
+			}
+			return 4.5
 		case typeWeapon:
 			value := 2.75
 			inRange := false
@@ -567,7 +620,10 @@ func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 			continue
 		}
 		c = g.effectiveCard(seat, c)
-		drawBonus = g.aiCardDrawBonus(seat, c)
+		equipping = isEquipKind(c.Kind)
+		if hasDrawCombo {
+			drawBonus = g.aiCardDrawBonus(seat, c)
+		}
 		m := move{Action: "play", CardID: c.ID}
 		switch c.Kind {
 		case "ex_nihilo":
@@ -1074,10 +1130,10 @@ func (g *room) aiWantsDamage(seat, difficulty int) bool {
 		attacker.Weapon != nil && attacker.Weapon.Kind == "crossbow") {
 		minimum++
 	}
-	if g.hasSkill(seat, "yiji") {
+	if g.hasSkill(seat, "yiji") || g.hasSkill(seat, "yiji_jie") {
 		benefit += 2 * min(2, drawable)
 	}
-	if g.hasSkill(seat, "chengxiang") {
+	if g.hasSkill(seat, "chengxiang") || g.hasSkill(seat, "chengxiang_jie") {
 		benefit += min(4, drawable)
 	}
 	if g.hasSkill(seat, "quanji") && drawable > 0 {
@@ -1086,10 +1142,14 @@ func (g *room) aiWantsDamage(seat, difficulty int) bool {
 			benefit++
 		}
 	}
-	if g.hasSkill(seat, "jianxiong_jie") && drawable > 0 {
+	if g.hasSkill(seat, "quanji_jie") && drawable > 0 && g.alive(g.Turn) && !g.sameTeam(seat, g.Turn) && len(g.Players[g.Turn].Hand) > 0 {
+		benefit += 4
+	}
+	jieJianxiong := g.hasSkill(seat, "jianxiong_jie") || g.hasSkill(seat, "jianxiong_jie2")
+	if jieJianxiong && drawable > 0 {
 		benefit += 2
 	}
-	if used := g.LastDamageCard; used != nil && (g.hasSkill(seat, "jianxiong") || g.hasSkill(seat, "jianxiong_jie")) {
+	if used := g.LastDamageCard; used != nil && (g.hasSkill(seat, "jianxiong") || jieJianxiong) {
 		if _, visible := g.PublicDiscards[used.ID]; visible {
 			benefit += 3
 		} else if used.Material != nil && slices.ContainsFunc(*used.Material, func(c card) bool {
@@ -1100,8 +1160,17 @@ func (g *room) aiWantsDamage(seat, difficulty int) bool {
 		}
 	}
 	sourceGear := len(attacker.equipment())
-	if (g.hasSkill(seat, "fankui") || g.hasSkill(seat, "fankui_jie")) && len(attacker.Hand)+sourceGear > 0 {
+	if (g.hasSkill(seat, "fankui") || g.hasSkill(seat, "fankui_jie") || g.hasSkill(seat, "fankui_jie2")) && len(attacker.Hand)+sourceGear > 0 {
 		benefit += 3 + min(sourceGear, 1)
+	}
+	if g.hasSkill(seat, "huituo") && drawable >= 2 {
+		benefit += 3
+	}
+	if g.hasSkill(seat, "zhiyu") && drawable > 0 {
+		benefit += 2
+		if len(self.Hand) <= 1 && len(attacker.Hand) > 0 {
+			benefit++
+		}
 	}
 	if g.hasSkill(seat, "ganglie") && drawable > 0 && (attacker.HP == 1 || len(attacker.Hand)+sourceGear > 0) {
 		benefit += 3

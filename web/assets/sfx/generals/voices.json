@@ -401,6 +401,16 @@
      "file": "jizhi_2.mp3",
      "line": "哼哼~"
     }
+   ],
+   "qicai": [
+    {
+     "file": "qicai_1.mp3",
+     "line": "哼~"
+    },
+    {
+     "file": "qicai_2.mp3",
+     "line": "哼哼~"
+    }
    ]
   },
   "death": [
@@ -504,6 +514,18 @@
     {
      "file": "botu_2.mp3",
      "line": "时机已到，全军出击！"
+    }
+   ],
+   "gongxin": [
+    {
+     "file": "gongxin_1.mp3",
+     "line": "洞若观火，运筹帷幄。",
+     "from": "界吕蒙"
+    },
+    {
+     "file": "gongxin_2.mp3",
+     "line": "哼，早知如此。",
+     "from": "界吕蒙"
     }
    ]
   },
@@ -5653,6 +5675,16 @@
      "file": "paiyi_2.mp3",
      "line": "艾孛傲如斯，该槛车禽收。"
     }
+   ],
+   "paiyi_jie": [
+    {
+     "file": "paiyi_jie_1.mp3",
+     "line": "群鸱环腐鼠，警鹤独高吟。"
+    },
+    {
+     "file": "paiyi_jie_2.mp3",
+     "line": "艾孛傲如斯，该槛车禽收。"
+    }
    ]
   },
   "death": [
@@ -6675,6 +6707,26 @@
      "file": "kanpo_2.mp3",
      "line": "这些小伎俩，逃不出我的眼睛。"
     }
+   ],
+   "huoji_jie": [
+    {
+     "file": "huoji_jie_1.mp3",
+     "line": "火计诱敌，江水助势。"
+    },
+    {
+     "file": "huoji_jie_2.mp3",
+     "line": "火烧赤壁，曹贼必败。"
+    }
+   ],
+   "kanpo_jie": [
+    {
+     "file": "kanpo_jie_1.mp3",
+     "line": "卧龙之才，吾也略懂。"
+    },
+    {
+     "file": "kanpo_jie_2.mp3",
+     "line": "这些小伎俩，逃不出我的眼睛。"
+    }
    ]
   },
   "death": [
@@ -7235,6 +7287,16 @@
      "file": "tiaoxin_2.mp3",
      "line": "贼将无胆，何不早降？"
     }
+   ],
+   "tiaoxin_jie": [
+    {
+     "file": "tiaoxin_jie_1.mp3",
+     "line": "今日天公作美，怎能不战而退？"
+    },
+    {
+     "file": "tiaoxin_jie_2.mp3",
+     "line": "贼将无胆，何不早降？"
+    }
    ]
   },
   "death": [
@@ -7264,6 +7326,18 @@
     {
      "file": "sp_linglong_2.mp3",
      "line": "哼~自然是多多益善咯~"
+    }
+   ],
+   "qicai": [
+    {
+     "file": "qicai_1.mp3",
+     "line": "哼~",
+     "from": "黄月英"
+    },
+    {
+     "file": "qicai_2.mp3",
+     "line": "哼哼~",
+     "from": "黄月英"
     }
    ]
   },

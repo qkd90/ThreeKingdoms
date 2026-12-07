@@ -174,8 +174,10 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 			SkipDiscard: p.SkipDiscard, YijueTurn: p.YijueTurn, TiejiTurn: p.TiejiTurn}
 		delete(g.PublicPasses, seat)
 		if g.hasSkill(seat, "huashen") {
-			g.addIncarnations(seat, 2)
-			g.changeIncarnation(seat)
+			g.drawHuashenSkills(seat, 2)
+			if spec := g.huashenChoice(seat, "换将后"); spec != nil {
+				g.askPrompt(*spec)
+			}
 		}
 		g.record(fmt.Sprintf("%s 将自己的武将更换为 %s", previousName, role.Name))
 	default:

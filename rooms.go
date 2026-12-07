@@ -241,27 +241,32 @@ func storeRoomSeats(ctx context.Context, tx *sql.Tx, game *room) error {
 	return nil
 }
 
+func (g *room) actionDelayMS() int {
+	if g.ActionDelayMS <= 0 {
+		return defaultAIDelayMS
+	}
+	return g.ActionDelayMS
+}
+
 func (g *room) save(ctx context.Context, tx *sql.Tx, command matchCommand) error {
 	now := time.Now().UnixMilli()
 	g.assignLobbyAvatars()
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
+		(SELECT ai_delay_ms FROM user_settings WHERE user_id = ?), ?)`,
+		g.ownerID(), defaultAIDelayMS).Scan(&g.ActionDelayMS); err != nil {
+		return err
+	}
+	playbackMS := int64(g.combatPaceMS) * int64(g.ActionDelayMS) / defaultAIDelayMS
 	g.FeibianDeadlineAt = 0
 	if seconds := g.feibianPlaySeconds(); seconds > 0 {
-		g.FeibianDeadlineAt = now + int64(seconds*1000+g.combatPaceMS)
+		g.FeibianDeadlineAt = now + int64(seconds*1000) + playbackMS
 	}
 	g.AINextAt = 0
 	if g.timedAISeat() >= 0 {
-		// 逐步展示电脑选将，再按房主设置的间隔结算对战行动。
-		delay := int64(650)
-		if g.Phase == playing {
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(
-				(SELECT ai_delay_ms FROM user_settings WHERE user_id = ?), ?)`,
-				g.ownerID(), defaultAIDelayMS).Scan(&delay); err != nil {
-				return err
-			}
-			if g.combatPaceMS > 0 {
-				// 让其他席位先同步并播完这次行动，再推进下一步电脑操作。
-				delay = max(delay, int64(g.combatPaceMS)+500)
-			}
+		delay := int64(g.ActionDelayMS)
+		if playbackMS > 0 {
+			// 预留一次房间同步的时间，再推进电脑操作。
+			delay = max(delay, playbackMS+500)
 		}
 		g.AINextAt = now + delay
 	}
@@ -295,9 +300,9 @@ func (s *server) currentRoom(w http.ResponseWriter, r *http.Request, account use
 	}
 	var response roomResponse
 	if game != nil {
-		etag := fmt.Sprintf(`"%s-%d-%d"`, game.Code, game.Revision, seat)
+		etag := fmt.Sprintf(`"%s-%d-%d-%d"`, game.Code, game.Revision, seat, game.actionDelayMS())
 		if skins := game.skinTag(seat); skins != "" {
-			etag = fmt.Sprintf(`"%s-%d-%d-%s"`, game.Code, game.Revision, seat, skins)
+			etag = fmt.Sprintf(`"%s-%d-%d-%d-%s"`, game.Code, game.Revision, seat, game.actionDelayMS(), skins)
 		}
 		w.Header().Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {

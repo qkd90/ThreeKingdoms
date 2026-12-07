@@ -1,7 +1,7 @@
 services:
   jiangguan:
-    container_name: jiangguan-v2.72
-    image: jiangguan:v2.72
+    container_name: jiangguan-v2.78
+    image: jiangguan:v2.78
     pull_policy: never
     environment:
       COOKIE_SECURE: "${COOKIE_SECURE:-0}"

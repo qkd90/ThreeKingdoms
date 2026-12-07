@@ -107,101 +107,103 @@ type combatCardFace struct {
 }
 
 type player struct {
-	ID               int64
-	Name             string
-	Role             string
-	Skin             string `json:"-"`
-	LobbyAvatar      int    `json:",omitempty"`
-	HP               int
-	MaxHP            int
-	Hand             []card
-	Weapon           *card `json:",omitempty"`
-	Armor            *card `json:",omitempty"`
-	HorsePlus        *card `json:",omitempty"`
-	HorseMinus       *card `json:",omitempty"`
-	Treasure         *card `json:",omitempty"`
-	Fields           []card
-	Buqu             []card
-	Delayed          []card
-	UsedSkills       []string
-	LimitedSkills    []string
-	AcquiredSkills   []string
-	WeatherTarget    int       `json:",omitempty"`
-	WeatherSkill     string    `json:",omitempty"`
-	Atlas            *mapAtlas `json:",omitempty"`
-	Incarnations     []string
-	IncarnationSkill string
-	IncarnationRole  string `json:",omitempty"`
-	FaceDown         bool
-	Chained          bool `json:",omitempty"`
-	Broken           bool
-	SlashUsed        int
-	ExtraSlash       int
-	NoStrike         bool
-	TianyiWon        bool  `json:",omitempty"`
-	YijueTurn        int   `json:",omitempty"`
-	TiejiTurn        int   `json:",omitempty"`
-	QianxiTurn       int   `json:",omitempty"`
-	QianxiRed        bool  `json:",omitempty"`
-	QimouBonus       int   `json:",omitempty"`
-	QingjianTurn     int   `json:",omitempty"`
-	QiangxiTargets   []int `json:",omitempty"`
-	Drunk            bool
-	Luoyi            bool
-	Zhaxiang         bool
-	SkipDiscard      bool
-	SkipPlay         bool
-	SkipDraw         bool
-	Jushou           bool
-	ExtraTurn        bool
-	Shuangxiong      bool
-	JudgementColor   string
-	HandGiven        int
-	SlashPlayed      bool
-	TishenHP         int
-	Rematch          bool
-	Dead             bool
-	DealtDamage      bool
-	PaoxiaoBonus     bool
-	LuoshenFree      bool  `json:",omitempty"`
-	LuoshenCards     []int `json:",omitempty"`
-	ShizhanUsed      int
-	NoSlash          bool           `json:",omitempty"`
-	SlashNoDistance  bool           `json:",omitempty"`
-	JiangchiTurn     int            `json:",omitempty"`
-	ZishouTurn       int            `json:",omitempty"`
-	YaomingTurn      int            `json:",omitempty"`
-	PojunLeft        int            `json:",omitempty"`
-	PojunCardID      int            `json:",omitempty"`
-	QuanjiLeft       int            `json:",omitempty"`
-	JingceSuits      []string       `json:",omitempty"`
-	JingceTypes      []string       `json:",omitempty"`
-	XianzhenTarget   int            `json:",omitempty"`
-	XianzhenLost     bool           `json:",omitempty"`
-	ZhichiTurn       int            `json:",omitempty"`
-	GongqiTurn       int            `json:",omitempty"`
-	Chun             []card         `json:",omitempty"`
-	Ni               []card         `json:",omitempty"`
-	QiaoshuoReady    bool           `json:",omitempty"`
-	QiaoshuoLost     bool           `json:",omitempty"`
-	SelfOnlyTurn     int            `json:",omitempty"`
-	ZhuikongNear     int            `json:",omitempty"`
-	Counters         map[string]int `json:",omitempty"`
-	ShownType        string         `json:",omitempty"`
-	LastPlaySuit     string         `json:",omitempty"`
-	LastPlayRank     int            `json:",omitempty"`
-	SidiColor        string         `json:",omitempty"`
-	JiaozhaoCard     int            `json:",omitempty"`
-	JiaozhaoKind     string         `json:",omitempty"`
-	Kuangbi          []card         `json:",omitempty"`
-	GainedThisTurn   []int          `json:",omitempty"`
-	Shu              []card         `json:",omitempty"`
-	TongboCost       []card         `json:",omitempty"`
-	Huimin           []card         `json:",omitempty"`
-	HuiminTargets    []int          `json:",omitempty"`
-	Xuan             []card         `json:",omitempty"`
-	MoshiCards       []string       `json:",omitempty"`
-	Shield           int            `json:",omitempty"`
+	ID                int64
+	Name              string
+	Role              string
+	Skin              string `json:"-"`
+	LobbyAvatar       int    `json:",omitempty"`
+	HP                int
+	MaxHP             int
+	Hand              []card
+	Weapon            *card `json:",omitempty"`
+	Armor             *card `json:",omitempty"`
+	HorsePlus         *card `json:",omitempty"`
+	HorseMinus        *card `json:",omitempty"`
+	Treasure          *card `json:",omitempty"`
+	Fields            []card
+	Buqu              []card
+	Delayed           []card
+	UsedSkills        []string
+	LimitedSkills     []string
+	AcquiredSkills    []string
+	WeatherTarget     int       `json:",omitempty"`
+	WeatherSkill      string    `json:",omitempty"`
+	Atlas             *mapAtlas `json:",omitempty"`
+	Incarnations      []string
+	IncarnationSkills []incarnationSkillCard `json:",omitempty"`
+	IncarnationSkill  string
+	IncarnationRole   string `json:",omitempty"`
+	FaceDown          bool
+	Chained           bool `json:",omitempty"`
+	Broken            bool
+	SlashUsed         int
+	ExtraSlash        int
+	NoStrike          bool
+	TianyiWon         bool  `json:",omitempty"`
+	YijueTurn         int   `json:",omitempty"`
+	TiejiTurn         int   `json:",omitempty"`
+	QianxiTurn        int   `json:",omitempty"`
+	QianxiRed         bool  `json:",omitempty"`
+	QimouBonus        int   `json:",omitempty"`
+	QingjianTurn      int   `json:",omitempty"`
+	QiangxiTargets    []int `json:",omitempty"`
+	Drunk             bool
+	DrunkBonus        int `json:",omitempty"`
+	Luoyi             bool
+	Zhaxiang          bool
+	SkipDiscard       bool
+	SkipPlay          bool
+	SkipDraw          bool
+	Jushou            bool
+	ExtraTurn         bool
+	Shuangxiong       bool
+	JudgementColor    string
+	HandGiven         int
+	SlashPlayed       bool
+	TishenHP          int
+	Rematch           bool
+	Dead              bool
+	DealtDamage       bool
+	PaoxiaoBonus      bool
+	LuoshenFree       bool  `json:",omitempty"`
+	LuoshenCards      []int `json:",omitempty"`
+	ShizhanUsed       int
+	NoSlash           bool           `json:",omitempty"`
+	SlashNoDistance   bool           `json:",omitempty"`
+	JiangchiTurn      int            `json:",omitempty"`
+	ZishouTurn        int            `json:",omitempty"`
+	YaomingTurn       int            `json:",omitempty"`
+	PojunLeft         int            `json:",omitempty"`
+	PojunCardID       int            `json:",omitempty"`
+	QuanjiLeft        int            `json:",omitempty"`
+	JingceSuits       []string       `json:",omitempty"`
+	JingceTypes       []string       `json:",omitempty"`
+	XianzhenTarget    int            `json:",omitempty"`
+	XianzhenLost      bool           `json:",omitempty"`
+	ZhichiTurn        int            `json:",omitempty"`
+	GongqiTurn        int            `json:",omitempty"`
+	Chun              []card         `json:",omitempty"`
+	Ni                []card         `json:",omitempty"`
+	QiaoshuoReady     bool           `json:",omitempty"`
+	QiaoshuoLost      bool           `json:",omitempty"`
+	SelfOnlyTurn      int            `json:",omitempty"`
+	ZhuikongNear      int            `json:",omitempty"`
+	Counters          map[string]int `json:",omitempty"`
+	ShownType         string         `json:",omitempty"`
+	LastPlaySuit      string         `json:",omitempty"`
+	LastPlayRank      int            `json:",omitempty"`
+	SidiColor         string         `json:",omitempty"`
+	JiaozhaoCard      int            `json:",omitempty"`
+	JiaozhaoKind      string         `json:",omitempty"`
+	Kuangbi           []card         `json:",omitempty"`
+	GainedThisTurn    []int          `json:",omitempty"`
+	Shu               []card         `json:",omitempty"`
+	TongboCost        []card         `json:",omitempty"`
+	Huimin            []card         `json:",omitempty"`
+	HuiminTargets     []int          `json:",omitempty"`
+	Xuan              []card         `json:",omitempty"`
+	MoshiCards        []string       `json:",omitempty"`
+	Shield            int            `json:",omitempty"`
 }
 
 func (p *player) mark(key string, value int) {
@@ -387,6 +389,7 @@ type room struct {
 	Log               []string
 	CombatEvents      []combatEvent `json:",omitempty"`
 	combatPaceMS      int
+	ActionDelayMS     int `json:",omitempty"`
 	xuanfengDepth     int
 	matchTrace        *[]matchEvent
 	AINextAt          int64 `json:",omitempty"`
@@ -841,6 +844,7 @@ func normalizeRoom(g *room) {
 	if g.Version == roomVersion {
 		// 旧存档的国色和断粮只保存了实体牌，花色可区分当时使用的锦囊。
 		for i := range g.seatCount() {
+			g.Players[i].migrateHuashenSkills()
 			for j := range g.Players[i].Delayed {
 				c := &g.Players[i].Delayed[j]
 				if isDelayedKind(c.delayedKind()) {
@@ -1208,9 +1212,6 @@ func (g *room) apply(seat int, action move) error {
 		}
 	}
 	if err == nil && g.Phase == playing && !g.Pending && g.ResumeNextTurn {
-		if g.alive(g.Turn) {
-			g.changeIncarnation(g.Turn)
-		}
 		g.startTurn(g.nextTurnSeat(g.Turn))
 		g.offerQingjian()
 	}
@@ -1258,9 +1259,6 @@ func (g *room) applyAction(seat int, action move) error {
 		}
 		self.Role = role.ID
 		self.HP, self.MaxHP = role.HP, role.HP
-		if g.hasSkill(seat, "huashen") {
-			g.addIncarnations(seat, 2)
-		}
 		g.maybeStartGame()
 		return nil
 	case "rematch":
@@ -1364,7 +1362,7 @@ func (g *room) playCard(seat int, action move) error {
 	played := g.effectiveCard(seat, original)
 	if !g.canPlay(seat, original) {
 		if played.Kind == "analeptic" {
-			if reason := g.wineBlockReason(seat); reason != "" {
+			if reason := g.wineBlockReason(seat, played); reason != "" {
 				return requestError{http.StatusConflict, reason}
 			}
 		}
@@ -1377,7 +1375,7 @@ func (g *room) playCard(seat int, action move) error {
 func (g *room) playEffectiveCard(seat int, action move, played card, payment []card) error {
 	self := &g.Players[seat]
 	if played.Kind == "analeptic" {
-		if reason := g.wineBlockReason(seat); reason != "" && !(played.ConvertedBy == "sp_zhujiu" && reason == "本回合已使用过酒") {
+		if reason := g.wineBlockReason(seat, played); reason != "" && !(played.ConvertedBy == "sp_zhujiu" && reason == "本回合已使用过酒") {
 			return requestError{http.StatusConflict, reason}
 		}
 	}
@@ -1557,6 +1555,21 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 			self.UsedSkills = append(self.UsedSkills, "qice")
 		}
 	}
+	if (played.Kind == "snatch" || played.Kind == "supply_shortage") && slices.ContainsFunc(actualTargets, func(aim int) bool {
+		return g.distance(seat, aim) > 1 && !g.xianzhenAgainst(seat, aim)
+	}) {
+		if g.hasSkill(seat, "qicai_jie") {
+			g.announceSkill(seat, "qicai_jie")
+		} else if g.hasSkill(seat, "qicai") {
+			g.announceSkill(seat, "qicai")
+		}
+	}
+	if isSlashKind(played.Kind) && len(actualTargets) > 1 && g.hasSkill(seat, "sp_shichou") {
+		g.announceSkill(seat, "sp_shichou")
+	}
+	if isTrickKind(played.Kind) && g.hasSkill(source, "sp_zhenlue") {
+		g.announceSkill(source, "sp_zhenlue")
+	}
 	g.noteUsedCard(seat, played)
 	switch played.ConvertedBy {
 	case "sp_xixiang":
@@ -1637,7 +1650,11 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 	case played.Kind == "analeptic":
 		discardPayment()
 		for _, receiver := range actualTargets {
-			g.Players[receiver].Drunk = true
+			p := &g.Players[receiver]
+			if p.Drunk && packTurnMark(g, seat, fmt.Sprintf("kuangjuan-card:%d", played.ID)) {
+				p.DrunkBonus = max(1, p.DrunkBonus) + 1
+			}
+			p.Drunk = true
 			g.record(g.battleLogName(receiver) + " 使用了酒，本回合下一张杀伤害 +1")
 		}
 		g.offerSPJinglei()
@@ -1828,13 +1845,16 @@ func (g *room) canSupplyShortage(seat, target int) bool {
 	return true
 }
 
-func (g *room) wineBlockReason(seat int) string {
+func (g *room) wineBlockReason(seat int, played ...card) string {
 	p := &g.Players[seat]
 	if p.Counters["caishi-self"] == g.TurnNumber+1 {
 		return "才识回复体力后，本回合不能对自己使用牌"
 	}
 	if reason := g.packWineBlocked(seat); reason != "" {
 		return reason
+	}
+	if len(played) > 0 && packTurnMark(g, seat, fmt.Sprintf("kuangjuan-card:%d", played[0].ID)) {
+		return ""
 	}
 	if p.Drunk || p.Counters["used:analeptic"] == g.TurnNumber+1 && !g.packWineUnlimited(seat) {
 		return "本回合已使用过酒"
@@ -1890,7 +1910,7 @@ func (g *room) playableAs(seat int, c card) string {
 				return c.Kind
 			}
 		case c.Kind == "analeptic":
-			if g.wineBlockReason(seat) == "" {
+			if g.wineBlockReason(seat, c) == "" {
 				return "analeptic"
 			}
 		case c.Kind == "peach":
@@ -2174,6 +2194,7 @@ type heroPileView struct {
 type incarnationView struct {
 	Role   string      `json:"role"`
 	Skills []skillInfo `json:"skills,omitempty"`
+	Choice string      `json:"choice,omitempty"`
 }
 
 type areaPickView struct {
@@ -2351,6 +2372,7 @@ type roomView struct {
 	DebugCards          []pileCardView `json:"debugCards,omitempty"`
 	Log                 []string       `json:"log"`
 	CombatEvents        []combatEvent  `json:"combatEvents,omitempty"`
+	ActionDelayMS       int            `json:"actionDelayMs"`
 	AIWaitMS            *int64         `json:"aiWaitMs,omitempty"`
 	PlayWaitMS          *int64         `json:"playWaitMs,omitempty"`
 }
@@ -2471,6 +2493,7 @@ func (g *room) view(seat int) *roomView {
 		EarlyPlay: yourTurn && g.DangxianPlay,
 		DeckCount: len(g.Deck), DiscardCount: len(g.Discard), Surrendered: g.Surrendered, Closed: g.Closed, Log: g.Log,
 		DebugEnabled: g.DebugEnabled, DebugPausedAt: g.DebugPausedAt, DebugEnded: g.DebugEnded,
+		ActionDelayMS: g.actionDelayMS(),
 	}
 	if canAct {
 		v.Skills = g.skillActions(seat)
@@ -2478,6 +2501,11 @@ func (g *room) view(seat int) *roomView {
 	onTable := g.Phase == playing || g.Phase == finished
 	if onTable {
 		// 化身名册只发给持有者，桌上其他席位可以看到张数。
+		for _, c := range self.IncarnationSkills {
+			if choice := c.choice(); choice != "" {
+				v.You.Incarnations = append(v.You.Incarnations, incarnationView{Role: c.Role, Skills: []skillInfo{skillCatalog[c.Skill]}, Choice: choice})
+			}
+		}
 		for _, roleID := range self.Incarnations {
 			incarnation := incarnationView{Role: roleID}
 			if role := roleByID(roleID); role != nil {
@@ -2547,7 +2575,7 @@ func (g *room) view(seat int) *roomView {
 			sv.Fields, sv.Buqu = len(p.Fields), len(p.Buqu)
 			g.showHeroPiles(i, &sv)
 			if onTable {
-				sv.IncarnationCount = len(p.Incarnations)
+				sv.IncarnationCount = len(p.Incarnations) + len(p.IncarnationSkills)
 				if i == seat {
 					sv.Skills = v.You.Skills
 				} else {
@@ -2679,7 +2707,7 @@ func (g *room) view(seat int) *roomView {
 		c = g.effectiveCard(seat, c)
 		h.Kind = c.Kind
 		if !h.Playable && yourTurn && !v.CanDraw && c.Kind == "analeptic" {
-			h.BlockedReason = g.wineBlockReason(seat)
+			h.BlockedReason = g.wineBlockReason(seat, c)
 		}
 		if h.Playable && !g.Pending {
 			switch c.Kind {

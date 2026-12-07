@@ -932,7 +932,9 @@ func init() {
 		if a.Declined || (a.Tag != "equip" && a.Amount < 2) || !g.yj1Has(a.Seat, "xuanfeng_jie") {
 			return
 		}
-		others := g.livingTargets(func(i int) bool { return i != a.Seat && g.areaCardCount(i) > 0 })
+		others := g.livingTargets(func(i int) bool {
+			return i != a.Seat && len(g.areaPickActions(a.Seat, i, "xuanfeng_jie")) > 0
+		})
 		if len(others) == 0 {
 			return
 		}
@@ -949,13 +951,19 @@ func init() {
 			if a.Declined {
 				return
 			}
-			g.announceSkill(a.Seat, "xuanfeng_jie")
-			g.record(fmt.Sprintf("%s 发动「旋风」，弃置 %d 名角色各一张牌", g.battleLogName(a.Seat), len(a.Targets)))
-			// 每名目标各弃置一张牌，可从其手牌、装备区或判定区选取；弃牌技能的通知在失去牌时补上。
+			// 回到旧询问时，目标的牌区可能已经变化。
 			steps := make([]pendingState, 0, len(a.Targets))
 			for _, target := range a.Targets {
+				if len(g.areaPickActions(a.Seat, target, "xuanfeng_jie")) == 0 {
+					continue
+				}
 				steps = append(steps, pendingState{Kind: "area-pick", Source: a.Seat, Target: a.Seat, Aim: target, Declared: "xuanfeng_jie", AreaSeed: rand.Uint64()})
 			}
+			if len(steps) == 0 {
+				return
+			}
+			g.announceSkill(a.Seat, "xuanfeng_jie")
+			g.record(fmt.Sprintf("%s 发动「旋风」，选择 %d 名角色各弃置一张牌", g.battleLogName(a.Seat), len(steps)))
 			g.PendingQueue = append(steps, g.PendingQueue...)
 		},
 		AI: func(g *room, s promptSpec) (promptAnswer, bool) {

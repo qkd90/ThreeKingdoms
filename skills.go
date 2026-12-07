@@ -401,7 +401,7 @@ func (g *room) advancePending() {
 			}
 			continue
 		}
-		if !g.alive(next.Target) || next.Kind == "area-pick" && (!g.alive(next.Aim) || g.areaCardCount(next.Aim) == 0) {
+		if !g.alive(next.Target) || next.Kind == "area-pick" && len(g.areaPickActions(next.Source, next.Aim, next.Declared)) == 0 {
 			continue
 		}
 		g.setPending(next)
@@ -1006,9 +1006,10 @@ func (g *room) startAttack(source, target int, used *card, extra ...int) {
 	damage := 1
 	g.LastSlashDrunk = attacker.Drunk
 	if attacker.Drunk {
-		damage++
-		attacker.Drunk = false
-		g.record(attacker.battleLogName() + " 的酒使此杀伤害 +1")
+		bonus := max(1, attacker.DrunkBonus)
+		damage += bonus
+		attacker.Drunk, attacker.DrunkBonus = false, 0
+		g.record(fmt.Sprintf("%s 的酒使此杀伤害 +%d", attacker.battleLogName(), bonus))
 	}
 	if attacker.Luoyi {
 		damage++
@@ -1739,10 +1740,6 @@ func (g *room) finishDamage(step pendingState) {
 		if g.packDamagePoint(step, point, beforeRetaliation) {
 			return
 		}
-		if beforeRetaliation && g.hasSkill(target, "xinsheng") {
-			g.announceSkill(target, "xinsheng")
-			g.addIncarnations(target, 1)
-		}
 		if beforeRetaliation && (g.hasSkill(target, "fankui_jie") || point == 0 && g.hasSkill(target, "fankui")) && source != target && g.alive(source) {
 			if g.steal(target, source) {
 				feedback := "fankui"
@@ -1798,17 +1795,21 @@ func (g *room) finishDamage(step pendingState) {
 			}
 		}
 		if source >= 0 && source != target && g.alive(source) && g.alive(target) {
-			if g.hasSkill(source, "wangxi") {
-				g.announceSkill(source, "wangxi")
-				g.record(fmt.Sprintf("%s 发动「忘隙」，与 %s 各摸一张牌", g.battleLogName(source), p.battleLogName()))
-				g.draw(source, 1)
-				g.draw(target, 1)
-			}
-			if g.hasSkill(target, "wangxi") {
-				g.announceSkill(target, "wangxi")
-				g.record(fmt.Sprintf("%s 发动「忘隙」，与 %s 各摸一张牌", p.battleLogName(), g.battleLogName(source)))
-				g.draw(target, 1)
-				g.draw(source, 1)
+			for _, pair := range [][2]int{{source, target}, {target, source}} {
+				owner, other := pair[0], pair[1]
+				if !g.hasSkill(owner, "wangxi") {
+					continue
+				}
+				if g.isComputer(owner) {
+					drawable := len(g.Deck) + len(g.Discard)
+					if drawable == 0 || drawable > 1 && !g.sameTeam(owner, other) && g.aiCardNeed(owner) < g.aiCardNeed(other)+.65 {
+						continue
+					}
+				}
+				g.announceSkill(owner, "wangxi")
+				g.record(fmt.Sprintf("%s 发动「忘隙」，与 %s 各摸一张牌", g.battleLogName(owner), g.battleLogName(other)))
+				g.draw(owner, 1)
+				g.draw(other, 1)
 			}
 		}
 	}
@@ -2286,16 +2287,19 @@ func (g *room) removeAreaCard(seat int, c card) bool {
 	return false
 }
 
-func (g *room) areaPickActions(target int) []skillAction {
+func (g *room) areaPickActions(source, target int, kind string) []skillAction {
+	if !g.alive(target) {
+		return nil
+	}
 	p := &g.Players[target]
 	var options []skillAction
 	if len(p.Hand) > 0 {
 		options = append(options, skillAction{ID: "area-pick", Choice: "hand", Name: "手牌 · 随机一张"})
 	}
-	equip, delayed := areaPickPublicZones(g.PendingDeclared)
+	equip, delayed := areaPickPublicZones(kind)
 	if equip {
 		for _, c := range p.equipment() {
-			if areaPickDiscards(g.PendingDeclared) && g.discardProtected(g.PendingSource, target, c) {
+			if areaPickDiscards(kind) && g.discardProtected(source, target, c) {
 				continue
 			}
 			options = append(options, skillAction{ID: "area-pick", Choice: strconv.Itoa(c.ID), Name: "装备区 · " + cardByID(c.Kind).Name})

@@ -193,7 +193,36 @@ func init() {
 			return
 		}
 	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
-		return promptAnswer{Option: s.Options[0], Targets: []int{s.Seat}}.base(s), true
+		answer := promptAnswer{}.base(s)
+		best := -10.0
+		for _, target := range g.aiSupplyTargets(s.Seat, s.Eligible) {
+			p := &g.Players[target]
+			for _, info := range cards {
+				if !slices.Contains(s.Options, info.Name) {
+					continue
+				}
+				slot := p.slot(info.ID)
+				if slot == nil {
+					continue
+				}
+				score := g.aiCardNeed(target)
+				if *slot == nil {
+					score += 3
+				} else if (*slot).Kind == "forge_case" && info.ID != "forge_case" {
+					score -= 4
+				}
+				if info.ID == "forge_case" && !p.FaceDown && !p.hasDelayed("supply_shortage") {
+					score += 2
+				}
+				if info.Type == typeArmor && p.HP <= 2 {
+					score++
+				}
+				if score > best {
+					best, answer.Option, answer.Targets = score, info.Name, []int{target}
+				}
+			}
+		}
+		return answer, len(answer.Targets) > 0
 	}})
 	packOn("turn-end", "shengong-draw", func(g *room, _ int) []promptSpec {
 		var specs []promptSpec

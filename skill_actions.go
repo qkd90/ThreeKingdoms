@@ -270,7 +270,7 @@ func (g *room) skillActions(seat int) []skillAction {
 			}
 		}
 		if seat == g.PendingTarget && g.PendingKind == "area-pick" {
-			return g.areaPickActions(g.PendingAim)
+			return g.areaPickActions(g.PendingSource, g.PendingAim, g.PendingDeclared)
 		}
 		if seat == g.PendingTarget && g.PendingKind == "jushou-offer" && g.hasSkill(seat, "jushou") {
 			actions = append(actions, actionFor("jushou", "", 0, ""))
@@ -1583,7 +1583,7 @@ func (g *room) useSkill(seat int, action move) error {
 		fallen := g.Players[target]
 		g.Players[target] = player{ID: fallen.ID, Name: fallen.Name, Role: fallen.Role, HP: min(2, fallen.MaxHP), MaxHP: fallen.MaxHP,
 			LimitedSkills: fallen.LimitedSkills, AcquiredSkills: fallen.AcquiredSkills, Incarnations: fallen.Incarnations,
-			IncarnationSkill: fallen.IncarnationSkill, Broken: fallen.Broken}
+			IncarnationSkills: fallen.IncarnationSkills, IncarnationSkill: fallen.IncarnationSkill, Broken: fallen.Broken}
 		g.draw(target, 2)
 		g.record(fallen.battleLogName() + " 返回虎牢关牌桌")
 	case "fenwei":

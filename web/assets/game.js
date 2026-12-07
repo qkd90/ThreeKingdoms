@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 const roomsPath = "/api/room";
+const huashenPrompt = "huashen-select";
 const offlineMessage = "与服务器的连接中断，正在重试。";
 const inviteCode = new URL(location.href).searchParams.get("room");
 if (/^[A-Z2-9]{6}$/i.test(inviteCode ?? "")) $("join-code").value = inviteCode.toUpperCase();
@@ -27,6 +28,7 @@ let debugHeroError = "";
 let debugHeroRequest = 0;
 let adminOpen = false;
 let adminTab = "heroes";
+let adminHeroPack = "all";
 let adminUsers = [];
 let adminDisabledHeroes = null;
 let adminHeroesLoading = false;
@@ -83,7 +85,9 @@ const responseTitles = {
 let noticeTimer;
 let calloutTimer;
 let heroTipHideTimer;
-let combatTimer = 0;
+const normalActionDelayMS = 2600;
+let activeCombat = null;
+let combatScale = 1;
 let activeAutoPass = null;
 const cardFlights = [];
 
@@ -110,10 +114,9 @@ function skillDisplayName(id) {
 }
 
 function skinURL(role, skin) {
-  if (role.mediaPending && !role.artRole && !skin) return "";
-  const portrait = role.artRole || role.id;
-  if (skin) return `/assets/skins/${portrait}-${skin}.jpg`;
-  return `/assets/generals/${portrait}.jpg`;
+  if (skin) return `/assets/skins/${role.artRole || role.id}-${skin}.jpg`;
+  const portrait = role.portraitRole || role.artRole || (role.mediaPending ? "" : role.id);
+  return portrait ? `/assets/generals/${portrait}.jpg` : "";
 }
 
 function heroPortrait(role, battle = false, skin = "") {
@@ -199,7 +202,20 @@ function skinSignature(state) {
 }
 
 function playingEffects() {
-  return Boolean(combatTimer || combatQueue.length);
+  return Boolean(activeCombat || combatQueue.length);
+}
+
+function actionTimeScale(delay = room?.actionDelayMs ?? profile?.aiDelayMs ?? normalActionDelayMS) {
+  return delay / normalActionDelayMS;
+}
+
+function combatTime(ms) {
+  return ms * combatScale;
+}
+
+function setCombatScale(scale = actionTimeScale()) {
+  combatScale = scale;
+  document.documentElement.style.setProperty("--combat-time-scale", scale);
 }
 
 function setRoom(next, tag = "", handOrigin = null) {
@@ -209,7 +225,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   roomTag = tag;
   if (profile && next?.isHost && !next.closed) profile.debugEnabled = Boolean(next.debugEnabled);
   if (previous && next && previous.code === next.code && previous.revision === next.revision
-    && skinSignature(previous) === skinSignature(next)) return;
+    && previous.actionDelayMs === next.actionDelayMs && skinSignature(previous) === skinSignature(next)) return;
   const hasBoard = next?.phase === "playing" || next?.phase === "finished";
   const hadBoard = previous?.phase === "playing" || previous?.phase === "finished";
   const enteringBoard = hasBoard && (!hadBoard || previous.code !== next.code);
@@ -240,17 +256,18 @@ function setRoom(next, tag = "", handOrigin = null) {
   if (pileDialog.open && (!hasBoard || previous?.code !== next.code)) pileDialog.close();
   const incarnationDialog = $("incarnation-dialog");
   if (incarnationDialog.open) {
-    if (!hasBoard || previous?.code !== next.code) incarnationDialog.close();
+    if (!hasBoard || previous?.code !== next.code ||
+      (incarnationDialog.dataset.selecting === "true" && (!next.responding || next.pendingDeclared !== huashenPrompt))) incarnationDialog.close();
     else showIncarnationDialog();
   }
   const events = next?.combatEvents ?? [];
   const freshStart = previous?.phase === "choosing" && previous.code === next?.code;
   if (!hasBoard || enteringBoard) {
-    clearTimeout(combatTimer);
-    combatTimer = 0;
+    clearTimeout(activeCombat?.timer);
+    stopCombatSound();
+    activeCombat = null;
     activeAutoPass = null;
     combatQueue.length = 0;
-    stopGeneralVoices();
     for (const flight of cardFlights.splice(0)) flight.cancel();
     $("combat-fx").replaceChildren();
     showCallout("");
@@ -272,6 +289,7 @@ function setRoom(next, tag = "", handOrigin = null) {
       if (fromHand) handOrigin = null;
     }
   }
+  if (!activeCombat) setCombatScale();
   render();
 }
 
@@ -960,7 +978,7 @@ function buildSeat(info) {
     chip.dataset.pile = "incarnation";
     if (canInspect) {
       chip.type = "button";
-      chip.setAttribute("aria-label", `查看 ${info.incarnationCount} 张化身牌`);
+      chip.setAttribute("aria-label", info.role === "zuoci" ? `查看 ${info.incarnationCount} 项化身技能` : `查看 ${info.incarnationCount} 张化身牌`);
       chip.setAttribute("aria-haspopup", "dialog");
       chip.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -1237,23 +1255,24 @@ function syncMusic() {
   if (musicTrack.paused) void musicTrack.play().catch(() => {});
 }
 
-function sfxTone(ctx, { type = "sine", from, to = from, duration, delay = 0, gain = 0.16 }) {
+function sfxTone(ctx, scale, { type = "sine", from, to = from, duration, delay = 0, gain = 0.16 }) {
   const osc = ctx.createOscillator();
   const amp = ctx.createGain();
-  const start = ctx.currentTime + delay;
+  const start = ctx.currentTime + delay * scale;
+  const end = start + duration * scale;
   osc.type = type;
   osc.frequency.setValueAtTime(from, start);
-  if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, start + duration);
+  if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, end);
   amp.gain.setValueAtTime(0.0001, start);
-  amp.gain.exponentialRampToValueAtTime(gain, start + 0.012);
-  amp.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  amp.gain.exponentialRampToValueAtTime(gain, start + 0.012 * scale);
+  amp.gain.exponentialRampToValueAtTime(0.0001, end);
   osc.connect(amp).connect(sfxMaster);
   osc.start(start);
-  osc.stop(start + duration + 0.03);
+  osc.stop(end + 0.03 * scale);
 }
 
-function sfxNoise(ctx, { duration, delay = 0, gain = 0.18, highpass = 1200 }) {
-  const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
+function sfxNoise(ctx, scale, { duration, delay = 0, gain = 0.18, highpass = 1200 }) {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * duration * scale));
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
@@ -1265,28 +1284,28 @@ function sfxNoise(ctx, { duration, delay = 0, gain = 0.18, highpass = 1200 }) {
   const amp = ctx.createGain();
   amp.gain.value = gain;
   source.connect(filter).connect(amp).connect(sfxMaster);
-  source.start(ctx.currentTime + delay);
+  source.start(ctx.currentTime + delay * scale);
 }
 
 const sfxVoices = {
-  slash(ctx) {
-    sfxNoise(ctx, { duration: 0.16, gain: 0.22, highpass: 1400 });
-    sfxTone(ctx, { type: "sawtooth", from: 520, to: 170, duration: 0.16, gain: 0.1 });
+  slash(ctx, scale) {
+    sfxNoise(ctx, scale, { duration: 0.16, gain: 0.22, highpass: 1400 });
+    sfxTone(ctx, scale, { type: "sawtooth", from: 520, to: 170, duration: 0.16, gain: 0.1 });
   },
-  jink(ctx) {
-    sfxTone(ctx, { type: "triangle", from: 880, to: 1320, duration: 0.12, gain: 0.14 });
+  jink(ctx, scale) {
+    sfxTone(ctx, scale, { type: "triangle", from: 880, to: 1320, duration: 0.12, gain: 0.14 });
   },
-  peach(ctx) {
-    sfxTone(ctx, { from: 523, to: 784, duration: 0.18, gain: 0.14 });
-    sfxTone(ctx, { from: 784, to: 1046, duration: 0.2, delay: 0.12, gain: 0.12 });
+  peach(ctx, scale) {
+    sfxTone(ctx, scale, { from: 523, to: 784, duration: 0.18, gain: 0.14 });
+    sfxTone(ctx, scale, { from: 784, to: 1046, duration: 0.2, delay: 0.12, gain: 0.12 });
   },
-  equip(ctx) {
-    sfxTone(ctx, { type: "square", from: 240, to: 190, duration: 0.08, gain: 0.08 });
-    sfxNoise(ctx, { duration: 0.08, delay: 0.02, gain: 0.1, highpass: 2600 });
+  equip(ctx, scale) {
+    sfxTone(ctx, scale, { type: "square", from: 240, to: 190, duration: 0.08, gain: 0.08 });
+    sfxNoise(ctx, scale, { duration: 0.08, delay: 0.02, gain: 0.1, highpass: 2600 });
   },
-  trick(ctx) {
-    sfxTone(ctx, { type: "triangle", from: 440, duration: 0.14, gain: 0.12 });
-    sfxTone(ctx, { type: "triangle", from: 660, duration: 0.18, delay: 0.1, gain: 0.12 });
+  trick(ctx, scale) {
+    sfxTone(ctx, scale, { type: "triangle", from: 440, duration: 0.14, gain: 0.12 });
+    sfxTone(ctx, scale, { type: "triangle", from: 660, duration: 0.18, delay: 0.1, gain: 0.12 });
   }
 };
 
@@ -1301,56 +1320,44 @@ const cardSoundRoot = "/assets/sfx/cards/";
 const sfxClips = new Map();
 const sfxMissing = new Set();
 const generalVoiceRoot = "/assets/sfx/generals/";
-const generalVoiceQueue = [];
 let generalVoiceCatalog = null;
-let generalVoiceClip = null;
-let generalVoiceGeneration = 0;
 
-function stopGeneralVoices() {
-  generalVoiceGeneration++;
-  generalVoiceQueue.length = 0;
-  generalVoiceClip?.pause();
-  generalVoiceClip = null;
+function stopCombatSound() {
+  if (!activeCombat?.clip) return;
+  activeCombat.clip.pause();
+  activeCombat.clip = null;
 }
 
-function playNextGeneralVoice() {
-  if (generalVoiceClip || !generalVoiceQueue.length) return;
-  // 同一时间只播一条武将语音，牌桌动画继续推进。
-  for (const clip of sfxClips.values()) clip.pause();
-  const clip = new Audio(generalVoiceQueue.shift());
-  generalVoiceClip = clip;
-  clip.volume = sfxPrefs.volume;
-  const finish = () => {
-    if (generalVoiceClip !== clip) return;
-    generalVoiceClip = null;
-    playNextGeneralVoice();
-  };
-  clip.addEventListener("ended", finish, { once: true });
-  clip.addEventListener("error", finish, { once: true });
-  void clip.play()?.catch(finish);
-}
-
-async function playGeneralVoice(role, skill, fallbackCard, gender) {
-  if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
-  const generation = generalVoiceGeneration;
+function prepareCombatCue(event) {
+  if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return null;
+  const card = !event.type || event.type === "area" ? cards.get(event.card) : null;
+  const kind = card ? (equipTypes.has(card.type) ? "equip" : card.id) : "";
+  const voice = event.voiceRole && (card || event.type === "skill" || event.type === "defeat");
+  if (!kind && !voice) return null;
+  const source = room?.seats?.find((seat) => seat.seat === seatOf(event.source));
+  const role = (!source?.broken && source?.incarnationRole) || source?.role;
+  const gender = event.voiceGender ?? roles.get(role)?.gender;
+  if (!voice) return { kind, clip: cardSoundClip(kind, gender) };
   generalVoiceCatalog ??= fetch(`${generalVoiceRoot}voices.json`, { cache: "no-cache" })
     .then((response) => response.ok ? response.json() : null)
     .catch(() => null);
-  const catalog = await generalVoiceCatalog;
-  if (generation !== generalVoiceGeneration || document.hidden) return;
-  const speaker = catalog?.[role] ? role : roles.get(role)?.artRole;
-  const voice = catalog?.[speaker];
-  const clips = skill === "death" ? voice?.death : voice?.skills?.[skill];
-  const file = clips?.length ? clips[Math.floor(Math.random() * clips.length)]?.file : "";
-  if (file && /^[\w-]+\.mp3$/i.test(file) && /^[\w-]+$/.test(speaker)) {
-    generalVoiceQueue.push(`${generalVoiceRoot}${speaker}/${file}`);
-    playNextGeneralVoice();
-  } else if (fallbackCard) {
-    playSfx(fallbackCard, gender);
-  }
+  const clip = generalVoiceCatalog.then((catalog) => {
+    const speaker = catalog?.[event.voiceRole] ? event.voiceRole : roles.get(event.voiceRole)?.artRole;
+    const recording = catalog?.[speaker];
+    const clips = event.type === "defeat" ? recording?.death : recording?.skills?.[event.skill];
+    const file = clips?.length ? clips[Math.floor(Math.random() * clips.length)]?.file : "";
+    if (!/^[\w-]+\.mp3$/i.test(file) || !/^[\w-]+$/.test(speaker ?? "")) return cardSoundClip(kind, gender);
+    return new Audio(`${generalVoiceRoot}${speaker}/${file}`);
+  });
+  return { kind, clip };
 }
 
-function playSfxClip(source) {
+function cardSoundClip(kind, gender) {
+  let source = "";
+  if (kind === "equip") source = "/assets/sfx/equip.mp3";
+  else if (kind === "peach") source = `${cardSoundRoot}peach.ogg`;
+  else if ((gender === "male" || gender === "female") && spokenCards.has(kind)) source = `${cardSoundRoot}${gender}/${kind}.ogg`;
+  if (!source || sfxMissing.has(source)) return null;
   let clip = sfxClips.get(source);
   if (!clip) {
     clip = new Audio(source);
@@ -1358,25 +1365,38 @@ function playSfxClip(source) {
     clip.addEventListener("error", () => sfxMissing.add(source), { once: true });
     sfxClips.set(source, clip);
   }
-  clip.volume = sfxPrefs.volume;
-  clip.currentTime = 0;
-  const started = clip.play();
-  if (started) started.catch(() => {});
+  return clip;
 }
 
-function playSfx(kind, gender) {
-  if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
-  let source = "";
-  if (kind === "equip") source = "/assets/sfx/equip.mp3";
-  else if (kind === "peach") source = `${cardSoundRoot}peach.ogg`;
-  else if ((gender === "male" || gender === "female") && spokenCards.has(kind)) source = `${cardSoundRoot}${gender}/${kind}.ogg`;
-  if (!generalVoiceClip && source && !sfxMissing.has(source)) {
-    playSfxClip(source);
-    return;
+async function playSoundClip(clip, scale) {
+  try {
+    clip.volume = sfxPrefs.volume;
+    clip.playbackRate = 1 / scale;
+    clip.currentTime = 0;
+    await clip.play();
+    return true;
+  } catch {
+    return false;
   }
+}
+
+function playSynth(kind, scale) {
   const ctx = sfxAudio();
-  if (!ctx) return;
-  (sfxVoices[kind] ?? sfxVoices.trick)(ctx);
+  // 未解锁时不排入合成音，避免恢复声音后补播已经结束的动作。
+  if (ctx?.state === "running") (sfxVoices[kind] ?? sfxVoices.trick)(ctx, scale);
+}
+
+function playSfx(kind, gender, scale = actionTimeScale()) {
+  if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
+  const clip = cardSoundClip(kind, gender);
+  if (clip) void playSoundClip(clip, scale);
+  else playSynth(kind, scale);
+}
+
+function waitForSound(promise, deadline) {
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, Math.max(0, deadline - performance.now()), null); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 // 浏览器要求先有用户操作才能出声，首次交互时解锁音频。
@@ -1551,8 +1571,13 @@ function showIncarnationDialog() {
   hideHeroTip();
   const activeSkill = skills?.find((skill) => skill.id === incarnationSkill);
   const activeRole = room.seats.find((seat) => seat.isYou)?.incarnationRole;
-  $("incarnation-heading").textContent = `${roles.get(role)?.name ?? "你的"}化身 · ${incarnations.length} 张`;
-  $("incarnation-current").textContent = activeSkill ? `当前获得 · ${activeSkill.name}` : incarnationSkill ? "当前化身技能暂时失效" : "当前尚未获得化身技能";
+  const selecting = room.responding && room.pendingKind === "prompt" && room.pendingDeclared === huashenPrompt;
+  dialog.dataset.selecting = String(selecting);
+  if (selecting) dialog.dataset.prompt = `${room.code}:${room.revision}`;
+  $("incarnation-heading").textContent = selecting ? "选择化身技能" :
+    `${roles.get(role)?.name ?? "你的"}化身 · ${incarnations.length} ${role === "zuoci" ? "项" : "张"}`;
+  const currentText = activeSkill ? `当前生效 · ${activeSkill.name}` : incarnationSkill ? "当前化身技能暂时失效" : "当前尚未选用化身技能";
+  $("incarnation-current").textContent = selecting ? `${room.promptText} ${currentText}` : currentText;
   const list = $("incarnation-list");
   const scroll = dialog.open ? list.scrollTop : 0;
   list.replaceChildren();
@@ -1560,6 +1585,27 @@ function showIncarnationDialog() {
     const general = roles.get(incarnation.role);
     const entry = element("section", "incarnation-entry");
     const detail = element("div", "incarnation-detail");
+    if (incarnation.choice) {
+      const [skill] = incarnation.skills;
+      entry.classList.add("incarnation-ability");
+      detail.append(element("h3", "", skill.name + (activeSkill?.id === skill.id ? " · 生效中" : "")),
+        element("p", "incarnation-source", `来源 · ${general?.name ?? "武将资料暂缺"}`), element("p", "", skill.text));
+      entry.append(detail);
+      const option = selecting && room.skills?.find((item) => item.id === "prompt" && item.choice === incarnation.choice);
+      if (option) {
+        const button = element("button", "pill", "选用");
+        button.type = "button";
+        button.setAttribute("aria-label", `选用${skill.name}（${general?.name ?? "武将资料暂缺"}）`);
+        button.addEventListener("click", () => {
+          if (busy || playingEffects()) return;
+          dialog.close();
+          sendSkill(option, []);
+        });
+        entry.append(button);
+      }
+      list.append(entry);
+      continue;
+    }
     const current = activeRole === incarnation.role;
     detail.append(element("h3", "", `${general?.name ?? "武将资料暂缺"}${current ? " · 当前化身" : ""}`));
     if (incarnation.skills?.length) {
@@ -1680,7 +1726,7 @@ function flyGraceCard(picked, target, duration) {
     { transform: "none", opacity: 1 },
     { transform: `translate(${dx * .52}px, ${dy * .52 - 18}px) rotate(-6deg) scale(1.08)`, opacity: 1, offset: .54 },
     { transform: `translate(${dx}px, ${dy}px) scale(.52)`, opacity: 0 }
-  ], { duration, easing: "cubic-bezier(.28,.2,.24,1)", fill: "forwards" });
+  ], { duration: combatTime(duration), easing: "cubic-bezier(.28,.2,.24,1)", fill: "forwards" });
   cardFlights.push(flight);
   flight.onfinish = () => face.remove();
 }
@@ -1696,7 +1742,7 @@ function flyToCenter(origin) {
       { transform: `translate(${dx}px, ${dy}px) rotate(-14deg) scale(.55)`, opacity: .25 },
       { transform: "translateY(-5px) rotate(3deg) scale(1.06)", opacity: 1, offset: .82 },
       { transform: "none", opacity: 1 }
-    ], { duration: 620, delay: Math.min(i, 7) * 36, easing: "cubic-bezier(.18,.71,.33,1)", fill: "backwards" }));
+    ], { duration: combatTime(620), delay: combatTime(Math.min(i, 7) * 36), easing: "cubic-bezier(.18,.71,.33,1)", fill: "backwards" }));
   }
 }
 
@@ -1711,7 +1757,7 @@ function showCallout(message, detail = "", hold = 1850) {
   callout.replaceChildren(element("strong", "", message));
   if (detail) callout.append(element("span", "combat-callout-detail", detail));
   callout.classList.add("show");
-  calloutTimer = setTimeout(() => callout.classList.remove("show"), hold);
+  calloutTimer = setTimeout(() => callout.classList.remove("show"), combatTime(hold));
 }
 
 function markCombatSeat(seat, label, tone, origin = null, delay = 0) {
@@ -1728,7 +1774,7 @@ function markCombatSeat(seat, label, tone, origin = null, delay = 0) {
   marker.style.top = `${rect.top - bounds.top}px`;
   marker.style.width = `${rect.width}px`;
   marker.style.height = `${rect.height}px`;
-  marker.style.setProperty("--fx-delay", `${reducedMotion.matches ? 0 : delay}ms`);
+  marker.style.setProperty("--fx-delay", `${reducedMotion.matches ? 0 : combatTime(delay)}ms`);
   marker.append(element("b", "combat-marker-label", label));
   if (origin && !reducedMotion.matches) {
     const fromX = origin.left + origin.width / 2 - bounds.left;
@@ -1738,13 +1784,13 @@ function markCombatSeat(seat, label, tone, origin = null, delay = 0) {
     ray.style.top = `${fromY}px`;
     ray.style.width = `${Math.hypot(x - fromX, y - fromY)}px`;
     ray.style.transform = `rotate(${Math.atan2(y - fromY, x - fromX)}rad)`;
-    ray.style.setProperty("--fx-delay", `${delay}ms`);
+    ray.style.setProperty("--fx-delay", `${combatTime(delay)}ms`);
     fx.append(ray);
   }
   fx.append(marker);
 }
 
-function showSkillFx(seat, skillName) {
+function showSkillFx(seat, skillName, duration) {
   const node = seatNode(seat)?.querySelector(".seat-card:not(.face-down)");
   const fx = $("combat-fx");
   if (!node || !fx || !skillName) return;
@@ -1761,6 +1807,8 @@ function showSkillFx(seat, skillName) {
   const ring = element("span", "skill-fx-ring");
   ring.style.left = `${x}px`;
   ring.style.top = `${y}px`;
+  glow.style.setProperty("--skill-fx-time", `${duration}ms`);
+  ring.style.setProperty("--skill-fx-time", `${duration}ms`);
   const plate = element("div", "skill-fx");
   plate.style.left = `${x}px`;
   plate.style.top = `${y}px`;
@@ -1802,16 +1850,42 @@ function flyCombatCards(from, to, count, duration) {
       { transform: fromDeck ? "translateY(-7px) scale(.9) rotate(-8deg)" : "scale(1) rotate(0deg)", opacity: 1, offset: .15 },
       { transform: `translate(${dx * .55}px, ${dy * .55 - 14}px) rotate(9deg)`, opacity: 1, offset: .62 },
       { transform: `translate(${dx}px, ${dy}px) scale(.45) rotate(17deg)`, opacity: 0 }
-    ], { duration: travel, delay: i * interval, easing: "ease-in-out", fill: fromDeck ? "forwards" : "both" });
+    ], { duration: combatTime(travel), delay: combatTime(i * interval), easing: "ease-in-out", fill: fromDeck ? "forwards" : "both" });
   }
 }
 
-function animateCombat() {
-  const { event, handOrigin } = combatQueue.shift();
+async function animateCombat() {
+  const queued = combatQueue.shift();
+  const { event, handOrigin } = queued;
+  const playback = { timer: 0, clip: null };
+  activeCombat = playback;
+  const cue = queued.cue ?? prepareCombatCue(event);
+  const next = combatQueue[0];
+  if (next) next.cue ??= prepareCombatCue(next.event);
+  const deadline = performance.now() + 250;
+  const clip = cue?.clip ? await waitForSound(cue.clip, deadline) : null;
+  if (activeCombat !== playback) return;
+
+  // 一段结算用同一个倍率。语音和动画一起开始，换段后才采用新的房间速度。
+  const scale = actionTimeScale();
+  if (sfxPrefs.enabled && sfxPrefs.volume > 0 && !settingsOpen && !adminOpen && !document.hidden) {
+    if (clip) {
+      for (const sound of sfxClips.values()) if (!sound.paused) sound.pause();
+      playback.clip = clip;
+      const started = await waitForSound(playSoundClip(clip, scale), deadline);
+      if (activeCombat !== playback) return;
+      if (!started) stopCombatSound();
+    }
+    if (!playback.clip && cue?.kind && sfxPrefs.enabled && sfxPrefs.volume > 0 && !settingsOpen && !adminOpen && !document.hidden) {
+      playSynth(cue.kind, scale);
+    }
+  }
+  setCombatScale(scale);
+  const voiceMS = Number.isFinite(playback.clip?.duration) ? playback.clip.duration * 1000 + 60 : 0;
+  const duration = Math.max(event.durationMs ?? 1850, voiceMS);
   const previousAutoPass = activeAutoPass;
   activeAutoPass = event.type === "auto-pass" ? event : null;
   if (Number.isFinite(event.hp) || event.type === "defeat") renderSeats();
-  const duration = event.durationMs ?? 1850;
   const src = seatOf(event.source);
   const dst = seatOf(event.target);
   const targets = (event.targets ?? (event.type === "area" || dst < 0 ? [] : [event.target])).map(seatOf);
@@ -1927,7 +2001,6 @@ function animateCombat() {
       break;
     case "defeat":
       message = `${targetName} 阵亡`;
-      if (event.voiceRole) void playGeneralVoice(event.voiceRole, "death");
       markCombatSeat(dst, "阵亡", "damage");
       break;
     case "auto-pass":
@@ -1992,8 +2065,7 @@ function animateCombat() {
       break;
     case "skill":
       message = `${sourceName} 发动${sourceSkill}`;
-      if (event.voiceRole) void playGeneralVoice(event.voiceRole, event.skill);
-      showSkillFx(src, skill);
+      showSkillFx(src, skill, duration);
       break;
     default: {
       const declaration = event.type === "declare";
@@ -2016,14 +2088,6 @@ function animateCombat() {
         renderPlayedCards(event, { quiet: true });
         if (!calm && (handOrigin || sourceCard)) flyToCenter(handOrigin ?? tableRect(sourceCard));
       }
-      if (card && !declaration) {
-        const kind = equip ? "equip" : card.id;
-        const sourceSeat = room?.seats?.find((seat) => seat.seat === src);
-        const effectiveRole = (!sourceSeat?.broken && sourceSeat?.incarnationRole) || sourceSeat?.role;
-        const gender = event.voiceGender ?? roles.get(effectiveRole)?.gender;
-        if (event.voiceRole) void playGeneralVoice(event.voiceRole, event.skill, kind, gender);
-        else playSfx(kind, gender);
-      }
       if (defensive || declaration) {
         markCombatSeat(src, declaration ? "声明" : "响应", tone, null, 260);
       } else {
@@ -2043,7 +2107,7 @@ function animateCombat() {
             const strike = element("span", `combat-slash fx-${fxKeyFor(card)}`);
             strike.style.left = `${rect.left + rect.width / 2 - bounds.left}px`;
             strike.style.top = `${rect.top + rect.height / 2 - bounds.top}px`;
-            strike.style.setProperty("--fx-delay", `${delay}ms`);
+            strike.style.setProperty("--fx-delay", `${combatTime(delay)}ms`);
             strike.append(element("span", "combat-glyph", cardName.slice(0, 1)));
             fx.append(strike);
           }
@@ -2054,16 +2118,18 @@ function animateCombat() {
   }
 
   showCallout(message, detail, duration + 350);
-  combatTimer = setTimeout(() => {
-    combatTimer = 0;
+  playback.timer = setTimeout(() => {
+    stopCombatSound();
+    activeCombat = null;
     fx.replaceChildren();
-    if (combatQueue.length && !settingsOpen && !adminOpen && !document.hidden) animateCombat();
+    if (combatQueue.length && !settingsOpen && !adminOpen && !document.hidden) void animateCombat();
     else {
       activeAutoPass = null;
+      setCombatScale();
       render();
       void syncRoom();
     }
-  }, duration);
+  }, combatTime(duration));
   if (activeAutoPass || previousAutoPass) renderMatch();
 }
 
@@ -2413,6 +2479,7 @@ function renderMatch() {
   const active = room.phase === "playing" && room.yourTurn && !room.pending && !room.you.dead && !activeAutoPass && !graceResolving;
   const responding = !done && room.responding && !room.autoPass && !activeAutoPass;
   const selectingNi = responding && room.pendingDeclared === "xiansi-slash";
+  const selectingIncarnation = responding && room.pendingKind === "prompt" && room.pendingDeclared === huashenPrompt;
   const choosingDirection = Boolean(areaMove);
   const fireChoice = responding && room.pendingKind === "prompt" ? fireAttackChoices.get(room.pendingDeclared) : "";
   const haoshiGiving = responding && room.pendingDeclared === "haoshi-give";
@@ -2439,8 +2506,16 @@ function renderMatch() {
   const ownSkills = room.you.skills ?? [];
   const listedSkills = new Set();
   const availableSkills = !discarding && !done && !choosingDirection && !room.autoPass && !activeAutoPass && !graceResolving ? room.skills ?? [] : [];
+  if (selectingIncarnation) {
+    const button = element("button", "skill-btn", "选择化身技能");
+    button.type = "button";
+    button.disabled = actionsLocked;
+    button.addEventListener("click", showIncarnationDialog);
+    skillArea.append(button);
+    listedSkills.add("huashen");
+  }
   for (const skill of availableSkills) {
-    if ((room.areaPick && skill.id === "area-pick") || ((fireChoice || selectingNi) && skill.id === "prompt")) continue;
+    if ((room.areaPick && skill.id === "area-pick") || ((fireChoice || selectingNi || selectingIncarnation) && skill.id === "prompt")) continue;
     const activeSkill = selectedSkill?.id === skill.id && selectedSkill?.choice === skill.choice;
     if (haoshiGiving && activeSkill) continue;
     const promptSkill = skill.id === "prompt" ? ownSkills.find((item) => item.name === room.promptName) : null;
@@ -2468,7 +2543,7 @@ function renderMatch() {
         { transform: "scale(1)" },
         { transform: "scale(1.08)" },
         { transform: "scale(1)" }
-      ], { duration: 220, easing: "ease-out" });
+      ], { duration: 220 * actionTimeScale(), easing: "ease-out" });
       if (!skill.cards && !skill.max && !skill.targets) {
         sendSkill(skill, []);
         return;
@@ -2550,6 +2625,9 @@ function renderMatch() {
     if (!selectingNi && pileDialog.dataset.selecting === "true") pileDialog.close();
     else showPileDialog(Number(pileDialog.dataset.seat), pileDialog.dataset.kind);
   }
+  const incarnationDialog = $("incarnation-dialog");
+  if (selectingIncarnation && !actionsLocked && !document.querySelector("dialog[open]") &&
+    incarnationDialog.dataset.prompt !== `${room.code}:${room.revision}`) showIncarnationDialog();
   renderLogPanel();
   renderResult(done && !playingEffects());
 }
@@ -2665,7 +2743,8 @@ function chooseAreaDirection(type, fields, name, origin) {
 
 /* ---------------- 后台管理 ---------------- */
 
-const adminPackOrder = ["standard", "jie", "sp", "wind", "woods", "fire", "mountain", "yijiang"];
+const adminPackOrder = ["standard", "wind", "woods", "fire", "mountain", "yijiang", "jie", "sp"];
+const mythPacks = new Set(["wind", "woods", "fire", "mountain"]);
 
 async function adminRequest(path, method, body) {
   const options = { method, cache: "no-store", signal: AbortSignal.timeout(7000) };
@@ -2907,10 +2986,14 @@ function buildAdminHeroes(box) {
     const index = adminPackOrder.indexOf(pack);
     return index < 0 ? adminPackOrder.length : index;
   };
+  const filters = new Map([["all", "全部"]]);
   for (const pack of [...groups.keys()].sort((a, b) => rank(a) - rank(b))) {
     const list = groups.get(pack);
     const section = element("section", "admin-pack");
     section.dataset.pack = pack;
+    const filter = mythPacks.has(pack) ? "myth" : pack;
+    section.dataset.packFilter = filter;
+    filters.set(filter, filter === "myth" ? "风林火山" : packNames[pack] ?? pack);
     section.append(element("h2", ""));
     const grid = element("div", "admin-hero-grid");
     for (const role of list) {
@@ -2948,11 +3031,22 @@ function buildAdminHeroes(box) {
     section.append(grid);
     box.append(section);
   }
+  const buttons = Array.from(filters, ([filter, label]) => {
+    const button = element("button", "", label);
+    button.type = "button";
+    button.dataset.packFilter = filter;
+    button.setAttribute("aria-controls", "admin-hero-list");
+    return button;
+  });
+  $("admin-hero-packs").replaceChildren(...buttons);
 }
 
 function renderAdminHeroes() {
   const box = $("admin-hero-list");
   if (!box.childElementCount) buildAdminHeroes(box);
+  for (const button of $("admin-hero-packs").children) {
+    button.setAttribute("aria-pressed", String(button.dataset.packFilter === adminHeroPack));
+  }
   $("admin-hero-status").textContent = adminHeroesLoading ? "正在读取启停状态…"
     : adminHeroesSaving ? "正在保存启停状态…"
     : adminDisabledHeroes ? "" : "未读取到启停状态，可点击「武将与技能」重试。";
@@ -2961,17 +3055,21 @@ function renderAdminHeroes() {
   }
   const query = $("admin-hero-search").value.trim().toLowerCase();
   const canEdit = !busy && adminDisabledHeroes !== null;
+  let total = 0;
   let visible = 0;
   let visibleEligible = 0;
   let visibleSelected = 0;
   for (const section of box.children) {
+    const inPack = adminHeroPack === "all" || section.dataset.packFilter === adminHeroPack;
+    const heroes = section.querySelectorAll(".admin-hero");
+    if (inPack) total += heroes.length;
     let packVisible = 0;
-    for (const card of section.querySelectorAll(".admin-hero")) {
+    for (const card of heroes) {
       const id = card.dataset.roleId;
       const role = roles.get(id);
       const disabled = adminDisabledHeroes?.has(id);
       const selected = selectedHeroIDs.has(id);
-      const matches = role.name.toLowerCase().includes(query) || id.includes(query);
+      const matches = inPack && (role.name.toLowerCase().includes(query) || id.includes(query));
       card.hidden = !matches;
       if (matches) {
         packVisible++;
@@ -3003,7 +3101,7 @@ function renderAdminHeroes() {
   disable.disabled = !canEdit || count === 0;
   $("admin-hero-clear").hidden = count === 0;
   $("admin-hero-clear").disabled = busy;
-  const result = visible ? `显示 ${visible} / ${roles.size} 名武将` : "没有匹配的武将。";
+  const result = visible ? `显示 ${visible} / ${total} 名武将` : "没有匹配的武将。";
   $("admin-hero-results").textContent = count > visibleSelected ? `${result} · ${count - visibleSelected} 名已选武将在当前结果之外` : result;
 }
 
@@ -3147,7 +3245,7 @@ function render() {
   renderDebugControls();
   renderDebugDeal();
   renderDebugHero();
-  if (!overlay && !busy && !document.hidden && !combatTimer && combatQueue.length) animateCombat();
+  if (!overlay && !busy && !document.hidden && !activeCombat && combatQueue.length) void animateCombat();
 }
 
 /* ---------------- 交互 ---------------- */
@@ -3175,8 +3273,11 @@ function renderSettings() {
 
   const slider = $("ai-delay");
   const delay = slider.valueAsNumber;
-  const label = `${(delay / 1000).toFixed(1)} 秒 / 步`;
+  const label = `${(1 / actionTimeScale(delay)).toFixed(2)}×`;
   $("ai-delay-value").value = label;
+  $("ai-delay-hint").textContent = room && !room.isHost
+    ? `当前房间采用房主的 ${(1 / actionTimeScale()).toFixed(2)} 倍速。这里保存的设置用于你创建的房间。`
+    : "统一调节出牌、特效、音效、武将语音和电脑行动节奏。保存后从下一段结算生效。";
   slider.setAttribute("aria-valuetext", label);
   slider.style.setProperty("--range-fill", `${100 * (delay - Number(slider.min)) / (Number(slider.max) - Number(slider.min))}%`);
   slider.disabled = busy;
@@ -3353,6 +3454,7 @@ $("logout").addEventListener("click", () => void submit("/api/logout", {}, () =>
 $("open-settings").addEventListener("click", () => {
   settingsReturnY = window.scrollY;
   settingsOpen = true;
+  stopCombatSound();
   $("ai-delay").value = profile.aiDelayMs;
   $("settings-form").elements.aiDifficulty.value = String(profile.aiDifficulty ?? 1);
   $("settings-status").textContent = "";
@@ -3361,6 +3463,7 @@ $("open-settings").addEventListener("click", () => {
 });
 $("back-settings").addEventListener("click", () => {
   settingsOpen = false;
+  for (const clip of sfxClips.values()) clip.pause();
   render();
   $("open-settings").focus({ preventScroll: true });
   window.scrollTo(0, settingsReturnY);
@@ -3382,7 +3485,7 @@ $("sfx-enabled").addEventListener("change", (event) => {
   saveAudioPrefs();
   if (sfxPrefs.enabled) playSfx("jink", "male");
   else {
-    stopGeneralVoices();
+    stopCombatSound();
     for (const clip of sfxClips.values()) clip.pause();
     if (sfxMaster) sfxMaster.gain.value = 0;
   }
@@ -3390,16 +3493,19 @@ $("sfx-enabled").addEventListener("change", (event) => {
 });
 $("sfx-volume").addEventListener("input", (event) => {
   sfxPrefs.volume = Number(event.currentTarget.value) / 100;
-  if (sfxPrefs.volume === 0) stopGeneralVoices();
-  if (generalVoiceClip) generalVoiceClip.volume = sfxPrefs.volume;
+  if (sfxPrefs.volume === 0) stopCombatSound();
+  if (activeCombat?.clip) activeCombat.clip.volume = sfxPrefs.volume;
   for (const clip of sfxClips.values()) clip.volume = sfxPrefs.volume;
   if (sfxMaster) sfxMaster.gain.value = sfxPrefs.volume;
   saveAudioPrefs();
   renderSettings();
 });
 $("sfx-preview").addEventListener("click", () => {
+  const scale = actionTimeScale($("ai-delay").valueAsNumber);
   for (const [index, [kind, gender]] of [["slash", "male"], ["slash", "female"], ["jink", "male"], ["jink", "female"]].entries()) {
-    setTimeout(() => playSfx(kind, gender), index * 900);
+    setTimeout(() => {
+      if (settingsOpen && !document.hidden) playSfx(kind, gender, scale);
+    }, index * 900 * scale);
   }
 });
 $("toggle-debug").addEventListener("click", () => {
@@ -3483,6 +3589,7 @@ $("settings-form").addEventListener("submit", (event) => {
   if (Object.keys(changes).length === 0) return;
   void submit("/api/settings", changes, (data) => {
     profile = data.user;
+    if (data.room) setRoom(data.room);
     $("ai-delay").value = profile.aiDelayMs;
     $("settings-form").elements.aiDifficulty.value = String(profile.aiDifficulty);
     $("settings-status").textContent = "已保存";
@@ -3490,8 +3597,10 @@ $("settings-form").addEventListener("submit", (event) => {
 });
 $("open-admin").addEventListener("click", () => {
   adminReturnY = window.scrollY;
+  stopCombatSound();
   adminOpen = true;
   adminTab = "heroes";
+  adminHeroPack = "all";
   adminPending = null;
   selectedHeroIDs.clear();
   $("admin-hero-search").value = "";
@@ -3512,6 +3621,12 @@ $("admin-tab-heroes").addEventListener("click", () => {
   adminPending = null;
   render();
   void loadAdminHeroes();
+});
+$("admin-hero-packs").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-pack-filter]");
+  if (!button) return;
+  adminHeroPack = button.dataset.packFilter;
+  renderAdminHeroes();
 });
 $("admin-hero-search").addEventListener("input", renderAdminHeroes);
 $("admin-hero-select-all").addEventListener("change", (event) => {
@@ -3736,7 +3851,10 @@ document.addEventListener("keydown", (event) => {
 });
 document.addEventListener("visibilitychange", () => {
   syncMusic();
-  if (document.hidden) return;
+  if (document.hidden) {
+    stopCombatSound();
+    return;
+  }
   render();
   void syncRoom();
 });

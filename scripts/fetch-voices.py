@@ -97,7 +97,15 @@ def roster(names):
         for m in re.finditer(pattern, path.read_text(encoding="utf-8")):
             pack = m.group(3) or {"packJie": "jie", "packSP": "sp"}[m.group(4)]
             roles[m.group(1)] = (m.group(1), m.group(2), pack, re.findall(r'"([a-z_0-9]+)"', m.group(5)))
-    return [(role_id, name, pack, [(skill_id, names[skill_id]) for skill_id in ids]) for role_id, name, pack, ids in roles.values()]
+    grants = {}
+    for skill_id, granted in re.findall(r'^\s*"([a-z_0-9]+)":\s*\{"[^"]+",\s*\[\]string\{([^}]*)\}\}', generals, re.MULTILINE):
+        grants[skill_id] = re.findall(r'"([a-z_0-9]+)"', granted)
+    roster_with_grants = []
+    for role_id, name, pack, ids in roles.values():
+        granted = [skill_id for source in ids for skill_id in grants.get(source, [])]
+        skills = [(skill_id, names[skill_id]) for skill_id in dict.fromkeys(ids + granted)]
+        roster_with_grants.append((role_id, name, pack, skills))
+    return roster_with_grants
 
 
 def pool(catalog, name, pack):
@@ -160,6 +168,9 @@ def main():
                     claimed.add(sources)
             if not pending and death:
                 break
+        # OL 为标准黄月英的奇才和集智使用同一组录音，两项技能均须能播放。
+        if role_id == "huangyueying" and "qicai" not in found and "jizhi" in found:
+            found["qicai"] = found["jizhi"]
         extras = {skill_id: found[skill_id] for skill_id in found if skill_id not in dict(skills)}
         parts = [f"{skill_name}×{len(found[skill_id][1]['sources'])}" + (f"←{found[skill_id][0]}" if found[skill_id][0] != name else "")
                  for skill_id, skill_name in skills if skill_id in found]

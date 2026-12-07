@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 武将卡面、卡牌插画 | `web/assets/generals/`、`web/assets/card-art/`、`web/assets/cards/` | QSanguosha-v2（太阳神三国杀） |
 | 扩展包头像、大厅插画 | `web/assets/portraits/`、`web/assets/fort.webp` | 三国杀相关公开素材 |
+| 界将与 SP 武将的默认立绘 | `web/assets/generals/` | [三国杀 OL 官网武将库](https://www.sanguosha.com/hero)、[三国杀 OL Wiki 武将图鉴](https://wiki.xiaochao.org/generals/) 指向的官方资源站 |
 | 皮肤立绘 | `web/assets/skins/` | [三国杀 OL Wiki 皮肤图鉴](https://wiki.xiaochao.org/skins/) |
 | 卡牌配音 | `web/assets/sfx/` | [爱给网「三国杀」音效分类](https://www.aigei.com/sound/class/san_guo_sh/) |
 | 卡牌男女录音与桃的音效 | `web/assets/sfx/cards/` | [太阳神三国杀音频素材](https://github.com/Mogara/QSanguosha) 中 `audio/card/male`、`audio/card/female` 的录音 |

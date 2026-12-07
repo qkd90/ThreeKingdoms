@@ -139,7 +139,7 @@ func init() {
 		if slices.Contains(g.Deck[max(0, len(g.Deck)-3):], c) {
 			g.setWeather(a.Seat, target, weatherSkills[c.suit()])
 			g.recordCombat(combatEvent{Type: "reveal", Source: a.Seat, Target: target, Skill: "tianhou"}, c)
-			g.announceSkill(target, weatherSkills[c.suit()])
+			g.announceSkill(target, weatherSkills[c.suit()], "zhouqun")
 		}
 	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
 		for _, c := range s.Pool {
@@ -166,7 +166,7 @@ func init() {
 	})
 	registerPrompt("weather-loss", promptHandler{Resolve: func(g *room, a promptAnswer) {
 		if !a.Declined && g.alive(a.Aim) && g.hasSkill(a.Seat, a.Tag) {
-			g.announceSkill(a.Seat, a.Tag)
+			g.announceSkill(a.Seat, a.Tag, "zhouqun")
 			g.loseHP(a.Aim, 1)
 		}
 	}})
@@ -175,7 +175,7 @@ func init() {
 			return false
 		}
 		for _, owner := range g.livingTargets(func(i int) bool { return i != source && g.hasSkill(i, "ningwu") }) {
-			g.announceSkill(owner, "ningwu")
+			g.announceSkill(owner, "ningwu", "zhouqun")
 			if judged, ok := g.judge(source, "none"); ok {
 				g.finishJudge(source, judged)
 				if judged.rank() > c.rank() {
@@ -191,7 +191,7 @@ func init() {
 			return false, nil
 		}
 		for _, owner := range g.livingTargets(func(i int) bool { return i != e.Source && g.hasSkill(i, "zhouyu_weather") }) {
-			g.announceSkill(owner, "zhouyu_weather")
+			g.announceSkill(owner, "zhouyu_weather", "zhouqun")
 			g.recordCombat(combatEvent{Type: "blocked", Source: e.Source, Target: e.Target, Skill: "zhouyu_weather", Card: "fire", Detail: "骤雨"})
 			return true, nil
 		}

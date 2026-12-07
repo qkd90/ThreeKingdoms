@@ -154,6 +154,30 @@ func TestCombatVoicesFollowActiveIncarnation(t *testing.T) {
 	}
 }
 
+func TestCombatVoicesFollowAssessmentAndHedao(t *testing.T) {
+	g := testRoom("xushao", "nanhualaoxian")
+	g.Assessed = []assessedSkill{{Owner: 0, Holder: 0, Skill: "zhiheng"}}
+	g.Players[0].AcquiredSkills = []string{"zhiheng"}
+	material := testCard("slash", spade, 7)
+	g.Players[0].Hand, g.Deck = []card{material}, []card{testCard("jink", heart, 6)}
+	testApply(t, &g, 0, move{Action: "skill", Skill: "zhiheng", CardIDs: []int{material.ID}})
+	if !slices.ContainsFunc(g.CombatEvents, func(event combatEvent) bool {
+		return event.Type == "skill" && event.Skill == "zhiheng" && event.Source == 0 && event.VoiceRole == "sunquan"
+	}) {
+		t.Fatal("许劭发动评鉴获得的制衡时应播放孙权的原声")
+	}
+	for range 2 {
+		g.Players[1].HP = 0
+		peach := testCard("peach", heart, 4)
+		g.Players[1].Hand = []card{peach}
+		g.setPending(pendingState{Kind: "dying", Source: 0, Target: 1, Aim: 1})
+		testApply(t, &g, 1, move{Action: "play", CardID: peach.ID})
+	}
+	if events := slices.DeleteFunc(slices.Clone(g.CombatEvents), func(event combatEvent) bool { return event.Skill != "hedao" }); len(events) != 1 || events[0].Type != "skill" || events[0].Source != 1 || events[0].VoiceRole != "nanhualaoxian" {
+		t.Fatalf("首次救回才应在南华老仙处播放合道的技能语音: %+v", events)
+	}
+}
+
 func TestStandardDeckComposition(t *testing.T) {
 	if len(standardDeck) != 108 {
 		t.Fatalf("标准牌堆为 %d 张，期望 108", len(standardDeck))
@@ -999,7 +1023,7 @@ func TestIncarnationViewShowsSkillsOnlyToOwner(t *testing.T) {
 	}
 	p := &g.Players[0]
 	p.HP, p.MaxHP = 3, 3
-	p.Incarnations = []string{"sunquan", "pangtong"}
+	p.IncarnationSkills = []incarnationSkillCard{{Role: "sunquan", Skill: "zhiheng"}, {Role: "pangtong", Skill: "lianhuan"}}
 	p.IncarnationSkill = "zhiheng"
 	p.AcquiredSkills = []string{"jixi"}
 	p.Hand = []card{testCard("slash", spade, 7)}
@@ -1010,8 +1034,8 @@ func TestIncarnationViewShowsSkillsOnlyToOwner(t *testing.T) {
 	}
 	for i, want := range []string{"zhiheng", "lianhuan"} {
 		entry := owner.You.Incarnations[i]
-		if entry.Role != p.Incarnations[i] || len(entry.Skills) != 1 || entry.Skills[0].ID != want {
-			t.Fatalf("化身应仅列出可继承的技能: %+v", entry)
+		if entry.Role != p.IncarnationSkills[i].Role || len(entry.Skills) != 1 || entry.Skills[0].ID != want || entry.Choice == "" {
+			t.Fatalf("每项化身应列出一项技能和它的来源: %+v", entry)
 		}
 	}
 	for _, id := range []string{"huashen", "xinsheng", "zhiheng", "jixi"} {
@@ -1030,6 +1054,12 @@ func TestIncarnationViewShowsSkillsOnlyToOwner(t *testing.T) {
 		}
 	}
 	g.damage(1, 0, 1, "skill")
+	if g.Prompt == nil || g.Prompt.Key != "xinsheng" || !g.Prompt.Skip || len(p.IncarnationSkills) != 2 {
+		t.Fatalf("受到伤害后应先询问是否发动新生: %+v", g.Prompt)
+	}
+	if err := g.apply(0, move{Action: "skill", Skill: promptKind}); err != nil {
+		t.Fatal(err)
+	}
 	owner = g.view(0)
 	if owner.Seats[0].IncarnationCount != 3 || len(owner.You.Incarnations) != 3 {
 		t.Fatalf("新生获得化身后应更新标记和列表: %+v", owner.You.Incarnations)

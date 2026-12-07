@@ -271,12 +271,23 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 	}
 	act(guest, guestView, move{Action: "choose", Role: guestView.Choices[0]}, 200)
 	ownerView, headers := call(owner, "GET", "/api/room", nil, 200, "")
-	guestView = get(guest)
+	guestView, guestHeaders := call(guest, "GET", "/api/room", nil, 200, "")
+	if ownerView.ActionDelayMS != maxAIDelayMS || guestView.ActionDelayMS != maxAIDelayMS {
+		t.Fatal("好友对弈应共用房主速度")
+	}
+	call(guest, "POST", "/api/settings", map[string]int{"aiDelayMs": defaultAIDelayMS}, 200, "")
+	call(guest, "GET", "/api/room", nil, 304, guestHeaders.Get("ETag"))
 	if etag := headers.Get("ETag"); etag != "" {
 		call(owner, "GET", "/api/room", nil, 304, etag)
 	} else {
 		t.Fatal("房间查询缺少版本标记")
 	}
+	call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": minAIDelayMS}, 200, "")
+	updatedGuest, _ := call(guest, "GET", "/api/room", nil, 200, guestHeaders.Get("ETag"))
+	if updatedGuest.Revision != guestView.Revision || updatedGuest.ActionDelayMS != minAIDelayMS {
+		t.Fatal("房主改速度后，其他席位应在同一牌局版本收到新速度")
+	}
+	call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": maxAIDelayMS}, 200, "")
 	// 流程测试直接完成阶段提示，技能的发动与效果由各技能测试覆盖。
 	finishPhasePrompts := func(client *http.Client, view *roomView) *roomView {
 		t.Helper()
@@ -449,13 +460,23 @@ func TestRoomsAndDuelPersistAcrossRestart(t *testing.T) {
 						playbackMS += int64(event.DurationMS)
 					}
 				}
-				maxWait := max(int64(maxAIDelayMS), playbackMS+500)
+				if solo.ActionDelayMS != maxAIDelayMS {
+					t.Fatalf("重启后房主的行动间隔为 %d 毫秒，期望 %d", solo.ActionDelayMS, maxAIDelayMS)
+				}
+				playbackMS = playbackMS * int64(solo.ActionDelayMS) / defaultAIDelayMS
+				maxWait := max(int64(solo.ActionDelayMS), playbackMS+500)
 				if *solo.AIWaitMS <= int64(defaultAIDelayMS) || *solo.AIWaitMS > maxWait {
 					t.Fatalf("重启后未按房主设置和播放时长推进行动: %d 毫秒，最大间隔 %d 毫秒", *solo.AIWaitMS, maxWait)
 				}
 				if early := act(owner, solo, move{Action: "advance-ai"}, 200); early.Revision != solo.Revision {
 					t.Fatal("等待结束前不应推进电脑行动")
 				}
+				faster, _ := call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": minAIDelayMS}, 200, "")
+				if faster == nil || faster.Revision != solo.Revision || faster.ActionDelayMS != minAIDelayMS ||
+					faster.AIWaitMS == nil || *faster.AIWaitMS <= 0 || *faster.AIWaitMS > *solo.AIWaitMS*minAIDelayMS/maxAIDelayMS {
+					t.Fatalf("更改速度应同步缩短当前电脑等待，原等待 %d 毫秒", *solo.AIWaitMS)
+				}
+				solo, _ = call(owner, "POST", "/api/settings", map[string]int{"aiDelayMs": maxAIDelayMS}, 200, "")
 			}
 			// 让当前等待到期，避免房间流程测试依赖实际睡眠。
 			if _, err := db.Exec(`UPDATE rooms SET state = CAST(json_set(CAST(state AS TEXT), '$.AINextAt', 0) AS BLOB)

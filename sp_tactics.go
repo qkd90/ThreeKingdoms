@@ -143,7 +143,17 @@ func init() {
 			return nil
 		},
 		Score: func(g *room, t aiTactics, _ skillAction, _ []card, m *move) (float64, bool) {
-			return 4, !g.sameTeam(t.seat, m.Target) && len(g.Players[t.seat].handAndGear()) > 0
+			p := &g.Players[t.seat]
+			if len(p.handAndGear()) == 0 {
+				return 0, false
+			}
+			if g.sameTeam(t.seat, m.Target) {
+				need := g.aiCardNeed(m.Target) - g.aiCardNeed(t.seat)
+				// 手牌位置在亮牌前未知。队友明显缺牌时，可利用已有的高点数牌帮其补牌。
+				help := need > .45 && len(g.Deck)+len(g.Discard) > 0 && slices.ContainsFunc(p.Hand, func(c card) bool { return c.rank() >= 9 })
+				return 4.1 + need, help
+			}
+			return 4, true
 		},
 	})
 	registerPrompt("sp_guolun-reveal", promptHandler{
@@ -188,19 +198,36 @@ func init() {
 		},
 		AI: func(g *room, s promptSpec) (promptAnswer, bool) {
 			a := promptAnswer{}.base(s)
-			for _, second := range g.Players[s.Aim].Hand {
-				if second.ID != s.CardID {
-					continue
+			shown := g.Players[s.Aim].Hand
+			index := slices.IndexFunc(shown, func(c card) bool { return c.ID == s.CardID })
+			if index < 0 {
+				return a.withDecline(), true
+			}
+			second := shown[index]
+			self, ally := &g.Players[s.Seat], g.sameTeam(s.Seat, s.Aim)
+			myNeed, theirNeed := g.aiCardNeed(s.Seat), g.aiCardNeed(s.Aim)
+			if !ally {
+				theirNeed = -theirNeed
+			}
+			best := 0.0
+			for _, first := range self.handAndGear() {
+				value := float64(aiCardValue(second)-aiCardValue(first)) * (myNeed - theirNeed)
+				if !slices.Contains(self.Hand, first) {
+					value -= 2
 				}
-				for _, first := range jieHillCheapest(g.Players[s.Seat].handAndGear(), len(g.Players[s.Seat].handAndGear())) {
-					if aiCardValue(first) < aiCardValue(second) || first.rank() < second.rank() && aiCardValue(first) == aiCardValue(second) {
-						a.Cards = []card{first}
-						return a, true
+				if len(g.Deck)+len(g.Discard) > 0 {
+					switch {
+					case first.rank() < second.rank():
+						value += 3.5 * myNeed
+					case first.rank() > second.rank():
+						value += 3.5 * theirNeed
 					}
 				}
-				break
+				if value > best {
+					best, a.Cards = value, []card{first}
+				}
 			}
-			a.Declined = true
+			a.Declined = len(a.Cards) == 0
 			return a, true
 		},
 	})

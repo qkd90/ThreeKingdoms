@@ -285,5 +285,59 @@
   },
   "sp_huangyueying": {
     "runtime": true
+  },
+  "jie_guanping": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "766"
+  },
+  "wanglang": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "350",
+    "note": "鼓舌的对手先各自选牌，收齐后亮出。王朗用一张牌按席号依次比较；激词处理点数后，再逐场结算。"
+  },
+  "puyuan": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "510",
+    "note": "武器和防具沿用本作已有牌面及效果；宝物为安军印、工匠匣和辎重牍。锻造品使用独立实体编号，可被移动或换装，销毁后在回合结束返牌。",
+    "extra_links": [{"url":"https://my.4399.com/yxxsgs/ziliao/48991/","link":"锻造办法"}]
+  },
+  "zhouqun": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "543",
+    "acquired": {
+      "烈暑（天候）": "其他角色结束阶段的体力处于全场最高时，令其失去一点体力。",
+      "凝雾（天候）": "其他角色以非相邻角色为杀的唯一目标时，进行判定。判定点数大于这张杀时将其无效。",
+      "骤雨（天候）": "防止其他角色造成的火焰伤害。角色受到雷电伤害后，其相邻角色各失去一点体力。",
+      "严霜（天候）": "其他角色结束阶段的体力处于全场最低时，令其失去一点体力。"
+    }
+  },
+  "peixiu": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "606",
+    "note": "使用十六幅三乘三的牌桌地图。黑桃向东、红桃向西、梅花向南、方块向北，每次向对应方向移动一格。首次到达一座城市可摸牌或回复体力；地图进度可从当前技能查看。",
+    "extra_links": [{"url":"https://www.sanguosha.com/news/20260707_6715_4813","link":"官方武将公告"}]
+  },
+  "nanhualaoxian": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "689",
+    "note": "本作天书池含十二种触发时机和十二种效果。持有者可在当前技能里查看未翻开的天书，新授书或写书超过容量时，移除持有者最早取得的一册。"
+  },
+  "miheng": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "709",
+    "note": "真人的飞辩倒计时在当前动画播完后进入可操作时间。超时自动结束出牌并处理弃牌，回合结束再扣减体力。电脑沿用设置中的出牌间隔。"
+  },
+  "xushao": {
+    "runtime": true,
+    "source": "olwiki",
+    "hero": "757",
+    "note": "评鉴从本作已实装的出牌、造成伤害和受到伤害技能池分别抽取，避免同一持有者获得重复技能。"
   }
 }

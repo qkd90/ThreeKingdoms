@@ -163,6 +163,7 @@ func init() {
 			return nil
 		},
 		Resolve: func(g *room, a promptAnswer) {
+			g.announceSkill(a.Source, "sp_zhuiji")
 			if a.Option != "重铸装备" {
 				g.takeSkillCards(a.Seat, a.Cards)
 				return

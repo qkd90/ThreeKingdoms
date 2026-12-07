@@ -153,12 +153,12 @@
               </div>
             </section>
             <form id="settings-form" class="settings-group" aria-labelledby="settings-ai-heading">
-              <h2 id="settings-ai-heading">电脑</h2>
+              <h2 id="settings-ai-heading">对局设置</h2>
               <div class="settings-field">
-                <label for="ai-delay">AI 出牌速度</label>
-                <output id="ai-delay-value" for="ai-delay" aria-live="off">2.6 秒 / 步</output>
+                <label for="ai-delay">对局速度</label>
+                <output id="ai-delay-value" for="ai-delay" aria-live="off">1.00×</output>
               </div>
-              <p id="ai-delay-hint" class="settings-hint">设置电脑每步的基本间隔。本步有多段结算时，电脑会等效果展示后再行动。</p>
+              <p id="ai-delay-hint" class="settings-hint">统一调节出牌、特效、音效、武将语音和电脑行动节奏。保存后从下一段结算生效。</p>
               <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2600" aria-describedby="ai-delay-hint">
               <div class="settings-range-labels" aria-hidden="true"><span>更快</span><span>更慢</span></div>
               <fieldset id="ai-difficulty" class="settings-difficulty" aria-describedby="ai-difficulty-hint">
@@ -220,6 +220,7 @@
         <button type="button" role="tab" id="admin-tab-matches" aria-controls="admin-matches" aria-selected="false">对局记录</button>
       </div>
       <div id="admin-heroes" class="admin-panel" role="tabpanel" aria-labelledby="admin-tab-heroes">
+        <div id="admin-hero-packs" class="admin-hero-packs" role="group" aria-label="按武将包筛选"></div>
         <p class="admin-note">停用会移除尚未选定的候选武将，再次启用后可重新入选。</p>
         <div class="admin-hero-tools">
           <label for="admin-hero-search">搜索武将</label>

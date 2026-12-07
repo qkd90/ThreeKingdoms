@@ -29,6 +29,7 @@ type roleInfo struct {
 	Skills       []skillInfo         `json:"skills"`
 	FutureSkills []skillGrantPreview `json:"futureSkills,omitempty"`
 	Skins        []skinInfo          `json:"skins,omitempty"`
+	PortraitRole string              `json:"portraitRole,omitempty"`
 	ArtRole      string              `json:"artRole,omitempty"`
 	MediaPending bool                `json:"mediaPending,omitempty"`
 }
@@ -168,12 +169,12 @@ var skillCatalog = map[string]skillInfo{
 	"beige":    {ID: "beige", Name: "悲歌", Text: "一名角色受到杀的伤害后，自动弃一张手牌并令其判定：红桃回复、方块摸牌、梅花令来源弃牌、黑桃令来源翻面。电脑在己方受到敌方的杀伤害时发动。"},
 	"duanchang": {ID: "duanchang", Name: "断肠",
 		Text: "锁定技，杀死你的角色失去全部武将技能。"},
-	"huashen":  {ID: "huashen", Name: "化身", Text: "开局获得两张化身；回合开始和结束时自动更换化身，并获得其一个非限定、非觉醒、非主公技能。"},
-	"xinsheng": {ID: "xinsheng", Name: "新生", Text: "每受到 1 点伤害，随机获得一张新的化身。"},
+	"huashen":  {ID: "huashen", Name: "化身", Text: "开局随机抽取两项可继承的武将技能。开局以及自己的回合开始和结束时，从已抽到的化身中选择一项技能生效，同时只生效一项。"},
+	"xinsheng": {ID: "xinsheng", Name: "新生", Text: "每受到 1 点伤害后，可以随机抽取一项尚未持有的化身技能。抽到的技能在下次选择化身时可以选用。"},
 
 	// 标准包补充 · 李典
 	"xunxun": {ID: "xunxun", Name: "恂恂", Text: "摸牌阶段开始时，你可以放弃摸牌并观看牌堆顶的四张牌：若如此做，你获得其中的两张牌，然后将其余的牌置于牌堆底。本作自动获得其中价值最高的两张。"},
-	"wangxi": {ID: "wangxi", Name: "忘隙", Text: "每当你对其他角色造成 1 点伤害后，或你受到其他角色的 1 点伤害后，若该角色存活，你可以与其各摸一张牌。本作自动发动。"},
+	"wangxi": {ID: "wangxi", Name: "忘隙", Text: "每当你对其他角色造成 1 点伤害后，或你受到其他角色的 1 点伤害后，若该角色存活，你可以与其各摸一张牌。本作自动结算，电脑会判断双方的补牌收益。"},
 
 	// 标准包补充 · 华雄、袁术、公孙瓒
 	"yaowu": {ID: "yaowu", Name: "耀武", Text: "锁定技。每当你受到红色【杀】的伤害时，伤害来源选择一项：回复 1 点体力，或摸一张牌。本作由伤害来源自动选择：已受伤则回复，否则摸牌。"},
@@ -653,33 +654,4 @@ func (g *room) effectiveRole(seat int) *roleInfo {
 		}
 	}
 	return roleByID(p.Role)
-}
-
-func (g *room) changeIncarnation(seat int) {
-	p := &g.Players[seat]
-	if !g.hasSkill(seat, "huashen") {
-		return
-	}
-	if len(p.Incarnations) < 2 {
-		g.addIncarnations(seat, 2-len(p.Incarnations))
-	}
-	var choices []skillInfo
-	for _, roleID := range p.Incarnations {
-		role := roleByID(roleID)
-		if role == nil {
-			continue
-		}
-		for _, skill := range role.Skills {
-			if !incarnationExcluded[skill.ID] {
-				choices = append(choices, skill)
-			}
-		}
-	}
-	if len(choices) == 0 {
-		return
-	}
-	skill := choices[rand.IntN(len(choices))]
-	p.IncarnationSkill = skill.ID
-	g.announceSkill(seat, "huashen")
-	g.record(p.battleLogName() + " 发动「化身」，获得「" + skill.Name + "」")
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -206,13 +207,13 @@ func (s *server) saveSettings(w http.ResponseWriter, r *http.Request, account us
 		return err
 	}
 	var view *roomView
-	if input.DebugEnabled != nil {
+	if input.DebugEnabled != nil || input.AIDelayMS != nil {
 		game, seat, err := findMembership(ctx, tx, account)
 		if err != nil {
 			return err
 		}
 		if game != nil {
-			if !game.Closed && game.ownerID() == account.ID && game.DebugEnabled != account.DebugEnabled {
+			if !game.Closed && game.ownerID() == account.ID && input.DebugEnabled != nil && game.DebugEnabled != account.DebugEnabled {
 				action := move{Action: "debug-disable", Code: game.Code, Revision: game.Revision}
 				if account.DebugEnabled {
 					action.Action = "debug-enable"
@@ -222,6 +223,27 @@ func (s *server) saveSettings(w http.ResponseWriter, r *http.Request, account us
 					return err
 				}
 				if err := game.save(ctx, tx, matchCommand{Action: action.Action, Seat: seat, Input: &action}); err != nil {
+					return err
+				}
+			} else if !game.Closed && game.ownerID() == account.ID && input.AIDelayMS != nil && game.actionDelayMS() != account.AIDelayMS {
+				now := time.Now().UnixMilli()
+				oldDelay, newDelay := int64(game.actionDelayMS()), int64(account.AIDelayMS)
+				if left := game.AINextAt - now; left > 0 {
+					game.AINextAt = now + left*newDelay/oldDelay
+				}
+				// 倒计时只调整前置的展示时间，出牌限时仍按技能结算。
+				if seconds := game.feibianPlaySeconds(); game.FeibianDeadlineAt > 0 && seconds > 0 {
+					start := game.FeibianDeadlineAt - int64(seconds*1000)
+					if start > now {
+						game.FeibianDeadlineAt += (start - now) * (newDelay - oldDelay) / oldDelay
+					}
+				}
+				game.ActionDelayMS = account.AIDelayMS
+				state, err := json.Marshal(game)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE rooms SET state = ? WHERE code = ?`, state, game.Code); err != nil {
 					return err
 				}
 			}

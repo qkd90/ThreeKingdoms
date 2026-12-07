@@ -129,6 +129,9 @@ func TestJieYj1LingtongXuanfeng(t *testing.T) {
 	if !g.Pending || g.PendingKind != "area-pick" || g.PendingAim != 1 {
 		t.Fatalf("旋风应进入选择目标区域牌的窗口: %s %d", g.PendingKind, g.PendingAim)
 	}
+	if last := g.CombatEvents[len(g.CombatEvents)-1]; last.Type != "skill" || last.Skill != "xuanfeng_jie" || last.VoiceRole != "jie_lingtong" {
+		t.Fatalf("进入选牌前应播报界凌统发动旋风: %+v", last)
+	}
 	testApply(t, &g, 0, move{Action: "skill", Skill: "area-pick", Choice: "hand"})
 	if g.Pending || len(g.Players[1].Hand) != 0 || !slices.ContainsFunc(g.Discard, func(c card) bool { return c.ID == victim.ID }) {
 		t.Fatalf("旋风应弃置目标一张手牌: pending=%v hand=%v", g.Pending, g.Players[1].Hand)
@@ -169,6 +172,19 @@ func TestJieYj1LingtongXuanfeng(t *testing.T) {
 	testApply(t, &k, 0, move{Action: "skill", Skill: "area-pick", Choice: "hand"})
 	if k.Pending || len(k.Players[2].Hand) != 0 || len(k.Players[3].Hand) != 0 || len(k.Players[1].Hand) != 0 {
 		t.Fatal("旋风应依次弃置两名敌人各一张牌")
+	}
+}
+
+func TestJieLingtongDoesNotAnnounceStaleXuanfeng(t *testing.T) {
+	g := testRoom("jie_lingtong", "jie_huangyueying")
+	armor := testCard("eight_diagram", spade, 2)
+	g.Players[1].Armor, g.Players[1].Hand = &armor, []card{testCard("jink", heart, 3)}
+	g.askPrompt(promptSpec{Key: "xuanfeng_jie-check", Tag: "equip", Seat: 0, Source: 0, Automatic: true})
+	yj1TestExpectPrompt(t, &g, 0, "xuanfeng_jie")
+	g.Players[1].Hand = nil
+	testApply(t, &g, 0, move{Action: "skill", Skill: promptKind, Targets: []int{1}})
+	if g.Pending || g.Players[1].Armor == nil || slices.ContainsFunc(g.CombatEvents, func(e combatEvent) bool { return e.Skill == "xuanfeng_jie" }) {
+		t.Fatal("只剩奇才保护的防具时，应继续对局且不播放旋风发动特效")
 	}
 }
 

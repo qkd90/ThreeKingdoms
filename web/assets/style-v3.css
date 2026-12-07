@@ -28,7 +28,7 @@
 .self-skills .skill-card-count { display: block; font: 400 10px / 1.25 system-ui, sans-serif; }
 
 /* 出牌弹入 */
-.played-card.pop { animation: played-pop .38s ease-out; }
+.played-card.pop { animation: played-pop calc(.38s * var(--combat-time-scale, 1)) ease-out; }
 @keyframes played-pop {
   0% { filter: brightness(2) saturate(1.5); opacity: .35; }
   100% { filter: none; opacity: 1; }
@@ -63,7 +63,7 @@
 .combat-slash.fx-slash::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: 220px; height: 7px; translate: -50% -50%; rotate: -32deg;
   border-radius: 50%; background: linear-gradient(90deg, transparent, #fff 30%, #ffe9b6 55%, transparent);
-  filter: drop-shadow(0 0 10px #ffd884); animation: blade-streak .42s ease-out both;
+  filter: drop-shadow(0 0 10px #ffd884); animation: blade-streak calc(.42s * var(--combat-time-scale, 1)) ease-out both;
 }
 @keyframes blade-streak {
   0% { scale: 0 1; opacity: 0; }
@@ -72,17 +72,17 @@
 }
 .combat-slash.fx-jink::before, .combat-slash.fx-nullify::before {
   background: radial-gradient(circle, transparent 40%, var(--fx1) 45%, var(--fx2) 50%, transparent 58%);
-  animation: shield-pop .5s ease-out both;
+  animation: shield-pop calc(.5s * var(--combat-time-scale, 1)) ease-out both;
 }
 .combat-slash.fx-peach::before, .combat-slash.fx-grace::before,
 .combat-slash.fx-salvation::before, .combat-slash.fx-equip::before {
   background: radial-gradient(circle, transparent 20%, var(--fx1) 42%, transparent 66%);
-  animation: bloom-pop .62s ease-out both;
+  animation: bloom-pop calc(.62s * var(--combat-time-scale, 1)) ease-out both;
 }
-.combat-slash.fx-lightning::before { animation: slash-sweep .34s steps(3) both; }
+.combat-slash.fx-lightning::before { animation: slash-sweep calc(.34s * var(--combat-time-scale, 1)) steps(3) both; }
 .combat-slash.fx-savage::before {
   background: radial-gradient(circle, transparent 24%, #ff6c3e40 30%, #ffb582 34%, transparent 38%, #ff562978 48%, transparent 62%);
-  animation: savage-wave .82s ease-out both;
+  animation: savage-wave calc(.82s * var(--combat-time-scale, 1)) ease-out both;
 }
 @keyframes bloom-pop {
   0% { transform: scale(.25); opacity: 0; }
@@ -101,7 +101,7 @@
   font-family: var(--font-display); font-size: 32px; font-weight: 800;
   color: var(--fx2, #fff6dd);
   text-shadow: 0 0 16px var(--fxglow, #ffd884), 0 2px 6px #21150e;
-  pointer-events: none; animation: glyph-pop .85s ease-out both;
+  pointer-events: none; animation: glyph-pop calc(.85s * var(--combat-time-scale, 1)) ease-out both;
 }
 @keyframes glyph-pop {
   0% { opacity: 0; transform: scale(.4) rotate(-8deg); }

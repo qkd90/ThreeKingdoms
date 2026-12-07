@@ -111,6 +111,8 @@ func init() {
 		for range finished {
 			g.openAtlas(a.Seat)
 		}
+	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
+		return promptAnswer{Declined: g.aiAtlasGain(s.Seat, s.Tag) < 0}.base(s), true
 	}})
 	packOn("end", "maozhu-skill", func(g *room, seat int) []promptSpec {
 		if g.Players[seat].Atlas != nil {
@@ -153,6 +155,33 @@ func init() {
 				return
 			}
 		}
+	}, AI: func(g *room, s promptSpec) (promptAnswer, bool) {
+		atlas := g.Players[s.Seat].Atlas
+		if atlas == nil {
+			return promptAnswer{}, false
+		}
+		answer, best := promptAnswer{}.base(s), -1
+		for _, id := range atlas.Candidates {
+			name := skillCatalog[id].Name
+			if !slices.Contains(s.Options, name) || g.hasSkill(s.Seat, id) {
+				continue
+			}
+			score := 1
+			switch id {
+			case "yingzi", "luoshen", "jizhi", "tuxi", "zhiheng":
+				score = 4
+			case "yiji", "fankui", "jianxiong", "lianying", "zishou":
+				score = 3
+			case "rende", "jijiu", "jieyin", "ganlu":
+				if len(g.allies(s.Seat)) > 0 {
+					score = 3
+				}
+			}
+			if score > best {
+				answer.Option, best = name, score
+			}
+		}
+		return answer, answer.Option != ""
 	}})
 	registerPackSkill("caifeng", packSkill{
 		Discard: true,
@@ -186,8 +215,36 @@ func init() {
 			g.receiveCards(seat, g.findCardsInPiles(len(cards), func(c card) bool { return !exclude[g.effectiveSuit(seat, c)] })...)
 			return nil
 		},
-		Score: func(g *room, t aiTactics, _ skillAction, cards []card, _ *move) (float64, bool) {
-			return 2.6, len(cards) > 0 && aiCardValue(cards[0]) <= 4
+		Score: func(g *room, t aiTactics, a skillAction, cards []card, m *move) (float64, bool) {
+			if len(cards) == 0 || aiCardValue(cards[0]) > 4 || len(g.Deck)+len(g.Discard) == 0 {
+				return 0, false
+			}
+			suit := g.effectiveSuit(t.seat, cards[0])
+			// 牌堆较薄时，只有公开弃牌足够才多换，避免同花色的牌换不回等量资源。
+			limit := 1
+			if len(g.Deck) >= 6 {
+				limit = 3
+			} else {
+				for _, c := range g.Discard {
+					if _, visible := g.PublicDiscards[c.ID]; visible && g.effectiveSuit(t.seat, c) != suit {
+						limit++
+					}
+				}
+			}
+			ids := slices.Clone(m.CardIDs)
+			for _, c := range g.Players[t.seat].Hand {
+				if len(ids) >= min(limit, 3, a.Max) {
+					break
+				}
+				if !slices.Contains(ids, c.ID) && aiCardValue(c) <= 4 && g.effectiveSuit(t.seat, c) == suit {
+					ids = append(ids, c.ID)
+				}
+			}
+			if _, valid := g.validSkillCards(t.seat, a, ids); !valid {
+				return 0, false
+			}
+			m.CardIDs = ids
+			return 2.6 + .5*float64(len(ids)-1), true
 		},
 	})
 }
@@ -229,6 +286,44 @@ func atlasNext(pos int, suit string) (int, bool) {
 	}
 	x, y := pos%3+dx, pos/3+dy
 	return x + 3*y, x >= 0 && x < 3 && y >= 0 && y < 3
+}
+
+func (g *room) aiAtlasGain(seat int, suit string) float64 {
+	p := &g.Players[seat]
+	if p.Atlas == nil {
+		return 0
+	}
+	score := 0.0
+	for _, route := range p.Atlas.Routes {
+		next, ok := atlasNext(route.Position, suit)
+		if !ok {
+			continue
+		}
+		nearNow, nearNext := 5, 5
+		for i, city := range atlasMaps[route.Map].cities {
+			if route.Visited&(1<<i) != 0 {
+				continue
+			}
+			for j, pos := range []int{route.Position, next} {
+				dx, dy := pos%3-city.x, pos/3-city.y
+				distance := max(dx, -dx) + max(dy, -dy)
+				if j == 0 {
+					nearNow = min(nearNow, distance)
+				} else {
+					nearNext = min(nearNext, distance)
+				}
+			}
+			if city.x+3*city.y == next {
+				if city.reward == "draw" {
+					score += 2 * float64(min(city.amount, len(g.Deck)+len(g.Discard)))
+				} else {
+					score += 2 * float64(min(city.amount, max(0, p.MaxHP-p.HP)))
+				}
+			}
+		}
+		score += .5 * float64(nearNow-nearNext)
+	}
+	return score
 }
 
 func (g *room) offerAtlas(seat int, suit string) {

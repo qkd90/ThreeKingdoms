@@ -1812,16 +1812,18 @@ func init() {
 		},
 		Score: func(g *room, t aiTactics, info skillAction, selected []card, m *move) (float64, bool) {
 			p := &g.Players[t.seat]
-			score := 3.0
-			if total := len(p.Hand) + g.DrawCount + 2; total > 5 {
-				// 手牌最少的若是敌人，交出去的一半就资敌了。
-				for _, receiver := range g.jieHillFewestHand(t.seat, true) {
-					if !g.sameTeam(t.seat, receiver) {
-						score -= 0.9 * float64(total/2)
-					}
+			drawable := len(g.Deck) + len(g.Discard)
+			draw := min(g.DrawCount+2, drawable)
+			if draw <= min(g.DrawCount, drawable) {
+				return 0, false
+			}
+			if total := len(p.Hand) + draw; total > 5 {
+				fewest := g.jieHillFewestHand(t.seat, true)
+				if len(fewest) > 0 && len(g.aiSupplyTargets(t.seat, fewest)) == 0 {
+					return 0, false
 				}
 			}
-			return score, score > 1
+			return 3, true
 		},
 	})
 	// 成为【杀】的目标后：用牌者可以交给鲁肃一张手牌。
