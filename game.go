@@ -37,7 +37,6 @@ type card struct {
 	Caster        int             `json:"caster,omitempty"`
 	Material      *[]card         `json:"material,omitempty"`
 	CollateralTo  *[seatLimit]int `json:"collateralTo,omitempty"`
-	ForgedBy      int             `json:"forgedBy,omitempty"`
 }
 
 func (c card) suit() string {
@@ -119,16 +118,12 @@ type player struct {
 	Armor             *card `json:",omitempty"`
 	HorsePlus         *card `json:",omitempty"`
 	HorseMinus        *card `json:",omitempty"`
-	Treasure          *card `json:",omitempty"`
 	Fields            []card
 	Buqu              []card
 	Delayed           []card
 	UsedSkills        []string
 	LimitedSkills     []string
 	AcquiredSkills    []string
-	WeatherTarget     int       `json:",omitempty"`
-	WeatherSkill      string    `json:",omitempty"`
-	Atlas             *mapAtlas `json:",omitempty"`
 	Incarnations      []string
 	IncarnationSkills []incarnationSkillCard `json:",omitempty"`
 	IncarnationSkill  string
@@ -148,7 +143,6 @@ type player struct {
 	QingjianTurn      int   `json:",omitempty"`
 	QiangxiTargets    []int `json:",omitempty"`
 	Drunk             bool
-	DrunkBonus        int `json:",omitempty"`
 	Luoyi             bool
 	Zhaxiang          bool
 	SkipDiscard       bool
@@ -223,8 +217,6 @@ func (p *player) slot(kind string) **card {
 		return &p.HorsePlus
 	case typeHorseDown:
 		return &p.HorseMinus
-	case typeTreasure:
-		return &p.Treasure
 	}
 	return nil
 }
@@ -239,7 +231,7 @@ func (p *player) hasEquip(kind string) bool {
 
 func (p *player) equipment() []card {
 	var list []card
-	for _, slot := range []*card{p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus, p.Treasure} {
+	for _, slot := range []*card{p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus} {
 		if slot != nil {
 			list = append(list, *slot)
 		}
@@ -329,33 +321,24 @@ type room struct {
 	PendingCard       *card
 	PendingDeclared   string
 	PendingNullCount  int
-	PendingNullPasses uint8            `json:",omitempty"`
-	GroupNullPasses   uint8            `json:",omitempty"`
-	PendingNullJudge  bool             `json:",omitempty"`
-	PendingNullCaster int              `json:",omitempty"`
-	PendingNullPlayed *card            `json:",omitempty"`
-	PendingQueue      []pendingState   `json:",omitempty"`
-	Prompt            *promptSpec      `json:",omitempty"`
-	PromptChain       []promptSpec     `json:",omitempty"`
-	Exiled            []exiledCard     `json:",omitempty"`
-	PindianKey        string           `json:",omitempty"`
-	PindianSource     int              `json:",omitempty"`
-	PindianTarget     int              `json:",omitempty"`
-	PindianCard       *card            `json:",omitempty"`
-	PindianFromTop    bool             `json:",omitempty"`
-	PindianRandom     uint8            `json:",omitempty"`
-	UsedRoundKinds    map[string]bool  `json:",omitempty"`
-	JieGuhuo          *jieGuhuoUse     `json:",omitempty"`
-	Gushe             *gusheComparison `json:",omitempty"`
-	WeatherReveals    []card           `json:",omitempty"`
-	FeibianDeadlineAt int64            `json:",omitempty"`
-	Assessed          []assessedSkill  `json:",omitempty"`
-	Books             []heavenBook     `json:",omitempty"`
-	BookSerial        int              `json:",omitempty"`
-	ForgeVotes        [seatLimit]int   `json:",omitzero"`
-	ForgeSerial       int              `json:",omitempty"`
-	ForgedCards       map[int]card     `json:",omitempty"`
-	JudgmentStep      int              `json:",omitempty"`
+	PendingNullPasses uint8           `json:",omitempty"`
+	GroupNullPasses   uint8           `json:",omitempty"`
+	PendingNullJudge  bool            `json:",omitempty"`
+	PendingNullCaster int             `json:",omitempty"`
+	PendingNullPlayed *card           `json:",omitempty"`
+	PendingQueue      []pendingState  `json:",omitempty"`
+	Prompt            *promptSpec     `json:",omitempty"`
+	PromptChain       []promptSpec    `json:",omitempty"`
+	Exiled            []exiledCard    `json:",omitempty"`
+	PindianKey        string          `json:",omitempty"`
+	PindianSource     int             `json:",omitempty"`
+	PindianTarget     int             `json:",omitempty"`
+	PindianCard       *card           `json:",omitempty"`
+	PindianFromTop    bool            `json:",omitempty"`
+	PindianRandom     uint8           `json:",omitempty"`
+	UsedRoundKinds    map[string]bool `json:",omitempty"`
+	JieGuhuo          *jieGuhuoUse    `json:",omitempty"`
+	JudgmentStep      int             `json:",omitempty"`
 	AwaitingDraw      bool
 	DrawCount         int
 	Deck              []card
@@ -786,12 +769,7 @@ func (g *room) attackRange(seat int) int {
 	if g.Players[seat].GongqiTurn == g.TurnNumber+1 {
 		return seatLimit
 	}
-	p := &g.Players[seat]
-	bonus := 0
-	if p.Treasure != nil && p.Treasure.Kind == "forge_seal" {
-		bonus = 1
-	}
-	return p.weaponRange() + bonus
+	return g.Players[seat].weaponRange()
 }
 
 // startGame 洗牌并发起手牌，随后由一号位开始第一个回合。
@@ -1362,7 +1340,7 @@ func (g *room) playCard(seat int, action move) error {
 	played := g.effectiveCard(seat, original)
 	if !g.canPlay(seat, original) {
 		if played.Kind == "analeptic" {
-			if reason := g.wineBlockReason(seat, played); reason != "" {
+			if reason := g.wineBlockReason(seat); reason != "" {
 				return requestError{http.StatusConflict, reason}
 			}
 		}
@@ -1375,7 +1353,7 @@ func (g *room) playCard(seat int, action move) error {
 func (g *room) playEffectiveCard(seat int, action move, played card, payment []card) error {
 	self := &g.Players[seat]
 	if played.Kind == "analeptic" {
-		if reason := g.wineBlockReason(seat, played); reason != "" && !(played.ConvertedBy == "sp_zhujiu" && reason == "本回合已使用过酒") {
+		if reason := g.wineBlockReason(seat); reason != "" && !(played.ConvertedBy == "sp_zhujiu" && reason == "本回合已使用过酒") {
 			return requestError{http.StatusConflict, reason}
 		}
 	}
@@ -1651,9 +1629,6 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 		discardPayment()
 		for _, receiver := range actualTargets {
 			p := &g.Players[receiver]
-			if p.Drunk && packTurnMark(g, seat, fmt.Sprintf("kuangjuan-card:%d", played.ID)) {
-				p.DrunkBonus = max(1, p.DrunkBonus) + 1
-			}
 			p.Drunk = true
 			g.record(g.battleLogName(receiver) + " 使用了酒，本回合下一张杀伤害 +1")
 		}
@@ -1845,16 +1820,13 @@ func (g *room) canSupplyShortage(seat, target int) bool {
 	return true
 }
 
-func (g *room) wineBlockReason(seat int, played ...card) string {
+func (g *room) wineBlockReason(seat int) string {
 	p := &g.Players[seat]
 	if p.Counters["caishi-self"] == g.TurnNumber+1 {
 		return "才识回复体力后，本回合不能对自己使用牌"
 	}
 	if reason := g.packWineBlocked(seat); reason != "" {
 		return reason
-	}
-	if len(played) > 0 && packTurnMark(g, seat, fmt.Sprintf("kuangjuan-card:%d", played[0].ID)) {
-		return ""
 	}
 	if p.Drunk || p.Counters["used:analeptic"] == g.TurnNumber+1 && !g.packWineUnlimited(seat) {
 		return "本回合已使用过酒"
@@ -1910,7 +1882,7 @@ func (g *room) playableAs(seat int, c card) string {
 				return c.Kind
 			}
 		case c.Kind == "analeptic":
-			if g.wineBlockReason(seat, c) == "" {
+			if g.wineBlockReason(seat) == "" {
 				return "analeptic"
 			}
 		case c.Kind == "peach":
@@ -2049,9 +2021,6 @@ func (g *room) canStrike(seat int, cards ...card) bool {
 }
 
 func (g *room) slashFree(seat int, c card) bool {
-	if packTurnMark(g, seat, fmt.Sprintf("kuangjuan-card:%d", c.ID)) {
-		return true
-	}
 	if c.ConvertedBy == "sp_xixiang" || c.ConvertedBy == "sp_zhubei" {
 		return true
 	}
@@ -2374,7 +2343,6 @@ type roomView struct {
 	CombatEvents        []combatEvent  `json:"combatEvents,omitempty"`
 	ActionDelayMS       int            `json:"actionDelayMs"`
 	AIWaitMS            *int64         `json:"aiWaitMs,omitempty"`
-	PlayWaitMS          *int64         `json:"playWaitMs,omitempty"`
 }
 
 func pileCards(list []card) []pileCardView {
@@ -2516,14 +2484,6 @@ func (g *room) view(seat int) *roomView {
 			v.You.Incarnations = append(v.You.Incarnations, incarnation)
 		}
 		v.You.Skills = g.currentHeroSkills(seat)
-		for _, book := range g.Books {
-			if book.Holder == seat {
-				v.You.Skills = append(v.You.Skills, book.skill())
-			}
-		}
-		if self.Atlas != nil && len(self.Atlas.Routes) > 0 {
-			v.You.Skills = append(v.You.Skills, skillInfo{ID: "atlas", Name: "地图", Text: self.Atlas.summary()})
-		}
 	}
 	if v.IsHost && g.DebugEnabled && g.Phase == playing {
 		// 仅房主可挑选剩余牌，按牌 ID 排序以免显示真实牌堆顺序。
@@ -2538,10 +2498,6 @@ func (g *room) view(seat int) *roomView {
 	} else if g.timedAISeat() >= 0 {
 		wait := max(0, g.AINextAt-time.Now().UnixMilli())
 		v.AIWaitMS = &wait
-	}
-	if g.FeibianDeadlineAt > 0 && g.feibianPlaySeconds() > 0 {
-		wait := max(0, g.FeibianDeadlineAt-time.Now().UnixMilli())
-		v.PlayWaitMS = &wait
 	}
 	if teamBattle {
 		v.YourTeam = g.teamIndex(seat)
@@ -2580,11 +2536,6 @@ func (g *room) view(seat int) *roomView {
 					sv.Skills = v.You.Skills
 				} else {
 					sv.Skills = g.currentHeroSkills(i)
-					for _, book := range g.Books {
-						if book.Holder == i && book.Uses > 0 {
-							sv.Skills = append(sv.Skills, book.skill())
-						}
-					}
 				}
 			}
 			if slices.Contains(p.AcquiredSkills, "jixi") {
@@ -2707,7 +2658,7 @@ func (g *room) view(seat int) *roomView {
 		c = g.effectiveCard(seat, c)
 		h.Kind = c.Kind
 		if !h.Playable && yourTurn && !v.CanDraw && c.Kind == "analeptic" {
-			h.BlockedReason = g.wineBlockReason(seat, c)
+			h.BlockedReason = g.wineBlockReason(seat)
 		}
 		if h.Playable && !g.Pending {
 			switch c.Kind {

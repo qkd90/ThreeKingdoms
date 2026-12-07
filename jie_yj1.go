@@ -2320,7 +2320,6 @@ func (g *room) yj1SwapEquipment(first, second int) {
 	a.Armor, b.Armor = b.Armor, a.Armor
 	a.HorsePlus, b.HorsePlus = b.HorsePlus, a.HorsePlus
 	a.HorseMinus, b.HorseMinus = b.HorseMinus, a.HorseMinus
-	a.Treasure, b.Treasure = b.Treasure, a.Treasure
 	for i, owner := range []int{first, second} {
 		for _, c := range [][]card{x, y}[i] {
 			g.equipmentLost(owner)

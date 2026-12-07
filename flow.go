@@ -332,10 +332,6 @@ func (g *room) finishDyingRescue(dying int) {
 	if g.Players[dying].HP <= 0 {
 		return
 	}
-	if g.hasSkill(dying, "hedao") && g.Players[dying].Counters["hedao-expanded"] == 0 {
-		g.Players[dying].mark("hedao-expanded", 1)
-		g.announceSkill(dying, "hedao")
-	}
 	g.PendingQueue = slices.DeleteFunc(g.PendingQueue, func(spec pendingState) bool {
 		return spec.Kind == "dying" && spec.Aim == dying
 	})
@@ -818,27 +814,38 @@ func (g *room) resolveGuzheng(seat int) {
 		return
 	}
 	holder := -1
+	var pool []card
+	var returned card
 	for i := range g.seatCount() {
-		if i != seat && g.alive(i) && g.hasSkill(i, "guzheng") {
-			holder = i
-			break
-		}
-	}
-	if holder < 0 {
-		return
-	}
-	returned := false
-	var obtained []card
-	for _, c := range g.TurnDiscards {
-		if !g.removeDiscard(c) {
+		if i == seat || !g.alive(i) || !g.hasSkill(i, "guzheng") {
 			continue
 		}
-		if !returned {
-			g.announceSkill(holder, "guzheng")
-			g.receiveCards(seat, c)
-			g.record(g.battleLogName(holder) + " 发动「固政」，返还一张弃牌")
-			returned = true
-		} else {
+		if pool == nil {
+			pool = g.jieHillInDiscard(g.TurnDiscards)
+			if len(pool) == 0 {
+				return
+			}
+		}
+		returned = pool[0]
+		if g.isComputer(i) {
+			var invoke bool
+			returned, invoke = g.aiGuzhengReturn(i, seat, pool)
+			if !invoke {
+				continue
+			}
+		}
+		holder = i
+		break
+	}
+	if holder < 0 || !g.removeDiscard(returned) {
+		return
+	}
+	g.announceSkill(holder, "guzheng")
+	g.receiveCards(seat, returned)
+	g.record(fmt.Sprintf("%s 发动「固政」，返还「%s」", g.battleLogName(holder), cardByID(returned.Kind).Name))
+	var obtained []card
+	for _, c := range pool {
+		if c.ID != returned.ID && g.removeDiscard(c) {
 			obtained = append(obtained, c)
 		}
 	}
@@ -914,7 +921,7 @@ func (g *room) startTurn(seat int) {
 		p.NoStrike = false
 		p.TianyiWon = false
 		p.QiangxiTargets = nil
-		p.Drunk, p.DrunkBonus = false, 0
+		p.Drunk = false
 		p.SkipDiscard = false
 		p.SkipPlay = false
 		p.SkipDraw = false
@@ -1431,35 +1438,12 @@ func (g *room) record(message string) {
 
 // 一次行动可产生多项结算，按发生顺序保留给每个席位播放。
 // 技能发动时播一条独立的特效事件，让每个席位都能看到是谁发动了什么技能。
-func (g *room) announceSkill(seat int, id string, voiceRole ...string) {
-	event := combatEvent{Type: "skill", Source: seat, Target: seat, Skill: id}
-	if len(voiceRole) > 0 {
-		event.VoiceRole = voiceRole[0]
-	}
-	g.recordCombat(event)
-	for i := range g.Assessed {
-		grant := &g.Assessed[i]
-		if grant.Holder == seat && grant.Skill == id && !grant.Pending {
-			grant.Pending = true
-			g.queuePrompt(promptSpec{Key: "pingjian-finish", Tag: id, Seat: seat, Source: seat, Automatic: true})
-		}
-	}
+func (g *room) announceSkill(seat int, id string) {
+	g.recordCombat(combatEvent{Type: "skill", Source: seat, Target: seat, Skill: id})
 }
 
 func (g *room) putInDiscard(cards ...card) {
 	for _, c := range cards {
-		if c.ForgedBy != 0 {
-			if _, ok := g.ForgedCards[c.ID]; ok {
-				delete(g.ForgedCards, c.ID)
-				owner := c.ForgedBy - 1
-				if g.alive(owner) {
-					p := &g.Players[owner]
-					p.mark("shengong-draw", p.Counters["shengong-draw"]+1)
-				}
-				g.recordCombat(combatEvent{Type: "move", Source: owner, Target: owner, Card: c.Kind, Suit: c.suit(), Rank: c.rank(), Skill: "shengong", Detail: "锻造品销毁"})
-			}
-			continue
-		}
 		g.jieHillOnDiscardPile(c)
 		g.Discard = append(g.Discard, c)
 	}
@@ -1496,23 +1480,9 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 		if event.VoiceRole == "" {
 			event.VoiceRole = p.Role
 		}
-		if event.Type != "defeat" && event.Skill != "" && event.VoiceRole == p.Role {
-			if event.Skill == p.IncarnationSkill {
-				if role := g.effectiveRole(speaker); role != nil {
-					event.VoiceRole = role.ID
-				}
-			} else if slices.ContainsFunc(g.Assessed, func(grant assessedSkill) bool {
-				return grant.Holder == speaker && grant.Skill == event.Skill
-			}) {
-				// 评鉴得到的是原有技能，使用原武将的技能录音。
-				for _, role := range roles {
-					if slices.ContainsFunc(role.Skills, func(skill skillInfo) bool {
-						return skill.ID == event.Skill || slices.Contains(draftSkillGrants[skill.ID].ids, event.Skill)
-					}) {
-						event.VoiceRole = role.ID
-						break
-					}
-				}
+		if event.Type != "defeat" && event.Skill != "" && event.VoiceRole == p.Role && event.Skill == p.IncarnationSkill {
+			if role := g.effectiveRole(speaker); role != nil {
+				event.VoiceRole = role.ID
 			}
 		}
 	}
@@ -1593,17 +1563,6 @@ func (g *room) recordCombat(event combatEvent, revealed ...card) {
 	}
 	g.CombatEvents = append(g.CombatEvents, event)
 	g.recordCombatLog(event)
-	if g.Phase == playing && use {
-		if len(g.Books) > 0 {
-			g.bookUseEvents(event)
-		}
-		if !event.Response {
-			g.offerFeibian(event)
-		}
-		if !event.Response || event.Against == "dying" || event.Card == "nullification" {
-			g.offerAtlas(event.Source, event.Suit)
-		}
-	}
 	if trace := g.matchTrace; trace != nil {
 		*trace = append(*trace, matchEvent{Effect: &event})
 	}

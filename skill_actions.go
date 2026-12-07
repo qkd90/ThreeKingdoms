@@ -1468,7 +1468,6 @@ func (g *room) useSkill(seat int, action move) error {
 		first.Armor, second.Armor = second.Armor, first.Armor
 		first.HorsePlus, second.HorsePlus = second.HorsePlus, first.HorsePlus
 		first.HorseMinus, second.HorseMinus = second.HorseMinus, first.HorseMinus
-		first.Treasure, second.Treasure = second.Treasure, first.Treasure
 		for i, gear := range [][]card{a, b} {
 			for _, c := range gear {
 				g.equipmentLost(targets[i])
@@ -2215,7 +2214,7 @@ func (g *room) rescueNiepan(seat int, skill, acquired string) {
 	g.discardCards(seat, seat, append(p.handAndGear(), p.Delayed...)...)
 	g.putInDiscard(p.Buqu...)
 	p.Hand, p.Buqu, p.Delayed = nil, nil, nil
-	p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus, p.Treasure = nil, nil, nil, nil, nil
+	p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus = nil, nil, nil, nil
 	p.FaceDown, p.Chained = false, false
 	if acquired != "" {
 		g.draw(seat, 3)

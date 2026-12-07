@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""生成 wiki/武将技能.md，按武将登记规则参照和当前技能。
+"""生成 wiki/武将技能/*.md（总览与按包分册），按武将登记规则参照和当前技能。
 
 用法：
-  python scripts/gen-hero-docs.py                       校验数据并覆盖写入 wiki/武将技能.md
+  python scripts/gen-hero-docs.py                       校验数据并覆盖写入总览与各分册
   python scripts/gen-hero-docs.py --check               只校验并与现有文档比对，不写文件；有差异时退出码为 1
   python scripts/gen-hero-docs.py --fetch-official-text 先重抓官网文本表，再照常生成
+
+输出：
+  wiki/武将技能/总览.md       武将包目录、「魏势力裁定补充」与「模式与版本说明」
+  wiki/武将技能/标准.md       标准包
+  wiki/武将技能/风林火山.md   风、林、火、山四个包，各占一节
+  wiki/武将技能/一将成名.md   一将成名
+  wiki/武将技能/界限突破.md   界限突破，含界一将成名
+  wiki/武将技能/SP.md         SP 包，官网图鉴归入「其他」
 
 输入：
   scripts/roster.json         当前名册：武将、包、势力、体力与技能顺序
   scripts/heroes.json         三国杀 OL 官网武将库，按中文名精确匹配
   scripts/hero-notes/*.json   该目录下的全部 JSON：人工差异表按文件名顺序合并；其中 format 为
                               "official-text" 的文件是官网文本表。两种写法见下
-  wiki/武将技能.md            现有文档。文首说明与各包导语由脚本生成，武将条目由数据生成；
+  wiki/武将技能/ 下的现有文档  文首说明与各包导语由脚本生成，武将条目由数据生成；
                               「魏势力裁定补充」「模式与版本说明」两节和各武将表格下方的说明段落
                               属于人工维护的内容，每次生成时从现有文档原样带过来
 
@@ -26,6 +34,8 @@
   | 技能名 | 官方文本，原文的分段用 <br> 连接在同一格 |
 
   > 本作结算：……（可选）
+
+  单包分册里武将条目标题用二级标题；风林火山分册的四个包各占一节，武将条目标题用三级标题。
 
 沿用其他版本的武将，元信息行写成「势力 · 体力　｜　OL Wiki · [版本名](https://wiki.xiaochao.org/generals/编号/)」。
 
@@ -61,7 +71,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROSTER = os.path.join(ROOT, "scripts", "roster.json")
 HEROES = os.path.join(ROOT, "scripts", "heroes.json")
 NOTES_DIR = os.path.join(ROOT, "scripts", "hero-notes")
-OUTPUT = os.path.join(ROOT, "wiki", "武将技能.md")
+OUTPUT_DIR = os.path.join(ROOT, "wiki", "武将技能")
+OVERVIEW = os.path.join(OUTPUT_DIR, "总览.md")
+# (分册文件名, 分册标题, [(名册包, 小节标题)])。包顺序沿用官网图鉴的分类。
+PACK_FILES = [
+    ("标准.md", "标准", [("standard", "标准包")]),
+    ("风林火山.md", "风林火山", [("wind", "风包"), ("woods", "林包"), ("fire", "火包"), ("mountain", "山包")]),
+    ("一将成名.md", "一将成名", [("yijiang", "一将成名")]),
+    ("界限突破.md", "界限突破", [("jie", "界限突破")]),
+    ("SP.md", "SP 包", [("sp", "SP 包")]),
+]
 
 OFFICIAL = "official"
 OLWIKI = "olwiki"
@@ -71,11 +90,9 @@ OLWIKI_URL = "https://wiki.xiaochao.org/generals/{}/"
 KINGDOMS = {"wei": "魏", "shu": "蜀", "wu": "吴", "qun": "群"}
 # 官网用字与名册不同的武将：名册名 → 官网名。
 OFFICIAL_ALIASES = {"张昭张纮": "张昭张弘"}
-PACKS = [("standard", "标准包"), ("jie", "界限突破"), ("sp", "SP 包"), ("wind", "风包"), ("woods", "林包"),
-         ("fire", "火包"), ("mountain", "山包"), ("yijiang", "一将成名")]
+PACKS = [item for _, _, packs in PACK_FILES for item in packs]
 RULING_TITLE = "魏势力裁定补充"
 MODE_TITLE = "模式与版本说明"
-DROPPED_TITLES = ("当前实现对照",)
 LEGACY_MARKERS = ("当前实现对照", "〔差异", "〔模式", "〔版本")
 
 NOTE_PREFIX = "本作结算："
@@ -88,31 +105,30 @@ FETCH_DELAY = 1.3
 # 各包开头统一说明的一句：系统自动结算是全工程共性，不在逐个武将条目里重复。
 AUTO_NOTE = "可以发动的技能由系统自动结算，无需玩家选择时不弹出询问；与官方文本有出入的结算写在对应武将表格下方的「本作结算」一行。"
 SOURCE_NOTE = "技能描述采用条目所链接页面的官方文本；沿用其他版本的武将链接到三国杀 OL Wiki 上与实际结算一致的版本。"
+FILE_NAV = ("[武将技能总览](总览.md) · [总规则](../总规则.md) · [卡牌说明](../卡牌说明.md) · "
+            "[界与 SP 武将实现核对](../界与SP武将实现核对.md)")
 ACQUIRED_NOTE = "觉醒后才获得的技能在表中标注「觉醒后」，描述取自 OL Wiki 收录的官方文本。"
 YIJIANG_NOTE = ("本节文本取自三国杀 OL 官网武将库（<https://www.sanguosha.com/hero>，包「一将成名」，共 {count} 名）。"
-                "本作按一将成名 2011–2017 的各包补齐武将技能，具体可用技能和模式限制见文末「模式与版本说明」。"
+                "本作按一将成名 2011–2017 的各包补齐武将技能，具体可用技能和模式限制见 "
+                "[模式与版本说明](总览.md#模式与版本说明)。"
                 "实际结算以牌桌显示的目标、手牌范围、阶段和当局状态为准。")
+FENGLIN_NOTE = "风、林、火、山四包合为一册，依次列出。"
+JIE_NOTE = "界限突破含界一将成名版本，收录范围见 [界与 SP 武将实现核对](../界与SP武将实现核对.md)。"
+SP_NOTE = ("官网图鉴把 SP 系列归入「其他」。本册收录显示名以「SP」开头的武将，"
+           "收录范围见 [界与 SP 武将实现核对](../界与SP武将实现核对.md)。")
 OFFICIAL_TEXT_NOTE = ("官网武将详情页的技能原文，保留官网的分段（<br>）。heroes.json 抓取时丢掉了分段，"
                       "官网来源的技能优先用这里的文本；两边去掉空白和 <br> 后不一致时 gen-hero-docs.py 会报错。"
                       "用 python scripts/gen-hero-docs.py --fetch-official-text 重新抓取。")
 
-# 文首说明与导航行。
-PREAMBLE = [
-    "按武将包整理初始技能、觉醒后新增的技能和可继承技能。牌面用法和通用结算见 [卡牌说明](卡牌说明.md) 与 [总规则](总规则.md)。界与 SP 的收录范围见 [武将实现核对](界与SP武将实现核对.md)。",
-    "武将名下方给出规则参照。表头为「官方描述」时引用对应版本的资料，表头为「本作技能说明」时按当前代码说明结算。"
-    "将包及势力沿用本项目名册。"
-    "同名技能有多个版本时，优先按技能组合与现有机制确定参照。",
-    "本项目的五种模式均不设主公，主公技保留在武将资料里，牌桌上没有发动入口。限定技在规定时机由技能拥有者选择，"
-    "实际发动才消耗本局的一次机会。锁定技的强制效果在条件满足时结算，觉醒技每局至多觉醒一次。"
-    "除非条目另有说明，角色目标均需存活，牌的选择与条件在提交时由服务端核验。[限定技与锁定技](总规则.md#限定技与锁定技)",
-    "受到伤害或失去体力进入濒死时，先完成濒死结算。脱离濒死后再结算本次扣血触发的后续技能。救援失败时，阵亡者的遗计、反馈、奸雄、刚烈、诈降等后续技能不发动。[共用结算规则](总规则.md#伤害与濒死)",
-    "结算顺序和触发条件同时对照开源参考的 [标准包实现](https://github.com/Mogara/QSanguosha-v2/blob/master/src/package/standard-generals.cpp)、[风包实现](https://github.com/Mogara/QSanguosha-v2/blob/master/src/package/wind.cpp)、[林包实现](https://github.com/Mogara/QSanguosha-v2/blob/master/src/package/thicket.cpp)、[火包实现](https://github.com/Mogara/QSanguosha-v2/blob/master/src/package/fire.cpp)和[山包实现](https://github.com/Mogara/QSanguosha-v2/blob/master/src/package/mountain.cpp)。",
-    "武将规则入口 · [魏势力裁定补充](#魏势力裁定补充) · [标准包](#标准包) · [界限突破](#界限突破) · [SP 包](#sp-包) · [风包](#风包) · [林包](#林包) · [火包](#火包) · [山包](#山包) · [一将成名](#一将成名)",
-]
+# 总览的文首说明与导航行；通用结算规则写在总规则里，不再在这里重复。
+OVERVIEW_NAV = ("[总规则](../总规则.md) · [卡牌说明](../卡牌说明.md) · [界与 SP 武将实现核对](../界与SP武将实现核对.md) · "
+                "[武将包目录](#武将包目录)")
+OVERVIEW_INTRO = ("按武将包整理初始技能、觉醒后新增的技能和可继承技能。武将名下方给出规则参照；"
+                  "表头为「官方描述」时引用对应版本的资料，表头为「本作技能说明」时按当前代码说明结算。"
+                  "将包及势力沿用本项目名册。同名技能有多个版本时，优先按技能组合与现有机制确定参照。")
 
-PACK_TITLES = tuple(title for _, title in PACKS)
-HEADING2 = re.compile(r"^## (.+?)\s*$")
-HEADING3 = re.compile(r"^### (.+?)\s*$")
+PACK_DOCS = {pack: (filename, title) for filename, title, packs in PACK_FILES for pack, _ in packs}
+HEADING = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
 SKILL_TAB = re.compile(r'<div class="character-tab(?: on)?\s*">([^<]*)</div>')
 SKILL_BLOCK = re.compile(r'<p class="skill-text">(.*?)</p>', re.S)
 SKILL_SPAN = re.compile(r"<span[^>]*>(.*?)</span>", re.S)
@@ -252,42 +268,61 @@ def entry_notes(lines):
     return notes, above
 
 
-def preserved(text):
-    """从现有文档取出需要原样保留的部分：两节人工维护的内容，以及各武将表格下方的说明段落。"""
-    lines = text.split("\n")
+def move_links(text):
+    """分册位于子目录，表格下方说明里的同目录文档链接改成上一级目录。"""
+    for name in ("总规则.md", "卡牌说明.md", "规则说明.md", "界与SP武将实现核对.md"):
+        text = text.replace("](%s" % name, "](../%s" % name)
+    return text
+
+
+def anchor_links(text, pack_of, prefix="武将技能/"):
+    """总览里的同页武将链接改为对应分册的链接；魏势力裁定补充与模式两节留在总览里。"""
+    def replace(match):
+        target = match.group(1)
+        if target not in pack_of:
+            return match.group(0)
+        filename = PACK_DOCS[pack_of[target]][0]
+        return "](%s%s#%s)" % (prefix, filename, target)
+    return re.sub(r"\]\(#([^)\s]+)\)", replace, text)
+
+
+def overview_links(text, pack_of):
+    """旧索引里的链接改成总览位于分册目录下的相对写法。"""
+    text = move_links(text)
+    text = text.replace("](../README.md", "](../../README.md")
+    text = text.replace("](武将技能/", "](")
+    return anchor_links(text, pack_of, prefix="")
+
+
+def preserved(sources, pack_of):
+    """从现有索引与分册取出需要原样保留的部分：两节人工维护的内容，以及各武将表格下方的说明段落。
+    sources 为 [(说明, 文本)]；同一段说明出现在多处时只保留一次。"""
+    names = set(pack_of)
     sections, notes, above = {}, {}, []
-    current = None
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        heading2, heading3 = HEADING2.match(line), HEADING3.match(line)
-        if heading2:
-            title = heading2.group(1)
-            current = title if title == RULING_TITLE or title in PACK_TITLES else None
-            index += 1
-            continue
-        if heading3 and current in PACK_TITLES:
-            title = heading3.group(1)
+    for _, text in sources:
+        lines = text.split("\n")
+        index = 0
+        while index < len(lines):
+            heading = HEADING.match(lines[index])
+            if not heading:
+                index += 1
+                continue
+            title = heading.group(2)
             end = index + 1
-            while end < len(lines) and not HEADING2.match(lines[end]) and not HEADING3.match(lines[end]):
+            while end < len(lines) and not HEADING.match(lines[end]):
                 end += 1
-            if title == MODE_TITLE:
-                sections[MODE_TITLE] = trim(lines[index + 1:end])
-            elif title not in DROPPED_TITLES:
-                found, extra = entry_notes(lines[index + 1:end])
+            body = lines[index + 1:end]
+            if title in (RULING_TITLE, MODE_TITLE):
+                sections[title] = trim(body)
+            elif title in names:
+                found, extra = entry_notes(body)
                 above.extend((title, item) for item in extra)
                 if found:
-                    notes[title] = found
+                    merged = notes.setdefault(title, [])
+                    for paragraph in found:
+                        if paragraph not in merged:
+                            merged.append(paragraph)
             index = end
-            continue
-        if current == RULING_TITLE:
-            end = index
-            while end < len(lines) and not HEADING2.match(lines[end]) and not HEADING3.match(lines[end]):
-                end += 1
-            sections[RULING_TITLE] = trim(lines[index:end])
-            index = end
-            continue
-        index += 1
     return sections, notes, above
 
 
@@ -465,11 +500,18 @@ def build():
     notes, tables = read_notes_dir(roster, skills_of, problems)
     pages = official_text(tables, by_id, problems)
 
-    previous = read(OUTPUT) if os.path.exists(OUTPUT) else ""
-    sections, carried, above = preserved(previous)
+    pack_of = {role["name"]: role["pack"] for role in roster}
+    sources = []
+    if os.path.exists(OVERVIEW):
+        sources.append((rel(OVERVIEW), read(OVERVIEW)))
+    for filename, _, _ in PACK_FILES:
+        path = os.path.join(OUTPUT_DIR, filename)
+        if os.path.exists(path):
+            sources.append((rel(path), read(path)))
+    sections, carried, above = preserved(sources, pack_of)
     for title in (RULING_TITLE, MODE_TITLE):
         if not sections.get(title):
-            problems.append("现有 %s 里找不到「%s」一节，无法保留；请先补回这一节" % (rel(OUTPUT), title))
+            problems.append("现有 %s 里找不到「%s」一节，无法保留；请先补回这一节" % (rel(OVERVIEW), title))
     for title, text in above:
         print("提示：「%s」表格上方的旧说明没有保留：%s" % (title, text), file=sys.stderr)
 
@@ -534,9 +576,9 @@ def build():
             problems.append("名册武将「%s」没有任何技能文本" % role["name"])
             continue
         rows += [(name, cell(text)) for name, text in note.get("acquired", {}).items()]
-        settlement = [NOTE_PREFIX + note["note"]] if note.get("note") else []
+        settlement = [NOTE_PREFIX + move_links(note["note"])] if note.get("note") else []
         for paragraph in carried.get(role["name"], []):
-            paragraph = paragraph.strip()
+            paragraph = move_links(paragraph.strip())
             if not paragraph.startswith(NOTE_PREFIX):
                 paragraph = NOTE_PREFIX + paragraph
             if paragraph not in settlement:
@@ -558,31 +600,65 @@ def build():
         print("提示：%s 里没有这些技能所在页面的原文，已退回 heroes.json 的文本并照条目符号和编号补了分段（只是近似）：%s" % (
             OFFICIAL_TEXT_FILE, "、".join(fallback)), file=sys.stderr)
 
-    names = {role["name"] for role in roster}
     for title in carried:
-        if title not in names:
+        if title not in pack_of:
             print("提示：现有文档里「%s」的说明段落因该武将不在名册中而没有保留" % title, file=sys.stderr)
 
-    blocks = [["\n\n".join(PREAMBLE)], ["## " + RULING_TITLE, ""] + sections[RULING_TITLE]]
-    for pack, title in PACKS:
-        rows = [row for _, _, table, _, _ in entries[pack] for row in table]
-        source = SOURCE_NOTE + (ACQUIRED_NOTE if any(name.endswith("（觉醒后）") for name, _ in rows) else "")
-        intro = [YIJIANG_NOTE.format(count=len(entries[pack])), "", source, ""] if pack == "yijiang" else []
-        blocks.append(["## " + title, ""] + intro + [AUTO_NOTE])
-        for role, meta, rows, settlement, runtime in entries[pack]:
-            text_header = "本作技能说明" if runtime else "官方描述"
-            block = ["### " + role["name"], "", meta, "", "| 技能 | %s |" % text_header, "| --- | --- |"]
-            block += ["| %s | %s |" % row for row in rows]
-            if settlement:
-                block += [""] + ["> " + line for text in settlement for line in text.split("\n")]
-            blocks.append(block)
-    blocks.append(["### " + MODE_TITLE, ""] + sections[MODE_TITLE])
-    text = "\n\n".join("\n".join(block) for block in blocks) + "\n"
-    stale = sorted(set(marker for marker in LEGACY_MARKERS if marker in text))
-    if stale:
-        raise SystemExit("生成失败：文档里还留有旧标记 %s，请检查保留段落和 hero-notes" % "、".join(stale))
-    stats = "武将条目 %d（官网 %d，OL Wiki %d），带「本作结算」%d" % (len(roster), official_count, olwiki_count, noted_count)
-    return text, stats
+    index_rows = []
+    for filename, title, packs in PACK_FILES:
+        count = sum(len(entries[pack]) for pack, _ in packs)
+        label = "[%s](%s)" % (title, filename)
+        if len(packs) > 1:
+            label += "（%s）" % " · ".join("%s %d" % (pack_title, len(entries[pack])) for pack, pack_title in packs)
+        index_rows.append("| %s | %d | %s |" % (title, count, label))
+
+    files = []
+    overview_blocks = [
+        ["# 武将技能", "", OVERVIEW_NAV],
+        [OVERVIEW_INTRO],
+        ["## 武将包目录", "", "| 武将包 | 武将数 | 分册 |", "| --- | ---: | --- |"] + index_rows,
+        ["## " + RULING_TITLE, ""] + overview_links("\n".join(sections[RULING_TITLE]), pack_of).split("\n"),
+        ["## " + MODE_TITLE, ""] + overview_links("\n".join(sections[MODE_TITLE]), pack_of).split("\n"),
+    ]
+    files.append((OVERVIEW, overview_blocks))
+
+    for filename, title, packs in PACK_FILES:
+        intro = []
+        if len(packs) > 1:
+            intro.append(FENGLIN_NOTE)
+        if filename == "一将成名.md":
+            intro.append(YIJIANG_NOTE.format(count=len(entries["yijiang"])))
+        if filename == "界限突破.md":
+            intro.append(JIE_NOTE)
+        if filename == "SP.md":
+            intro.append(SP_NOTE)
+        rows = [row for pack, _ in packs for _, _, table, _, _ in entries[pack] for row in table]
+        intro.append(SOURCE_NOTE + (ACQUIRED_NOTE if any(name.endswith("（觉醒后）") for name, _ in rows) else ""))
+        intro.append(AUTO_NOTE)
+        blocks = [["# " + title, "", FILE_NAV]] + [[paragraph] for paragraph in intro]
+        entry_heading = "## " if len(packs) == 1 else "### "
+        for pack, pack_title in packs:
+            if len(packs) > 1:
+                blocks.append(["## " + pack_title])
+            for role, meta, rows, settlement, runtime in entries[pack]:
+                text_header = "本作技能说明" if runtime else "官方描述"
+                block = [entry_heading + role["name"], "", meta, "", "| 技能 | %s |" % text_header, "| --- | --- |"]
+                block += ["| %s | %s |" % row for row in rows]
+                if settlement:
+                    block += [""] + ["> " + line for text in settlement for line in text.split("\n")]
+                blocks.append(block)
+        files.append((os.path.join(OUTPUT_DIR, filename), blocks))
+
+    texts = []
+    for path, blocks in files:
+        text = "\n\n".join("\n".join(block) for block in blocks) + "\n"
+        stale = sorted(set(marker for marker in LEGACY_MARKERS if marker in text))
+        if stale:
+            raise SystemExit("生成失败：%s 里还留有旧标记 %s，请检查保留段落和 hero-notes" % (rel(path), "、".join(stale)))
+        texts.append((path, text))
+    stats = "武将条目 %d（官网 %d，OL Wiki %d），带「本作结算」%d，分册 %d 个" % (
+        len(roster), official_count, olwiki_count, noted_count, len(PACK_FILES))
+    return texts, stats
 
 
 def main():
@@ -592,17 +668,22 @@ def main():
             stream.reconfigure(errors="replace")
     if "--fetch-official-text" in sys.argv[1:]:
         fetch_official_text()
-    text, stats = build()
+    texts, stats = build()
     if "--check" in sys.argv[1:]:
-        current = read(OUTPUT) if os.path.exists(OUTPUT) else ""
-        if current != text:
-            print("%s 与数据不一致，需要重新生成。%s" % (rel(OUTPUT), stats))
+        stale = []
+        for path, text in texts:
+            if not os.path.exists(path) or read(path) != text:
+                stale.append(rel(path))
+        if stale:
+            print("%s 与数据不一致，需要重新生成。%s" % ("、".join(stale), stats))
             return 1
-        print("%s 与数据一致。%s" % (rel(OUTPUT), stats))
+        print("总览与分册共 %d 个文件与数据一致。%s" % (len(texts), stats))
         return 0
-    with io.open(OUTPUT, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-    print("已生成 %s：%s" % (rel(OUTPUT), stats))
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    for path, text in texts:
+        with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    print("已生成 %s 及 %d 个分册：%s" % (rel(OVERVIEW), len(texts) - 1, stats))
     return 0
 
 

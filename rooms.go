@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -167,6 +168,86 @@ func (g *room) returnToLobby(message string) {
 	g.record(message)
 }
 
+// upgradeRoomRoster 刷新旧选将候选。已开战的牌局若依赖下架武将或其技能状态，保留档案并退回原房间。
+func upgradeRoomRoster(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT state FROM rooms WHERE json_extract(CAST(state AS TEXT), '$.Phase') IN (?, ?)`, choosing, playing)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var updates []*room
+	missingRole := func(id string) bool { return id != "" && roleByID(id) == nil }
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return err
+		}
+		var saved struct {
+			room
+			Gushe, WeatherReveals, Assessed, Books, ForgedCards json.RawMessage
+		}
+		if err := json.Unmarshal(data, &saved); err != nil {
+			return err
+		}
+		game := &saved.room
+		// 调试换将后，已生成的装备和临时效果仍可能留在牌局中。
+		changed := len(saved.Gushe)+len(saved.WeatherReveals)+len(saved.Assessed)+len(saved.Books)+len(saved.ForgedCards) > 0
+		for seat := range game.seatCount() {
+			p := &game.Players[seat]
+			if game.Phase == choosing {
+				if missingRole(p.Role) {
+					p.Role, p.Skin, p.HP, p.MaxHP = "", "", 0, 0
+					changed = true
+				}
+				count := len(game.Choices[seat])
+				game.Choices[seat] = slices.DeleteFunc(game.Choices[seat], missingRole)
+				changed = changed || len(game.Choices[seat]) != count
+			} else if missingRole(p.Role) || missingRole(p.IncarnationRole) || slices.ContainsFunc(p.Incarnations, missingRole) ||
+				slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool { return missingRole(c.Role) }) ||
+				slices.ContainsFunc(p.AcquiredSkills, func(id string) bool { return skillCatalog[id].ID == "" }) {
+				changed = true
+			}
+		}
+		if changed {
+			updates = append(updates, game)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, game := range updates {
+		if game.Phase == choosing {
+			game.fillChoices()
+			game.record("武将名册已更新，请从当前候选中选将")
+			for seat := range game.seatCount() {
+				if p := &game.Players[seat]; p.ID != 0 && p.Role == "" && len(game.Choices[seat]) == 0 {
+					game.returnToLobby("武将名册已更新，可用武将不足，请房主重新开始")
+					break
+				}
+			}
+		} else {
+			game.returnToLobby("武将名册已更新，请房主重新开始")
+		}
+		if game.Phase == waiting {
+			if err := storeRoomSeats(ctx, tx, game); err != nil {
+				return err
+			}
+		}
+		if err := game.save(ctx, tx, matchCommand{Action: "roster-update", Seat: -1}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // 读房与写房共用同一查询，写入时在事务中读取席位及其牌局。
 func findMembership(ctx context.Context, db interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -257,10 +338,6 @@ func (g *room) save(ctx context.Context, tx *sql.Tx, command matchCommand) error
 		return err
 	}
 	playbackMS := int64(g.combatPaceMS) * int64(g.ActionDelayMS) / defaultAIDelayMS
-	g.FeibianDeadlineAt = 0
-	if seconds := g.feibianPlaySeconds(); seconds > 0 {
-		g.FeibianDeadlineAt = now + int64(seconds*1000) + playbackMS
-	}
 	g.AINextAt = 0
 	if g.timedAISeat() >= 0 {
 		delay := int64(g.ActionDelayMS)
@@ -504,18 +581,13 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		return err
 	}
 	aiStep := action.Action == "advance-ai"
-	playTimedOut := game != nil && game.Code == action.Code && game.Revision == action.Revision &&
-		game.FeibianDeadlineAt > 0 && game.FeibianDeadlineAt <= time.Now().UnixMilli() && game.feibianPlaySeconds() > 0 &&
-		(aiStep || action.Action == "play" || action.Action == "recast" || action.Action == "skill" || action.Action == "end")
 	stepSeat := -1
 	forcedResponse := false
 	if aiStep {
 		var current *roomView
 		if game != nil && game.Code == action.Code && game.Revision == action.Revision {
 			forcedResponse = game.canAutoPassResponse()
-			if playTimedOut {
-				stepSeat = game.Turn
-			} else if forcedResponse {
+			if forcedResponse {
 				stepSeat = game.PendingTarget
 			} else if game.AINextAt <= time.Now().UnixMilli() {
 				stepSeat = game.timedAISeat()
@@ -541,9 +613,6 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 		if forcedResponse {
 			command.Action = "auto-response"
 		}
-	}
-	if playTimedOut {
-		command.Action, command.Seat = "timeout", game.Turn
 	}
 	var response roomResponse
 	if action.Action == "end-game" {
@@ -634,12 +703,6 @@ func (s *server) roomAction(w http.ResponseWriter, r *http.Request, account user
 				if err := loadSeatSkins(ctx, tx, game); err != nil {
 					return err
 				}
-			}
-		} else if playTimedOut {
-			game.Players[game.Turn].mark("feibian-timeout", game.TurnNumber+1)
-			game.record(game.battleLogName(game.Turn) + " 出牌超时")
-			if err := game.aiEndTurn(game.Turn); err != nil {
-				return err
 			}
 		} else if aiStep && !forcedResponse {
 			if err := game.stepAI(stepSeat, difficulty); err != nil {

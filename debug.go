@@ -168,8 +168,7 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		// 保留普通牌区和当前阶段，武将牌及其技能状态按新武将初始化。
 		*p = player{ID: p.ID, Name: p.Name, Role: role.ID, HP: role.HP, MaxHP: role.HP,
 			Hand: p.Hand, Weapon: p.Weapon, Armor: p.Armor, HorsePlus: p.HorsePlus, HorseMinus: p.HorseMinus,
-			Treasure: p.Treasure,
-			Delayed:  p.Delayed, FaceDown: p.FaceDown, Chained: p.Chained, SlashUsed: p.SlashUsed,
+			Delayed: p.Delayed, FaceDown: p.FaceDown, Chained: p.Chained, SlashUsed: p.SlashUsed,
 			SlashPlayed: p.SlashPlayed, DealtDamage: p.DealtDamage, SkipDraw: p.SkipDraw, SkipPlay: p.SkipPlay,
 			SkipDiscard: p.SkipDiscard, YijueTurn: p.YijueTurn, TiejiTurn: p.TiejiTurn}
 		delete(g.PublicPasses, seat)

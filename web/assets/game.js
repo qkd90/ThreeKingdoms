@@ -11,7 +11,6 @@ let room = null;
 let roomTag = "";
 let renderedBattleLog;
 let aiDueAt = null;
-let playDueAt = null;
 let roomSyncTimer;
 let roles = new Map();
 let cards = new Map();
@@ -66,8 +65,8 @@ const fireAttackChoices = new Map([["fire-attack-show", "展示"], ["fire-attack
 const directedCards = new Set(["savage_assault", "archery_attack", "god_salvation"]);
 const pacedActions = new Set(["play", "recast", "skill", "draw", "end", "accept", "grace", "question", "skip-trick-nullify", "debug-turn", "debug-step-response", "debug-deal"]);
 const teamNames = ["暖方", "冷方"];
-const typeNames = { basic: "基本牌", trick: "锦囊牌", delayed: "延时锦囊", weapon: "武器", armor: "防具", "horse+1": "+1 坐骑", "horse-1": "-1 坐骑", treasure: "宝物" };
-const typeShort = { basic: "基本", trick: "锦囊", delayed: "延时", weapon: "武器", armor: "防具", "horse+1": "+1马", "horse-1": "-1马", treasure: "宝物" };
+const typeNames = { basic: "基本牌", trick: "锦囊牌", delayed: "延时锦囊", weapon: "武器", armor: "防具", "horse+1": "+1 坐骑", "horse-1": "-1 坐骑" };
+const typeShort = { basic: "基本", trick: "锦囊", delayed: "延时", weapon: "武器", armor: "防具", "horse+1": "+1马", "horse-1": "-1马" };
 const responseTitles = {
   strike: "应对杀", archery: "应对万箭齐发", savage: "应对南蛮入侵", duel: "应对决斗",
   guhuo: "是否质疑蛊惑", luanwu: "响应乱武", tiaoxin: "响应挑衅", collateral: "应对借刀杀人",
@@ -221,7 +220,6 @@ function setCombatScale(scale = actionTimeScale()) {
 function setRoom(next, tag = "", handOrigin = null) {
   const previous = room;
   aiDueAt = typeof next?.aiWaitMs === "number" ? performance.now() + next.aiWaitMs : null;
-  playDueAt = typeof next?.playWaitMs === "number" ? performance.now() + next.playWaitMs : null;
   roomTag = tag;
   if (profile && next?.isHost && !next.closed) profile.debugEnabled = Boolean(next.debugEnabled);
   if (previous && next && previous.code === next.code && previous.revision === next.revision
@@ -301,7 +299,7 @@ async function syncRoom() {
   let retry = false;
   try {
     const now = performance.now();
-    const aiReady = !playingEffects() && (aiDueAt !== null && now >= aiDueAt || playDueAt !== null && now >= playDueAt);
+    const aiReady = !playingEffects() && aiDueAt !== null && now >= aiDueAt;
     const data = aiReady
       ? await request(`${roomsPath}/action`, { code: room.code, revision: room.revision, action: "advance-ai" })
       : await request(roomsPath, undefined, roomTag);
@@ -860,8 +858,7 @@ function buildSeatGear(info, equipment, expanded = false) {
   const gear = element("div", expanded ? "equipment-list" : "seat-gear");
   gear.setAttribute("role", "group");
   gear.setAttribute("aria-label", "装备");
-  const slots = expanded && equipment.has("treasure") ? [...gearSlots, { type: "treasure", className: "treasure" }] : gearSlots;
-  for (const { type, className } of slots) {
+  for (const { type, className } of gearSlots) {
     const item = equipment.get(type);
     const cardInfo = cards.get(item?.kind);
     const label = typeNames[type];
@@ -1024,23 +1021,6 @@ function buildSeat(info) {
   }
   const equipped = info.gearCards?.length ? info.gearCards : (info.gear ?? []).map((kind) => ({ kind }));
   const equipment = new Map(equipped.map((item) => [cards.get(item.kind)?.type, item]));
-  const treasure = equipment.get("treasure");
-  if (treasure) {
-    const name = cards.get(treasure.kind)?.name;
-    const chip = element("button", "pile-chip", name);
-    chip.type = "button";
-    chip.setAttribute("aria-label", `查看宝物 ${name}`);
-    chip.setAttribute("aria-haspopup", "dialog");
-    chip.addEventListener("click", (event) => {
-      event.stopPropagation();
-      hideHeroTip();
-      $("equipment-heading").textContent = `${role?.name ?? info.name}的装备`;
-      $("equipment-content").replaceChildren(buildSeatGear(info, equipment, true));
-      $("equipment-dialog").showModal();
-    });
-    piles.append(chip);
-    if (!piles.parentNode) card.append(piles);
-  }
   if (!info.isYou) card.append(buildSeatGear(info, equipment));
   if (!info.isYou || equipment.size) {
     const inspect = element("button", "seat-gear-button");
@@ -1154,10 +1134,6 @@ function renderSeats() {
 function cardArt(info) {
   const art = element("span", "card-art");
   const name = element("span", "card-name", info.name);
-  if (info.type === "treasure") {
-    art.append(name);
-    return art;
-  }
   const img = document.createElement("img");
   img.alt = "";
   img.decoding = "async";
@@ -1177,7 +1153,7 @@ const fxKinds = {
   god_salvation: "salvation", savage_assault: "savage", archery_attack: "archery",
   indulgence: "indulge", lightning: "lightning", supply_shortage: "supply",
 };
-const equipTypes = new Set(["weapon", "armor", "horse+1", "horse-1", "treasure"]);
+const equipTypes = new Set(["weapon", "armor", "horse+1", "horse-1"]);
 
 function fxKeyFor(card) {
   if (!card) return "skill";
@@ -2148,12 +2124,6 @@ function renderRoundBadge() {
     hulaoStatus.textContent = `${phase} · 洗牌 ${Math.min(2, hulao.reshuffles)}/2 · ${hulao.rallyUsed ? "救援已用" : "可救回一人"}`;
   }
 }
-
-setInterval(() => {
-  const clock = $("play-clock");
-  clock.hidden = playDueAt === null || playingEffects();
-  if (!clock.hidden) clock.textContent = `出牌 ${Math.max(0, Math.ceil((playDueAt - performance.now()) / 1000))} 秒`;
-}, 250);
 
 function renderTable() {
   const done = room.phase === "finished";

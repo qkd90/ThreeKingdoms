@@ -8,4 +8,4 @@
 - 武将立绘/头像从[三国杀 OL 官网武将库](https://www.sanguosha.com/hero) 拉取：页面内嵌 JSON-LD 的 `itemListElement[].item` 给出 `name`（中文名）、`genre`（包）、`characterClass`（势力）、`strength`（体力）和立绘直链 `https://web.sanguosha.com//220/miniGame/release/laya2/res/runtime/m/general/big/static/<编号>00.png`（750×950 PNG，落库统一转成 600×760 JPG 存 `web/assets/generals/<id>.jpg`）。同名武将按包区分；官网缺人时用近名或界版顶替（李典→界李典，张昭张纮→张昭张弘）
 - 项目不要自己生成头像和任何图片，如果缺失就告诉我 我来寻找合适的图片
 - 所有模式开战后的牌桌必须在一个视口内同时容纳各席武将、当前回合、中央牌面、自己的手牌区和操作按钮。布局按可用高度缩小，玩家无需滚动整个页面。战报打开时固定在牌桌最右侧，长记录在面板内滚动。修改牌桌后须用实际浏览器检查一屏布局。
-- 
+- 每次验证完成后，清理仓库中的所有测试文件（包括 `*_test.go`）以及生成的测试产物。交付前检查工作区，确保没有残留。

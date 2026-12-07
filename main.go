@@ -209,6 +209,10 @@ func openDatabase(ctx context.Context, dir string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("迁移用户设置: %w", err)
 	}
+	if err := upgradeRoomRoster(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("迁移房间武将名册: %w", err)
+	}
 	if _, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO admins(login_name) VALUES ('ryan')`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("初始化管理员: %w", err)

@@ -5,7 +5,6 @@ import (
 	"math/bits"
 	"slices"
 	"strconv"
-	"unicode/utf8"
 )
 
 // 只按公开信息排序。空城、翻面和跳过出牌会降低当前补牌的价值。
@@ -35,10 +34,33 @@ func (g *room) aiSupplyTargets(seat int, eligible []int) []int {
 	return targets
 }
 
+// aiGuzhengReturn 从仍可取得的弃牌中选出返还牌，并判断双方的获牌收益。
+func (g *room) aiGuzhengReturn(holder, discarder int, pool []card) (card, bool) {
+	if len(pool) == 0 {
+		return card{}, false
+	}
+	if g.sameTeam(holder, discarder) {
+		return slices.MaxFunc(pool, func(a, b card) int { return aiCardValue(a) - aiCardValue(b) }), true
+	}
+	returned, returnValue := pool[0], aiCardValue(pool[0])
+	var totalValue int
+	for _, c := range pool {
+		value := aiCardValue(c)
+		totalValue += value
+		if value < returnValue {
+			returned, returnValue = c, value
+		}
+	}
+	// 对手总会拿回一张牌。按手牌数、体力等公开信息比较两边的实际补牌收益。
+	gain := float64(totalValue-returnValue) * g.aiCardNeed(holder)
+	cost := float64(returnValue) * g.aiCardNeed(discarder)
+	return returned, len(pool) > 1 && gain > cost
+}
+
 func (g *room) aiHasDrawCombo(seat int) bool {
 	return slices.ContainsFunc(g.currentHeroSkills(seat), func(s skillInfo) bool {
 		switch s.ID {
-		case "jianying", "jianying_jie", "qiangshi", "qiangshi_jie", "jizhi", "jizhi_jie", "jingce", "xiaoji", "sp_zhanji", "jinlan":
+		case "jianying", "jianying_jie", "qiangshi", "qiangshi_jie", "jizhi", "jizhi_jie", "jingce", "xiaoji", "sp_zhanji":
 			return true
 		}
 		return false
@@ -76,9 +98,6 @@ func (g *room) aiCardDrawBonus(seat int, c card) float64 {
 	}
 	if c.Kind == "ex_nihilo" && g.hasSkill(seat, "sp_zhanji") {
 		bonus += 1.5
-	}
-	if g.hasSkill(seat, "jinlan") {
-		bonus += max(0, g.aiAtlasGain(seat, suit))
 	}
 	return bonus
 }
@@ -201,34 +220,6 @@ func (g *room) aiSupportPrompt(s promptSpec) (promptAnswer, bool) {
 		}
 	case "huimin-pick", "huisheng-gain":
 		answer.Cards = g.aiPromptMaterial(s, s.MinCards, true)
-	case "chenshuo":
-		if drawable == 0 || len(s.Eligible) == 0 {
-			return pass, true
-		}
-		if allies := g.aiSupplyTargets(s.Seat, s.Eligible); len(allies) > 0 {
-			answer.Targets = allies[:1]
-		} else {
-			answer.Targets = s.Eligible[:1]
-		}
-	case "chenshuo-show":
-		ally := g.sameTeam(s.Seat, s.Source)
-		best := -1
-		for _, c := range p.Hand {
-			matches := 0
-			nameLen := utf8.RuneCountInString(cardByID(c.Kind).Name)
-			for _, entry := range fullDeck {
-				if cardType(c.Kind) == cardType(entry.kind) || g.effectiveSuit(s.Seat, c) == entry.suit ||
-					c.rank() == entry.rank || nameLen == utf8.RuneCountInString(cardByID(entry.kind).Name) {
-					matches++
-				}
-			}
-			if !ally {
-				matches = len(fullDeck) - matches
-			}
-			if matches > best {
-				best, answer.Cards = matches, []card{c}
-			}
-		}
 	case "duliang":
 		answer.Option = "下回合多摸一张"
 		if g.sameTeam(s.Seat, s.Aim) && (g.Players[s.Aim].HP <= 2 || g.Players[s.Aim].hasDelayed("supply_shortage")) {

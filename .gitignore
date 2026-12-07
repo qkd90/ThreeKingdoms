@@ -1,7 +1,6 @@
 /data/
 /dist/
-/.jiangguan-build-*/
 /*.exe
-/.hallmark/
-/.idea/
 /.deploy.env
+.*/
+!.run/

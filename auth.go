@@ -231,13 +231,6 @@ func (s *server) saveSettings(w http.ResponseWriter, r *http.Request, account us
 				if left := game.AINextAt - now; left > 0 {
 					game.AINextAt = now + left*newDelay/oldDelay
 				}
-				// 倒计时只调整前置的展示时间，出牌限时仍按技能结算。
-				if seconds := game.feibianPlaySeconds(); game.FeibianDeadlineAt > 0 && seconds > 0 {
-					start := game.FeibianDeadlineAt - int64(seconds*1000)
-					if start > now {
-						game.FeibianDeadlineAt += (start - now) * (newDelay - oldDelay) / oldDelay
-					}
-				}
 				game.ActionDelayMS = account.AIDelayMS
 				state, err := json.Marshal(game)
 				if err != nil {

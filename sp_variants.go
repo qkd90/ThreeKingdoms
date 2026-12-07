@@ -16,7 +16,7 @@ func init() {
 		"sp_kunfen":    {ID: "sp_kunfen", Name: "困奋", Text: "结束阶段失去一点体力，然后摸两张牌。逢亮觉醒后，你可以放弃发动。"},
 		"sp_fengliang": {ID: "sp_fengliang", Name: "逢亮", Text: "首次进入濒死时，减少一点体力上限且回复至两点体力，获得挑衅，并可选择是否发动困奋。"},
 		"sp_jiqiao":    {ID: "sp_jiqiao", Name: "机巧", Text: "出牌阶段开始时，可弃置任意张装备牌，翻开两倍数量的牌堆顶牌，拿走其中的非装备牌。"},
-		"sp_linglong":  {ID: "sp_linglong", Name: "玲珑", Text: "无武器时每回合多用一张杀；无防具时视为有八卦阵；无坐骑时手牌上限加一；无宝物时拥有奇才。"},
+		"sp_linglong":  {ID: "sp_linglong", Name: "玲珑", Text: "无武器时每回合多用一张杀；无防具时视为有八卦阵；无坐骑时手牌上限加一；拥有奇才。"},
 	})
 	for _, role := range []packRole{
 		{role: general("sp_sunshangxiang", "SP孙尚香", packSP, "shu", "female", 3, "sp_liangzhu", "sp_fanxiang"), noClone: []string{"sp_fanxiang"}},

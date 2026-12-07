@@ -586,17 +586,6 @@ func (g *room) packCardLost(seat int, c card) {
 	}
 }
 
-var packHandLostHooks packHooks[func(g *room, seat int)]
-
-// packOnHandLost 登记手牌数变化后的效果（连营、伤逝这类「失去手牌后」）。
-func packOnHandLost(fn func(g *room, seat int)) { packHandLostHooks.add(fn) }
-
-func (g *room) packHandLost(seat int) {
-	for _, fn := range packHandLostHooks.list {
-		fn(g, seat)
-	}
-}
-
 var packCardUsedHooks packHooks[func(g *room, seat int, c card)]
 
 // packOnCardUsed 登记「使用牌时」的记录，c 为生效后的牌（转化牌已换成转化的牌名）。

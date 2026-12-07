@@ -420,13 +420,6 @@ func (g *room) clearPending() {
 		g.discardPublic(*g.JieGuhuo.Original.Card)
 	}
 	g.JieGuhuo = nil
-	g.Gushe = nil
-	g.ForgeVotes = [seatLimit]int{}
-	g.discardPublic(g.WeatherReveals...)
-	g.WeatherReveals = nil
-	for i := range g.Books {
-		g.Books[i].Pending = false
-	}
 	if g.PendingCard != nil {
 		g.putInDiscard(*g.PendingCard)
 	}
@@ -484,7 +477,7 @@ func (g *room) resetPending() {
 
 func (g *room) takeSlot(seat int, c card) bool {
 	p := &g.Players[seat]
-	for _, slot := range []**card{&p.Weapon, &p.Armor, &p.HorsePlus, &p.HorseMinus, &p.Treasure} {
+	for _, slot := range []**card{&p.Weapon, &p.Armor, &p.HorsePlus, &p.HorseMinus} {
 		if *slot != nil && (*slot).ID == c.ID {
 			*slot = nil
 			g.equipmentLost(seat)
@@ -499,9 +492,6 @@ func (g *room) takeSlot(seat int, c card) bool {
 }
 
 func (g *room) equipmentLost(seat int) {
-	for _, spec := range g.bookOffers(seat, "equip-lost") {
-		g.queuePrompt(spec)
-	}
 	g.jieYj1OnEquipLost(seat)
 	if g.hasSkill(seat, "xiaoji") {
 		g.announceSkill(seat, "xiaoji")
@@ -1006,10 +996,9 @@ func (g *room) startAttack(source, target int, used *card, extra ...int) {
 	damage := 1
 	g.LastSlashDrunk = attacker.Drunk
 	if attacker.Drunk {
-		bonus := max(1, attacker.DrunkBonus)
-		damage += bonus
-		attacker.Drunk, attacker.DrunkBonus = false, 0
-		g.record(fmt.Sprintf("%s 的酒使此杀伤害 +%d", attacker.battleLogName(), bonus))
+		damage++
+		attacker.Drunk = false
+		g.record(attacker.battleLogName() + " 的酒使此杀伤害 +1")
 	}
 	if attacker.Luoyi {
 		damage++
@@ -2110,7 +2099,7 @@ func (g *room) eliminate(source, target int) {
 	cards = append(cards, p.Hand...)
 	cards = append(cards, p.equipment()...)
 	g.discardPublic(p.Delayed...)
-	p.Hand, p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus, p.Treasure, p.Delayed = nil, nil, nil, nil, nil, nil, nil
+	p.Hand, p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus, p.Delayed = nil, nil, nil, nil, nil, nil
 	p.Shield = 0
 	p.Dead = true
 	g.discardPublic(p.Fields...)
@@ -2638,7 +2627,6 @@ func (g *room) afterHandLost(seat int, loss ...int) {
 		g.draw(seat, 1)
 	}
 	g.shangshi(seat)
-	g.packHandLost(seat)
 }
 
 func (g *room) onCardLost(seat int, c card) {

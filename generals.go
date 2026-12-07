@@ -487,13 +487,10 @@ var draftSkillGrants = map[string]struct {
 	"sp_manwang":   {"结算第一项时获得", []string{"sp_panqin"}},
 	"fuhun":        {"满足条件后本回合获得", []string{"wusheng", "paoxiao"}},
 	"fuhun_jie":    {"满足条件后本回合获得", []string{"wusheng", "paoxiao"}},
-	"sp_linglong":  {"无宝物时拥有", []string{"qicai"}},
+	"sp_linglong":  {"生效时拥有", []string{"qicai"}},
 	"niepan_jie":   {"发动后选择一项获得", []string{"bazhen", "huoji_jie", "kanpo_jie"}},
 	"guhuo_jie":    {"的真牌被质疑时，由质疑者获得", []string{"chanyuan_jie"}},
 	"juexiang":     {"发动后，目标随机获得一项", []string{"jixian", "liexian", "rouxian", "hexian"}},
-	"tianhou":      {"按展示牌的花色授予目标一项", []string{weatherSkills[heart], weatherSkills[diamond], weatherSkills[spade], weatherSkills[club]}},
-	"shilun":       {"随机给出候选，选择一项临时获得", assessmentPools["play"]},
-	"zhuoming":     {"按伤害时机随机给出候选，由目标选一项获得", slices.Concat(assessmentPools["caused"], assessmentPools["damaged"])},
 }
 
 func draftRoleCatalog() []roleInfo {

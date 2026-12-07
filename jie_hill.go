@@ -1278,12 +1278,11 @@ func init() {
 				MinCards: 1, MaxCards: 1, Text: "选择其中一张牌令 " + g.Players[a.Aim].Name + " 获得"})
 		},
 		AI: func(g *room, spec promptSpec) (promptAnswer, bool) {
-			answer := promptAnswer{}.base(spec)
+			returned, invoke := g.aiGuzhengReturn(spec.Seat, spec.Aim, g.jieHillInDiscard(spec.Pool))
 			if g.sameTeam(spec.Seat, spec.Aim) {
-				// 队友弃掉的桃、闪等值得还回去。
-				answer.Declined = !slices.ContainsFunc(spec.Pool, func(c card) bool { return aiCardValue(c) >= 7 })
+				invoke = invoke && aiCardValue(returned) >= 7
 			}
-			return answer, true
+			return promptAnswer{Declined: !invoke}.base(spec), true
 		},
 	})
 	registerPrompt("guzheng_jie-give", promptHandler{
@@ -1291,18 +1290,16 @@ func init() {
 			if len(a.Cards) != 1 || !g.alive(a.Seat) || !g.alive(a.Aim) {
 				return
 			}
-			g.jieHillGuzhengGive(a.Seat, a.Aim, a.Cards[0])
-			g.jieHillGuzhengRest(a.Seat, a.Pool)
+			if g.jieHillGuzhengGive(a.Seat, a.Aim, a.Cards[0]) {
+				g.jieHillGuzhengRest(a.Seat, a.Pool)
+			}
 		},
 		AI: func(g *room, spec promptSpec) (promptAnswer, bool) {
-			answer := promptAnswer{}.base(spec)
-			// 还给对手最差的牌，还给队友最好的牌。
-			pool := jieHillCheapest(spec.Pool, len(spec.Pool))
-			answer.Cards = pool[:1]
-			if g.sameTeam(spec.Seat, spec.Aim) {
-				answer.Cards = pool[len(pool)-1:]
+			returned, _ := g.aiGuzhengReturn(spec.Seat, spec.Aim, g.jieHillInDiscard(spec.Pool))
+			if returned.ID == 0 {
+				return promptAnswer{}, false
 			}
-			return answer, true
+			return promptAnswer{Cards: []card{returned}}.base(spec), true
 		},
 	})
 	registerPrompt("guzheng_jie-take", promptHandler{
@@ -1322,18 +1319,8 @@ func init() {
 			}
 		},
 		AI: func(g *room, spec promptSpec) (promptAnswer, bool) {
-			answer := promptAnswer{}.base(spec)
-			var cards []card
-			for _, c := range spec.Pool {
-				if aiCardValue(c) >= 5 {
-					cards = append(cards, c)
-				}
-			}
-			if len(cards) == 0 {
-				answer.Declined = true
-			}
-			answer.Cards = cards
-			return answer, true
+			cards := g.jieHillInDiscard(spec.Pool)
+			return promptAnswer{Cards: cards, Declined: len(cards) == 0}.base(spec), true
 		},
 	})
 	registerPackSkill("zhijian_jie", packSkill{
@@ -1387,25 +1374,26 @@ func init() {
 	})
 }
 
-// jieHillInDiscard 筛出仍在弃牌堆里的牌。
+// jieHillInDiscard 按实体牌筛出仍在弃牌堆里的牌，避免同一张牌被重复计入。
 func (g *room) jieHillInDiscard(cards []card) []card {
 	var pool []card
 	for _, c := range cards {
-		if _, ok := g.jieHillDiscardCard(c.ID); ok {
-			pool = append(pool, c)
+		if current, ok := g.jieHillDiscardCard(c.ID); ok && !slices.ContainsFunc(pool, func(picked card) bool { return picked.ID == c.ID }) {
+			pool = append(pool, current)
 		}
 	}
 	return pool
 }
 
-// jieHillGuzhengGive 把一张弃牌交给弃置者，然后询问是否获得剩余牌。
-func (g *room) jieHillGuzhengGive(holder, discarder int, c card) {
+// jieHillGuzhengGive 把仍在弃牌堆的一张牌交给弃置者。
+func (g *room) jieHillGuzhengGive(holder, discarder int, c card) bool {
 	if !g.removeDiscard(c) {
-		return
+		return false
 	}
 	g.receiveCards(discarder, c)
 	g.recordCombat(combatEvent{Type: "give", Source: holder, Target: discarder, Card: c.Kind, Skill: "guzheng_jie", Count: 1})
 	g.record(fmt.Sprintf("「固政」：%s 获得 %s 弃置的「%s」", g.Players[discarder].Name, g.Players[holder].Name, cardByID(c.Kind).Name))
+	return true
 }
 
 func (g *room) jieHillGuzhengRest(holder int, pool []card) {

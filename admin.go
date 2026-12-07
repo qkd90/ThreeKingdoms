@@ -82,7 +82,9 @@ func loadDisabledHeroes(ctx context.Context, db interface {
 		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		if roleByID(id) != nil {
+			ids = append(ids, id)
+		}
 	}
 	return ids, rows.Err()
 }

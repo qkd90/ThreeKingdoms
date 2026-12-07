@@ -54,9 +54,7 @@ func (g *room) aiTactics(seat, difficulty int) aiTactics {
 		}
 	}
 	for _, c := range g.Players[seat].Hand {
-		if c.ForgedBy == 0 {
-			subtract(c.Kind)
-		}
+		subtract(c.Kind)
 	}
 	if t.countCards {
 		for _, kind := range g.PublicDiscards {
@@ -66,9 +64,7 @@ func (g *room) aiTactics(seat, difficulty int) aiTactics {
 			p := &g.Players[i]
 			for _, zone := range [][]card{p.equipment(), p.Delayed, p.Fields, p.Buqu} {
 				for _, c := range zone {
-					if c.ForgedBy == 0 {
-						subtract(c.Kind)
-					}
+					subtract(c.Kind)
 				}
 			}
 		}
@@ -591,11 +587,6 @@ func (t aiTactics) cardMove(delayPeach bool) (move, float64) {
 			return 6
 		case typeHorseDown:
 			return 5
-		case typeTreasure:
-			if c.Kind == "forge_case" {
-				return 6
-			}
-			return 4.5
 		case typeWeapon:
 			value := 2.75
 			inRange := false
