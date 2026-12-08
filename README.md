@@ -10,7 +10,7 @@
 go run ./cmd/package-image
 ```
 
-当前版本打包后生成 `dist/jiangguan-v2.86.tar`，镜像名为 `jiangguan:v2.86`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+当前版本打包后生成 `dist/jiangguan-v2.89.tar`，镜像名为 `jiangguan:v2.89`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
@@ -20,15 +20,15 @@ go run ./cmd/package-image
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 ```
 
-脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.86`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
+脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.89`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
 
 局域网访问地址是 `http://<极空间局域网 IP>:28647`。
 
 ## 手机横屏对战
 
-从极空间打开游戏，进入牌桌后横放手机，页面会自动采用横屏布局。如果内置网页保持竖屏，点击牌桌顶部的「横屏对战」，页面会旋转 90 度。点「退出横屏」可恢复竖屏。选将时点中央的立绘卡片查看技能，再用面板底部的按钮锁定武将。
+从极空间打开游戏，进入牌桌后手机一律横屏：浏览器停在竖屏时，页面会自动旋转 90 度，不提供竖屏牌桌。点牌桌顶部的「全屏对战」可进入全屏并锁定横屏，再点「退出全屏」返回。选将时点中央的立绘卡片查看技能，再用面板底部的按钮锁定武将。
 
-对局中，点武将立绘下方的四格可查看武器、防具、+1 坐骑和 −1 坐骑的牌名及效果。需要用自己的装备发动技能或响应时，也从这里选牌。手牌可横向滑动，技能栏在自己的立绘旁，确定和放弃响应按钮在桌面牌旁。[手机横屏操作](wiki/总规则.md#手机横屏)
+对局中，对手排在上排，自己的武将牌在右下角，手牌在左下角，操作按钮紧贴自己的武将牌左侧。点牌面下沿的四格标记可查看武器、防具、+1 坐骑和 −1 坐骑的牌名及效果，需要用自己的装备发动技能或响应时也从这里选牌。手牌可横向滑动，技能栏在自己的立绘旁。[手机横屏操作](wiki/总规则.md#手机横屏)
 
 ## 好友如何从外网加入
 
@@ -40,10 +40,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 
 ## 从源码运行
 
-在项目根目录执行 `go run .`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
+在项目根目录执行 `go run ./cmd/jiangguan`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
 
 ```sh
-docker build --platform linux/amd64 -t jiangguan:v2.86 .
+docker build --platform linux/amd64 -t jiangguan:v2.89 .
 docker compose -p jiangguan-duel up -d
 ```
 
@@ -59,6 +59,54 @@ docker compose -p jiangguan-duel up -d
 健康检查地址为 `/healthz`。备份时先停止容器，再复制数据卷内容。
 
 规则修改、对局复盘、全模式验证及发布排查见 [开发与维护](wiki/总规则.md#开发与维护)。
+
+## 代码结构与阅读顺序
+
+项目采用**模块化单体**：仍交付一个 Go 进程，但入口、HTTP 适配、房间用例、规则引擎和静态资源各有明确位置。当前保留规则引擎同包，避免为了分层一次性导出大量内部类型、改变扩展包注册顺序或破坏存档兼容。
+
+```text
+cmd/jiangguan/          进程入口，只调用 server.Main
+cmd/package-image/      独立的 Linux 镜像打包工具
+internal/server/        HTTP 服务、房间用例、规则引擎与 SQLite 持久化
+web/embed.go            静态资源适配器
+web/index.html          前端页面
+web/assets/             前端模块与素材
+wiki/                   玩法和实现说明
+scripts/                名单、立绘、皮肤、配音与部署脚本
+```
+
+| 阅读入口 | 职责 |
+| --- | --- |
+| `internal/server/main.go` | 环境配置、SQLite 初始化、路由、中间件与进程生命周期 |
+| `internal/server/auth.go`、`admin.go`、`rooms.go` | HTTP 适配：鉴权、参数解码、调用用例、写响应 |
+| `internal/server/room_service.go` | **Facade / Application Service**：房间动作的唯一事务入口，编排读房、校验、AI、规则、存档和提交 |
+| `internal/server/game.go` | `room` 聚合、`player` / `card` / `move` 模型、动作分发、出牌约束和玩家视图 |
+| `internal/server/flow.go` | 回合阶段、牌堆、响应消费、战报与 AI 推进 |
+| `internal/server/skills.go`、`skill_actions.go` | 技能合法性、支付、发动与伤害等核心结算 |
+| `internal/server/prompt.go` | 技能询问协议和继续节点 |
+| `internal/server/ai.go`、`ai_support.go`、`ai_cards.go` | 出牌与响应估值、四种专项卡牌和装备替换 |
+| `internal/server/ai_prompt_value.go` | 技能询问的沙盒预演与收益比较 |
+| `internal/server/ai_view.go` | 脱敏决策副本与原房间执行的隔离 |
+| `internal/server/ai_learning.go` | 真人操作统计、幂等入库和学习权重 |
+| `internal/server/pack_hooks.go` | **Strategy + Chain of Responsibility**：扩展包技能注册、阶段钩子和 AI 评分钩子 |
+| `internal/server/match_records.go` | 对局快照、步骤归档和保留清理 |
+| `jie_*.go`、`yijiang_*.go`、`sp_*.go` | 各武将包的数据与策略实现 |
+| `web/assets/game.js` | 浏览器状态、渲染、交互、战斗动画和音频 |
+
+一次牌局操作的阅读链路是：
+
+```text
+routes → roomAction → executeRoomAction → room.apply / stepAI
+       → flow / skills / pack hooks → room.save → room.view → JSON
+```
+
+后续修改遵循以下边界：
+
+- HTTP handler 不直接写规则或拼结算流程；房间操作统一经过 `executeRoomAction`，保持事务原子性。
+- 新技能优先接入已有 `pack_*` 钩子，不再建立第二套全局注册表，也不把技能分支放回 HTTP 层。
+- `room` 是聚合根，`pendingState` / `promptSpec` 是显式状态机节点；存档字段和 JSON tag 必须保持兼容。
+- `room.save` 同时维护 Revision、AI 时间、房间快照和对局档案，暂不拆成多个独立 Repository，避免破坏同一事务。
+- 扩展包文件名和 `init` 注册顺序不要随意调整。后续若继续抽离 `internal/game`，先补规则回归测试，再按依赖方向迁移。
 
 ## 玩法
 
@@ -76,7 +124,7 @@ docker compose -p jiangguan-duel up -d
 
 限定技可在技能规定的时机选择是否发动，放弃时保留次数。各模式优先完成濒死救援，再处理遗计等受伤后的技能。酒只用于本人饮用或自救，其他角色可用桃救援。五谷丰登从出牌者开始按席号递增选牌，末席后回到首席。[限定技与锁定技](wiki/总规则.md#限定技与锁定技) · [伤害与濒死](wiki/总规则.md#伤害与濒死) · [攻击距离与响应](wiki/总规则.md#攻击距离与响应)
 
-在「设置」中可选基础、高手或地狱难度。房主保存后，房间里的电脑会从下一步行动采用该难度。[电脑难度说明](wiki/总规则.md#续局与电脑)
+在「设置」中可选基础、高手或地狱难度。房主保存后，房间里的电脑会从下一步行动采用该难度。[电脑难度说明](wiki/总规则.md#续局与电脑) · [人机 AI 实现与规则](wiki/人机AI实现与规则.md)
 
 电脑会比较摸牌、拿敌方牌和技能发动成本。组队时，优先给缺牌队友补牌，并判断何时配合换牌、赠送装备或清除队友的判定牌。[电脑摸牌决策](wiki/总规则.md#电脑摸牌决策)
 
@@ -111,7 +159,7 @@ docker compose -p jiangguan-duel up -d
 
 武将默认立绘使用 `web/assets/generals/<武将ID>.jpg`。本批补齐的界将和 SP 武将立绘按武将版本匹配，统一为 600×760 JPEG。[三国杀 OL 官网武将库](https://www.sanguosha.com/hero)
 
-可切换的皮肤立绘位于 `web/assets/skins/`，取自三国杀 OL Wiki 皮肤图鉴。新增皮肤可运行 `python scripts/fetch-skins.py` 同步 `skins.go`。[三国杀 OL Wiki 皮肤图鉴](https://wiki.xiaochao.org/skins/)
+可切换的皮肤立绘位于 `web/assets/skins/`，取自三国杀 OL Wiki 皮肤图鉴。新增皮肤可运行 `python scripts/fetch-skins.py` 同步 `internal/server/skins.go`。[三国杀 OL Wiki 皮肤图鉴](https://wiki.xiaochao.org/skins/)
 
 卡牌男女录音位于 `web/assets/sfx/cards/male/` 和 `web/assets/sfx/cards/female/`，出牌与响应时按武将性别播放。「设置 → 系统 → 声音设置」可试听两套录音。
 

@@ -8,8 +8,8 @@
       <env name="COOKIE_SECURE" value="0" />
     </envs>
     <kind value="DIRECTORY" />
-    <package value="jiangguan-duel" />
-    <directory value="$PROJECT_DIR$" />
+    <package value="jiangguan-duel/cmd/jiangguan" />
+    <directory value="$PROJECT_DIR$/cmd/jiangguan" />
     <method v="2" />
   </configuration>
 </component>

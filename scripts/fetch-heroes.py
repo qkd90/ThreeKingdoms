@@ -15,6 +15,7 @@ from PIL import Image
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SERVER_DIR = ROOT / "internal" / "server"
 LIBRARY_URL = "https://www.sanguosha.com/hero"
 DETAIL_URL = "https://www.sanguosha.com/hero/{}"
 PORTRAIT_URL = "https://web.sanguosha.com/220/miniGame/release/laya2/res/runtime/m/general/big/static/{:02d}00.png"
@@ -74,7 +75,7 @@ def load_portrait(hero_id):
 def heroes():
     """武将清单取自各名册里的 general("ID", "中文名"…)。"""
     found = {}
-    for path in sorted(ROOT.glob("*.go")):
+    for path in sorted(SERVER_DIR.glob("*.go")):
         for role_id, name in re.findall(r'general\("([a-z_0-9]+)",\s*"([^"]+)"', path.read_text(encoding="utf-8")):
             found.setdefault(role_id, name)
     return found

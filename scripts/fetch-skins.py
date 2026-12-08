@@ -14,6 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
+SERVER_DIR = ROOT / "internal" / "server"
 CATALOG_URL = "https://wiki.xiaochao.org/browse/catalog.json"
 MINI_URL = "https://web.sanguosha.com/220/miniGame/release/laya2/res/runtime/m/general/big/static/{}.png"
 FULL_URL = "https://web.sanguosha.com/220/h5_2/res/runtime/pc/general/big/static/{}.png"
@@ -30,7 +31,7 @@ def fetch(url):
 
 def heroes():
     found = {}
-    for path in sorted(ROOT.glob("*.go")):
+    for path in sorted(SERVER_DIR.glob("*.go")):
         source = path.read_text(encoding="utf-8")
         patterns = (
             r'general\("([a-z_0-9]+)",\s*"([^"]+)"',
@@ -98,7 +99,7 @@ def main():
         entries.append((role_id, skin["id"], name))
         print(f"{role_id} {hero}: {name}（{skin['qualityName']}，{skin['id']}）{target.stat().st_size // 1024} KB")
     lines = [
-        "package main",
+        "package server",
         "",
         "// 本文件由 scripts/fetch-skins.py 生成，请勿手改。",
         "// Key 对应 web/assets/skins/<武将ID>-<Key>.jpg，默认立绘不计入。",
@@ -112,7 +113,7 @@ def main():
     ]
     lines += [f'\t"{role_id}": {{{{Key: "{key}", Name: "{name}"}}}},' for role_id, key, name in entries]
     lines += ["}", ""]
-    (ROOT / "skins.go").write_text("\n".join(lines), encoding="utf-8")
+    (SERVER_DIR / "skins.go").write_text("\n".join(lines), encoding="utf-8")
     print(f"共写入 {len(entries)} 款皮肤")
 
 

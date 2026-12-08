@@ -22,7 +22,7 @@ import (
 const (
 	imageName = "jiangguan"
 	// version 每次改动代码后加 1（v1.0 → v1.1 → v1.2），并同步 compose.yaml 的镜像和容器版本。
-	version     = "v2.86"
+	version     = "v2.89"
 	imageTag    = imageName + ":" + version
 	archiveName = imageName + "-" + version + ".tar"
 	gamePort    = "28647"
@@ -80,7 +80,7 @@ func packageImage() error {
 	if runtime.GOOS == "windows" {
 		goName += ".exe"
 	}
-	build := exec.Command(filepath.Join(runtime.GOROOT(), "bin", goName), "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-o", binaryPath, ".")
+	build := exec.Command(filepath.Join(runtime.GOROOT(), "bin", goName), "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-o", binaryPath, "./cmd/jiangguan")
 	build.Dir = root
 	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr

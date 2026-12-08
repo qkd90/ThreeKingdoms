@@ -19,7 +19,7 @@
 | 卡牌配音 | `web/assets/sfx/` | [爱给网「三国杀」音效分类](https://www.aigei.com/sound/class/san_guo_sh/) |
 | 卡牌男女录音与桃的音效 | `web/assets/sfx/cards/` | [太阳神三国杀音频素材](https://github.com/Mogara/QSanguosha) 中 `audio/card/male`、`audio/card/female` 的录音 |
 | 武将配音 | `web/assets/sfx/generals/` | [三国杀 OL Wiki](https://wiki.xiaochao.org/) 武将页的技能与阵亡配音（音频取自三国杀 OL 官方资源站） |
-| 武将、技能、卡牌名称与规则文本 | `generals.go`、`skills.go`、`cards.go`、`wiki/` | 三国杀（游卡） |
+| 武将、技能、卡牌名称与规则文本 | `internal/server/generals.go`、`internal/server/skills.go`、`internal/server/cards.go`、`wiki/` | 三国杀（游卡） |
 
 三国杀及相关名称、美术、音频素材的权利归其权利人所有。本项目与上述权利人没有任何关联或合作关系。
 

@@ -52,7 +52,6 @@ const combatQueue = [];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const shortLandscape = matchMedia("(orientation: landscape) and (max-width: 1100px) and (max-height: 500px)");
 const phonePortrait = matchMedia("(orientation: portrait) and (max-width: 600px)");
-let landscapeRequested = false;
 let rotatedCardTouch = null;
 const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包", yijiang: "一将成名" };
 const kingdomNames = { wei: "魏", shu: "蜀", wu: "吴", qun: "群" };
@@ -227,8 +226,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   const hasBoard = next?.phase === "playing" || next?.phase === "finished";
   const hadBoard = previous?.phase === "playing" || previous?.phase === "finished";
   const enteringBoard = hasBoard && (!hadBoard || previous.code !== next.code);
-  if (!next || next.code !== previous?.code) landscapeRequested = false;
-  if (enteringBoard) setLogOpen(!(shortLandscape.matches || (phonePortrait.matches && landscapeRequested)));
+  if (enteringBoard) setLogOpen(!(phonePortrait.matches || shortLandscape.matches));
   if (room?.code !== next?.code || room?.phase !== next?.phase) selectedRole = "";
   if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = null;
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
@@ -3119,18 +3117,17 @@ function renderAdmin() {
 function renderTableViewport() {
   const root = document.documentElement;
   const onTable = !$("match").hidden;
-  const canTurn = onTable && phonePortrait.matches;
-  const turned = canTurn && landscapeRequested;
-  const compact = onTable && (shortLandscape.matches || turned);
+  // 手机上牌桌一律横屏：浏览器锁在竖屏时在页内旋转，不留竖屏牌桌。
+  const compact = onTable && (phonePortrait.matches || shortLandscape.matches);
+  const turned = compact && phonePortrait.matches;
   if (compact && !root.classList.contains("table-landscape")) setLogOpen(false);
-  root.classList.toggle("table-mobile", canTurn || compact);
+  root.classList.toggle("table-mobile", compact);
   root.classList.toggle("table-landscape", compact);
   root.classList.toggle("table-rotated", turned);
-  const actions = $("turn-actions");
-  const actionDock = $(compact ? "arena-field" : "hand-dock");
-  if (actions.parentElement !== actionDock) actionDock.prepend(actions);
-  $("landscape-toggle").hidden = !canTurn;
-  $("landscape-toggle").textContent = turned ? "退出横屏" : "横屏对战";
+  const toggle = $("landscape-toggle");
+  toggle.hidden = !compact;
+  toggle.textContent = document.fullscreenElement ? "退出全屏" : "全屏对战";
+  if (!onTable && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
 }
 
 function render() {
@@ -3633,11 +3630,22 @@ $("join-form").addEventListener("submit", (event) => {
 });
 shortLandscape.addEventListener("change", renderTableViewport);
 phonePortrait.addEventListener("change", renderTableViewport);
-$("landscape-toggle").addEventListener("click", () => {
-  landscapeRequested = !landscapeRequested;
+$("landscape-toggle").addEventListener("click", async () => {
   hideHeroTip();
-  renderTableViewport();
+  if (document.fullscreenElement) {
+    await document.exitFullscreen().catch(() => {});
+    return;
+  }
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+  } catch {
+    notify("当前浏览器不支持全屏。");
+    return;
+  }
+  const lock = screen.orientation?.lock?.("landscape");
+  if (lock) await lock.catch(() => {});
 });
+document.addEventListener("fullscreenchange", renderTableViewport);
 for (const id of ["hand", "grace-pick"]) {
   const strip = $(id);
   strip.addEventListener("touchstart", (event) => {

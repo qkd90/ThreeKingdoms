@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SERVER_DIR = ROOT / "internal" / "server"
 CATALOG_URL = "https://wiki.xiaochao.org/browse/catalog.json"
 DETAIL_URL = "https://wiki.xiaochao.org/browse/generals/{}/detail.json"
 VOICE_HOST = "web.sanguosha.com"
@@ -70,7 +71,7 @@ def skill_names():
     """skillCatalog：技能 ID → 技能名，含各武将包用 registerPackSkills 登记的技能。"""
     names = {}
     pattern = r'^\s*"?([a-z_0-9]+)"?\s*:\s*\{\s*ID:\s*"?[a-z_0-9]+"?,\s*Name:\s*"([^"]+)"'
-    for path in sorted(ROOT.glob("*.go")):
+    for path in sorted(SERVER_DIR.glob("*.go")):
         for skill_id, skill_name in re.findall(pattern, path.read_text(encoding="utf-8"), re.MULTILINE):
             names.setdefault(skill_id, skill_name)
     return names
@@ -78,12 +79,12 @@ def skill_names():
 
 def roster(names):
     """武将清单取自 generals.go 与一将成名名册，返回 (ID, 中文名, 包, [(技能 ID, 技能名)])。"""
-    generals = (ROOT / "generals.go").read_text(encoding="utf-8")
+    generals = (SERVER_DIR / "generals.go").read_text(encoding="utf-8")
     roles = {}
     for m in re.finditer(r'^\s*general\("([a-z_0-9]+)",\s*"([^"]+)",\s*"([a-z_]+)",\s*"(?:wei|shu|wu|qun)",\s*"(?:male|female)",\s*\d+((?:,\s*"[a-z_0-9]+")+)\)', generals, re.MULTILINE):
         roles[m.group(1)] = (m.group(1), m.group(2), m.group(3), re.findall(r'"([a-z_0-9]+)"', m.group(4)))
-    yijiang = (ROOT / "yijiang_roster.go").read_text(encoding="utf-8")
-    skills = (ROOT / "yijiang_skills.go").read_text(encoding="utf-8")
+    yijiang = (SERVER_DIR / "yijiang_roster.go").read_text(encoding="utf-8")
+    skills = (SERVER_DIR / "yijiang_skills.go").read_text(encoding="utf-8")
     for m in re.finditer(r'^\s*\{"([a-z_0-9]+)",\s*"([^"]+)",\s*"(?:wei|shu|wu|qun)",\s*"(?:male|female)",\s*\d+\}', yijiang, re.MULTILINE):
         entry = re.search(r'"%s":\s*\{((?:\s*"[a-z_0-9]+",?)+)\}' % m.group(1), skills)
         if entry is None:
@@ -91,7 +92,7 @@ def roster(names):
         roles[m.group(1)] = (m.group(1), m.group(2), "yijiang", re.findall(r'"([a-z_0-9]+)"', entry.group(1)))
     # 界限突破、SP 等后续武将包写在各自的批次文件里，包名是字面量或 packJie / packSP 常量。
     pattern = r'general\("([a-z_0-9]+)",\s*"([^"]+)",\s*(?:"([a-z_]+)"|(packJie|packSP)),\s*"(?:wei|shu|wu|qun)",\s*"(?:male|female)",\s*\d+((?:,\s*"[a-z_0-9]+")+)\)'
-    for path in sorted(ROOT.glob("*.go")):
+    for path in sorted(SERVER_DIR.glob("*.go")):
         if path.name in ("generals.go", "yijiang_roster.go"):
             continue
         for m in re.finditer(pattern, path.read_text(encoding="utf-8")):

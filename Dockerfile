@@ -6,11 +6,12 @@ ENV GOPROXY=$GOPROXY
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY *.go ./
+COPY cmd ./cmd
+COPY internal ./internal
 COPY web ./web
 RUN mkdir -p /out/data \
     && touch /out/data/.keep \
-    && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/jiangguan .
+    && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/jiangguan ./cmd/jiangguan
 
 FROM scratch
 COPY --from=build --chown=10001:10001 /out/ /
