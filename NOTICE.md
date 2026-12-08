@@ -25,6 +25,13 @@
 
 如果你是上述素材的权利人，认为本仓库的使用构成侵权，请通过仓库页面联系作者，作者会及时移除相关素材。
 
+## 项目使用的授权音频
+
+| 素材 | 位置 | 来源 |
+| --- | --- | --- |
+| 受伤及失去体力音效 | `web/assets/sfx/damage.mp3` | GreyFrogGames 的 [Player Hit (damage)](https://opengameart.org/content/player-hit-damage)，[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| 背景音乐《三国战场》 | `web/assets/music/battlefield-of-the-three-kingdoms.mp3` | 日本一フリーBGM 的 [三国志風の戦場に](https://nihonichi-bgm.com/songs/battlefield-of-the-three-kingdoms_82d5dd32)，AI 生成，平台允许[嵌入游戏](https://nihonichi-bgm.com/en/#license) |
+
 ## 使用限制
 
 - 未经许可，代码与素材都不得再分发、公开部署或用于商业用途。

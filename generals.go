@@ -2,8 +2,6 @@ package main
 
 import (
 	"cmp"
-	"fmt"
-	"math/rand/v2"
 	"slices"
 )
 
@@ -169,7 +167,7 @@ var skillCatalog = map[string]skillInfo{
 	"beige":    {ID: "beige", Name: "悲歌", Text: "一名角色受到杀的伤害后，自动弃一张手牌并令其判定：红桃回复、方块摸牌、梅花令来源弃牌、黑桃令来源翻面。电脑在己方受到敌方的杀伤害时发动。"},
 	"duanchang": {ID: "duanchang", Name: "断肠",
 		Text: "锁定技，杀死你的角色失去全部武将技能。"},
-	"huashen":  {ID: "huashen", Name: "化身", Text: "开局随机抽取两项可继承的武将技能。开局以及自己的回合开始和结束时，从已抽到的化身中选择一项技能生效，同时只生效一项。"},
+	"huashen":  {ID: "huashen", Name: "化身", Text: "开局随机抽取两份化身，每份固定一项可继承技能。开局选用一项，自己的回合开始和结束时可改选已有技能，同时只生效一项。"},
 	"xinsheng": {ID: "xinsheng", Name: "新生", Text: "每受到 1 点伤害后，可以随机抽取一项尚未持有的化身技能。抽到的技能在下次选择化身时可以选用。"},
 
 	// 标准包补充 · 李典
@@ -616,31 +614,6 @@ var incarnationExcluded = map[string]bool{
 	"huashen": true, "xinsheng": true, "jixi": true, "guanxing": true, "yingzi": true, "mashu": true, "wansha": true,
 	"fuli": true, "jiefan": true,
 	"xingshuai": true, "qinwang": true, "zhaofu": true,
-}
-
-func (g *room) addIncarnations(seat, count int) {
-	p := &g.Players[seat]
-	before := len(p.Incarnations)
-	for range count {
-		for range 20 {
-			role := roles[rand.IntN(len(roles))]
-			if draftHeroKey(role.ID) == "zuoci" || slices.Contains(p.Incarnations, role.ID) {
-				continue
-			}
-			if p.Role == "jie_zuoci" && (slices.Contains(g.DisabledHeroes, role.ID) || !slices.ContainsFunc(role.Skills, func(s skillInfo) bool {
-				return !incarnationExcluded[s.ID]
-			}) || g.hasOtherSeat(seat, func(other int) bool { return g.Players[other].Role == role.ID })) {
-				continue
-			}
-			p.Incarnations = append(p.Incarnations, role.ID)
-			break
-		}
-	}
-	name := p.Name
-	if g.Phase == playing {
-		name = p.battleLogName()
-	}
-	g.record(fmt.Sprintf("%s 获得 %d 张化身", name, len(p.Incarnations)-before))
 }
 
 func (g *room) effectiveRole(seat int) *roleInfo {

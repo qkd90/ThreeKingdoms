@@ -22,7 +22,8 @@ func (c incarnationSkillCard) choice() string {
 }
 
 func (p *player) migrateHuashenSkills() {
-	if p.Role != "zuoci" || len(p.Incarnations) == 0 {
+	jie := p.Role == "jie_zuoci"
+	if len(p.Incarnations) == 0 || !jie && p.Role != "zuoci" {
 		return
 	}
 	for _, id := range p.Incarnations {
@@ -34,10 +35,10 @@ func (p *player) migrateHuashenSkills() {
 		var chosen string
 		for _, skill := range role.Skills {
 			if skill.ID == "" || incarnationExcluded[skill.ID] ||
-				slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool { return c.Skill == skill.ID }) {
+				!jie && slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool { return c.Skill == skill.ID }) {
 				continue
 			}
-			if chosen == "" || skill.ID == p.IncarnationSkill {
+			if chosen == "" || skill.ID == p.IncarnationSkill && (!jie || p.IncarnationRole == id) {
 				chosen = skill.ID
 			}
 		}
@@ -46,8 +47,10 @@ func (p *player) migrateHuashenSkills() {
 		}
 	}
 	p.Incarnations = nil
-	if !slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool { return c.Skill == p.IncarnationSkill }) {
-		p.IncarnationSkill = ""
+	if !slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool {
+		return c.Skill == p.IncarnationSkill && (!jie || c.Role == p.IncarnationRole)
+	}) {
+		p.IncarnationRole, p.IncarnationSkill = "", ""
 	}
 }
 
@@ -56,6 +59,7 @@ func (g *room) drawHuashenSkills(seat, count int) int {
 		return 0
 	}
 	p := &g.Players[seat]
+	jie := g.hasSkill(seat, "huashen_jie")
 	seen := make(map[string]bool)
 	for _, c := range p.IncarnationSkills {
 		seen[c.Skill] = true
@@ -63,6 +67,22 @@ func (g *room) drawHuashenSkills(seat, count int) int {
 	var candidates []incarnationSkillCard
 	for _, role := range roles {
 		if draftHeroKey(role.ID) == "zuoci" || slices.Contains(g.DisabledHeroes, role.ID) {
+			continue
+		}
+		if jie {
+			if slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool { return c.Role == role.ID }) ||
+				g.hasOtherSeat(seat, func(other int) bool { return g.Players[other].Role == role.ID }) {
+				continue
+			}
+			var skills []skillInfo
+			for _, skill := range role.Skills {
+				if skill.ID != "" && !incarnationExcluded[skill.ID] {
+					skills = append(skills, skill)
+				}
+			}
+			if len(skills) > 0 {
+				candidates = append(candidates, incarnationSkillCard{Role: role.ID, Skill: skills[rand.IntN(len(skills))].ID})
+			}
 			continue
 		}
 		for _, skill := range role.Skills {
@@ -73,23 +93,38 @@ func (g *room) drawHuashenSkills(seat, count int) int {
 			candidates = append(candidates, incarnationSkillCard{Role: role.ID, Skill: skill.ID})
 		}
 	}
-	count = min(count, len(candidates))
-	for _, i := range rand.Perm(len(candidates))[:count] {
-		p.IncarnationSkills = append(p.IncarnationSkills, candidates[i])
+	before := len(p.IncarnationSkills)
+	for _, i := range rand.Perm(len(candidates)) {
+		candidate := candidates[i]
+		if !jie && count > 1 && slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool { return c.Role == candidate.Role }) {
+			continue
+		}
+		p.IncarnationSkills = append(p.IncarnationSkills, candidate)
+		if len(p.IncarnationSkills)-before == count {
+			break
+		}
 	}
-	if count > 0 {
-		g.record(fmt.Sprintf("%s 抽取了 %d 项化身技能", p.battleLogName(), count))
+	drawn := len(p.IncarnationSkills) - before
+	if drawn > 0 {
+		g.record(fmt.Sprintf("%s 抽取了 %d 项化身技能", p.battleLogName(), drawn))
 	}
-	return count
+	return drawn
 }
 
 func (g *room) huashenChoice(seat int, timing string) *promptSpec {
-	if !g.alive(seat) || !g.hasSkill(seat, "huashen") {
+	if !g.alive(seat) || !g.hasSkill(seat, "huashen") && !g.hasSkill(seat, "huashen_jie") {
 		return nil
 	}
+	p := &g.Players[seat]
 	spec := promptSpec{Key: huashenSelect, Name: "化身", Seat: seat, Source: seat, Aim: seat,
-		Text: timing + "，请选择一项化身技能生效。"}
-	for _, c := range g.Players[seat].IncarnationSkills {
+		Text: "从已有化身中选择一项技能。", Skip: p.IncarnationSkill != ""}
+	if timing != "" {
+		spec.Text = timing + "，" + spec.Text
+	}
+	for _, c := range p.IncarnationSkills {
+		if c.Skill == p.IncarnationSkill && (p.IncarnationRole == "" || c.Role == p.IncarnationRole) {
+			continue
+		}
 		if option := c.choice(); option != "" {
 			spec.Options = append(spec.Options, option)
 		}
@@ -98,6 +133,22 @@ func (g *room) huashenChoice(seat int, timing string) *promptSpec {
 		return nil
 	}
 	return &spec
+}
+
+// 旧局保留已有名册，正在等待重抽的询问改为选用已有技能。
+func (g *room) refreshHuashenPrompt(spec *promptSpec) *promptSpec {
+	switch spec.Key {
+	case huashenSelect, "huashen_jie-select", "huashen_jie-menu", "huashen_jie-replace":
+		if updated := g.huashenChoice(spec.Seat, ""); updated != nil {
+			if spec.Key == huashenSelect && spec.Text != "" {
+				updated.Text = spec.Text
+			}
+			return updated
+		}
+		return &promptSpec{Key: huashenSelect, Name: "化身", Text: "当前没有可更换的化身技能。",
+			Seat: spec.Seat, Source: spec.Seat, Aim: spec.Seat, Options: []string{"继续"}, AllowDead: spec.AllowDead}
+	}
+	return spec
 }
 
 func init() {
@@ -109,11 +160,8 @@ func init() {
 	packOn("turn-start", "huashen", func(g *room, seat int) []promptSpec {
 		var specs []promptSpec
 		for _, owner := range g.livingTargets(func(i int) bool {
-			return (i == seat || g.TurnNumber == 1) && g.hasSkill(i, "huashen")
+			return (i == seat || g.TurnNumber == 1) && (g.hasSkill(i, "huashen") || g.hasSkill(i, "huashen_jie"))
 		}) {
-			if len(g.Players[owner].IncarnationSkills) == 0 {
-				g.drawHuashenSkills(owner, 2)
-			}
 			timing := "回合开始"
 			if g.TurnNumber == 1 {
 				timing = "开局"
@@ -130,15 +178,22 @@ func init() {
 		}
 	}})
 	registerPrompt(huashenSelect, promptHandler{Resolve: func(g *room, a promptAnswer) {
-		if a.Declined || !g.hasSkill(a.Seat, "huashen") {
+		jie := g.hasSkill(a.Seat, "huashen_jie")
+		if a.Declined || !jie && !g.hasSkill(a.Seat, "huashen") {
 			return
 		}
 		p := &g.Players[a.Seat]
 		for _, c := range p.IncarnationSkills {
 			if c.choice() == a.Option {
 				p.IncarnationSkill = c.Skill
-				g.announceSkill(a.Seat, "huashen")
-				g.record(p.battleLogName() + " 选用化身技能「" + skillCatalog[c.Skill].Name + "」")
+				if jie {
+					p.IncarnationRole = c.Role
+					g.announceSkill(a.Seat, "huashen_jie")
+					g.record(p.battleLogName() + " 化身为 " + roleByID(c.Role).Name + "，获得「" + skillCatalog[c.Skill].Name + "」")
+				} else {
+					g.announceSkill(a.Seat, "huashen")
+					g.record(p.battleLogName() + " 选用化身技能「" + skillCatalog[c.Skill].Name + "」")
+				}
 				return
 			}
 		}

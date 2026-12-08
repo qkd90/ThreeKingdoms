@@ -2154,6 +2154,7 @@ func (g *room) useSkill(seat int, action move) error {
 	case "gongxin":
 		if choice == "" {
 			markUsed()
+			g.recordHandView(seat, target, id, g.gongxinHand(target))
 			g.setPending(pendingState{Kind: "gongxin", Source: seat, Target: seat, Aim: target, Declared: "gongxin"})
 			break
 		}

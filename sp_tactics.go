@@ -55,6 +55,7 @@ func init() {
 				return
 			}
 			hand := g.Players[a.Aim].Hand
+			g.recordHandView(a.Seat, a.Aim, "sp_weikui", pileCards(hand))
 			if slices.ContainsFunc(hand, func(c card) bool { return c.Kind == "jink" }) {
 				p := &g.Players[a.Seat]
 				p.mark("sp-weikui-target", a.Aim+1)

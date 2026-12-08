@@ -45,9 +45,8 @@ let settingsReturnY = 0;
 let selectedRole = "";
 let areaMove = null;
 let selectedSkill = null;
-let discarding = false;
+let skillMenu = "";
 let targeting = null;
-const selectedCards = new Set();
 const skillCards = new Set();
 const combatQueue = [];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -85,6 +84,7 @@ let noticeTimer;
 let calloutTimer;
 let heroTipHideTimer;
 const normalActionDelayMS = 2600;
+const maxCombatVoiceRate = 1.85;
 let activeCombat = null;
 let combatScale = 1;
 let activeAutoPass = null;
@@ -234,9 +234,8 @@ function setRoom(next, tag = "", handOrigin = null) {
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
     $("equipment-dialog").close();
     areaMove = null;
-    discarding = false;
     selectedSkill = null;
-    selectedCards.clear();
+    skillMenu = "";
     skillCards.clear();
     if (targeting && room?.revision !== next?.revision) targeting = null;
   }
@@ -254,8 +253,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   if (pileDialog.open && (!hasBoard || previous?.code !== next.code)) pileDialog.close();
   const incarnationDialog = $("incarnation-dialog");
   if (incarnationDialog.open) {
-    if (!hasBoard || previous?.code !== next.code ||
-      (incarnationDialog.dataset.selecting === "true" && (!next.responding || next.pendingDeclared !== huashenPrompt))) incarnationDialog.close();
+    if (!hasBoard || previous?.code !== next.code) incarnationDialog.close();
     else showIncarnationDialog();
   }
   const events = next?.combatEvents ?? [];
@@ -299,7 +297,9 @@ async function syncRoom() {
   let retry = false;
   try {
     const now = performance.now();
-    const aiReady = !playingEffects() && aiDueAt !== null && now >= aiDueAt;
+    // 无懈询问不下发电脑计时，等待方按普通同步频率尝试推进。
+    const privateWait = room?.pending && !room.debugPausedAt && (!room.pendingKind || room.pendingKind === "nullify" && room.autoPass);
+    const aiReady = !playingEffects() && (privateWait || aiDueAt !== null && now >= aiDueAt);
     const data = aiReady
       ? await request(`${roomsPath}/action`, { code: room.code, revision: room.revision, action: "advance-ai" })
       : await request(roomsPath, undefined, roomTag);
@@ -512,6 +512,7 @@ function fireTarget(target) {
   const targets = target.targets ?? [target.seat];
   targeting = null;
   selectedSkill = null;
+  skillMenu = "";
   skillCards.clear();
   if (target.type === "skill") {
     action("skill", { skill: target.skill, choice: target.choice, cardIds: target.cardIds ?? [], target: targets[0], targets: target.targets });
@@ -530,6 +531,7 @@ function cancelTargeting() {
   areaMove = null;
   targeting = null;
   selectedSkill = null;
+  skillMenu = "";
   skillCards.clear();
   render();
 }
@@ -839,7 +841,7 @@ function bindEquipmentCard(button, item, inDialog = false) {
     (!selectedSkill.allowedCards || selectedSkill.allowedCards.includes(item.id));
   button.type = "button";
   button.dataset.cardId = item.id;
-  button.disabled = busy || playingEffects() || room.you.dead || discarding ||
+  button.disabled = busy || playingEffects() || room.you.dead ||
     !(selectedSkill ? skillAllowsCard : canRespond);
   button.classList.toggle("selected", selected);
   if (selectedSkill?.equipment) button.setAttribute("aria-pressed", String(selected));
@@ -1279,6 +1281,10 @@ const sfxVoices = {
     sfxTone(ctx, scale, { type: "square", from: 240, to: 190, duration: 0.08, gain: 0.08 });
     sfxNoise(ctx, scale, { duration: 0.08, delay: 0.02, gain: 0.1, highpass: 2600 });
   },
+  damage(ctx, scale) {
+    sfxNoise(ctx, scale, { duration: 0.12, gain: 0.2, highpass: 440 });
+    sfxTone(ctx, scale, { type: "triangle", from: 150, to: 65, duration: 0.16, gain: 0.18 });
+  },
   trick(ctx, scale) {
     sfxTone(ctx, scale, { type: "triangle", from: 440, duration: 0.14, gain: 0.12 });
     sfxTone(ctx, scale, { type: "triangle", from: 660, duration: 0.18, delay: 0.1, gain: 0.12 });
@@ -1297,23 +1303,26 @@ const sfxClips = new Map();
 const sfxMissing = new Set();
 const generalVoiceRoot = "/assets/sfx/generals/";
 let generalVoiceCatalog = null;
+const combatSounds = { voice: null, effect: null };
 
 function stopCombatSound() {
-  if (!activeCombat?.clip) return;
-  activeCombat.clip.pause();
-  activeCombat.clip = null;
+  for (const channel of Object.keys(combatSounds)) {
+    combatSounds[channel]?.clip.pause();
+    combatSounds[channel] = null;
+  }
 }
 
 function prepareCombatCue(event) {
   if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return null;
   const card = !event.type || event.type === "area" ? cards.get(event.card) : null;
-  const kind = card ? (equipTypes.has(card.type) ? "equip" : card.id) : "";
+  const kind = event.type === "damage" || event.type === "loss" ? "damage"
+    : card ? (equipTypes.has(card.type) ? "equip" : card.id) : "";
   const voice = event.voiceRole && (card || event.type === "skill" || event.type === "defeat");
   if (!kind && !voice) return null;
   const source = room?.seats?.find((seat) => seat.seat === seatOf(event.source));
   const role = (!source?.broken && source?.incarnationRole) || source?.role;
   const gender = event.voiceGender ?? roles.get(role)?.gender;
-  if (!voice) return { kind, clip: cardSoundClip(kind, gender) };
+  if (!voice) return { kind, clip: cardSoundClip(kind, gender), spoken: spokenCards.has(kind) };
   generalVoiceCatalog ??= fetch(`${generalVoiceRoot}voices.json`, { cache: "no-cache" })
     .then((response) => response.ok ? response.json() : null)
     .catch(() => null);
@@ -1325,12 +1334,13 @@ function prepareCombatCue(event) {
     if (!/^[\w-]+\.mp3$/i.test(file) || !/^[\w-]+$/.test(speaker ?? "")) return cardSoundClip(kind, gender);
     return new Audio(`${generalVoiceRoot}${speaker}/${file}`);
   });
-  return { kind, clip };
+  return { kind, clip, spoken: true };
 }
 
 function cardSoundClip(kind, gender) {
   let source = "";
   if (kind === "equip") source = "/assets/sfx/equip.mp3";
+  else if (kind === "damage") source = "/assets/sfx/damage.mp3";
   else if (kind === "peach") source = `${cardSoundRoot}peach.ogg`;
   else if ((gender === "male" || gender === "female") && spokenCards.has(kind)) source = `${cardSoundRoot}${gender}/${kind}.ogg`;
   if (!source || sfxMissing.has(source)) return null;
@@ -1344,10 +1354,10 @@ function cardSoundClip(kind, gender) {
   return clip;
 }
 
-async function playSoundClip(clip, scale) {
+async function playSoundClip(clip, scale, spoken) {
   try {
     clip.volume = sfxPrefs.volume;
-    clip.playbackRate = 1 / scale;
+    clip.playbackRate = spoken ? Math.min(1 / scale, maxCombatVoiceRate) : 1 / scale;
     clip.currentTime = 0;
     await clip.play();
     return true;
@@ -1365,7 +1375,7 @@ function playSynth(kind, scale) {
 function playSfx(kind, gender, scale = actionTimeScale()) {
   if (!sfxPrefs.enabled || sfxPrefs.volume <= 0) return;
   const clip = cardSoundClip(kind, gender);
-  if (clip) void playSoundClip(clip, scale);
+  if (clip) void playSoundClip(clip, scale, spokenCards.has(kind));
   else playSynth(kind, scale);
 }
 
@@ -1375,9 +1385,32 @@ function waitForSound(promise, deadline) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+async function playCombatCue(cue, scale, playback) {
+  if (!cue) return;
+  const deadline = performance.now() + 250;
+  const clip = await waitForSound(cue.clip, deadline);
+  if (activeCombat !== playback || !sfxPrefs.enabled || sfxPrefs.volume <= 0 || settingsOpen || adminOpen || document.hidden) return;
+  if (clip) {
+    const channel = cue.spoken ? "voice" : "effect";
+    combatSounds[channel]?.clip.pause();
+    const sound = { clip };
+    combatSounds[channel] = sound;
+    const started = await waitForSound(playSoundClip(clip, scale, cue.spoken), deadline);
+    if (combatSounds[channel] !== sound || started) return;
+    clip.pause();
+    combatSounds[channel] = null;
+  }
+  if (activeCombat === playback && cue.kind) playSynth(cue.kind, scale);
+}
+
 // 浏览器要求先有用户操作才能出声，首次交互时解锁音频。
 for (const type of ["pointerdown", "keydown"]) {
-  window.addEventListener(type, () => { if (sfxPrefs.enabled) sfxAudio(); }, { once: true });
+  window.addEventListener(type, () => {
+    if (sfxPrefs.enabled) {
+      sfxAudio();
+      cardSoundClip("damage");
+    }
+  }, { once: true });
 }
 for (const type of ["click", "keydown"]) {
   window.addEventListener(type, (event) => {
@@ -1473,53 +1506,31 @@ function showPileDialog(seat, kind) {
   const dialog = $("pile-dialog");
   const owner = room?.seats?.find((info) => info.seat === seat);
   const pile = owner?.piles?.find((item) => item.id === kind);
-  const selecting = kind === "ni" && room?.responding && room.pendingDeclared === "xiansi-slash" && room.pendingAimSeat === seat;
-  const list = selecting ? room.promptPool : pile?.cards;
+  const list = pile?.cards;
   if (!list?.length) {
     dialog.close();
     return;
   }
-  const samePile = dialog.open && dialog.dataset.seat === String(seat) && dialog.dataset.kind === kind && dialog.dataset.selecting === String(selecting);
+  const samePile = dialog.open && dialog.dataset.seat === String(seat) && dialog.dataset.kind === kind;
   const locked = busy || playingEffects();
   const canStart = kind === "ni" && room.skills?.some((skill) => skill.id === "xiansi-slash" && skill.eligibleTargets?.includes(seat));
   const name = seatName(seat);
   const box = $("pile-list");
   const scroll = samePile ? box.scrollTop : 0;
-  const focusID = samePile ? document.activeElement?.dataset.pileCard : null;
   dialog.dataset.seat = seat;
   dialog.dataset.kind = kind;
-  dialog.dataset.selecting = String(selecting);
-  $("pile-heading").textContent = selecting ? `陷嗣出杀 · ${name}` : `${name}的「${pile.name}」 · ${list.length} 张`;
-  $("pile-prompt").hidden = !selecting;
-  $("pile-prompt").textContent = selecting ? `选择两张「逆」，视为对${name}使用【杀】。已选 ${skillCards.size}/2。` : "";
-  $("close-pile").textContent = selecting ? "取消" : "关闭";
-  $("close-pile").disabled = selecting && locked;
-  $("pile-actions").hidden = !selecting && !canStart;
-  $("pile-attack").textContent = selecting ? "确认出杀" : "陷嗣出杀";
-  $("pile-attack").disabled = locked || (selecting ? skillCards.size !== 2 : !canStart);
+  $("pile-heading").textContent = `${name}的「${pile.name}」 · ${list.length} 张`;
+  $("pile-actions").hidden = !canStart;
+  $("pile-attack").disabled = locked || !canStart;
   box.replaceChildren();
   for (const item of list) {
     const info = cards.get(item.kind);
     const suitAndRank = `${suitNames[item.suit] ?? ""}${rankNames[item.rank] ?? ""}`;
     if (info) {
-      const face = element(selecting ? "button" : "div", `played-card ${typeClass(info)} ${info.id}`);
+      const face = element("div", `played-card ${typeClass(info)} ${info.id}`);
       face.setAttribute("aria-label", `${info.name} ${suitAndRank}`);
+      face.setAttribute("role", "img");
       face.append(...buildCardFace(info, { suit: item.suit, rank: item.rank, showCorner: true }));
-      if (selecting) {
-        const picked = skillCards.has(item.id);
-        face.type = "button";
-        face.dataset.pileCard = item.id;
-        face.disabled = locked || (!picked && skillCards.size === 2);
-        face.classList.toggle("selected", picked);
-        face.setAttribute("aria-pressed", String(picked));
-        face.addEventListener("click", () => {
-          if (skillCards.has(item.id)) skillCards.delete(item.id);
-          else if (skillCards.size < 2) skillCards.add(item.id);
-          showPileDialog(seat, kind);
-        });
-      } else {
-        face.setAttribute("role", "img");
-      }
       box.append(face);
       continue;
     }
@@ -1534,7 +1545,6 @@ function showPileDialog(seat, kind) {
   }
   if (!dialog.open) dialog.showModal();
   box.scrollTop = scroll;
-  if (focusID) box.querySelector(`[data-pile-card="${focusID}"]`)?.focus({ preventScroll: true });
 }
 
 function showIncarnationDialog() {
@@ -1547,53 +1557,22 @@ function showIncarnationDialog() {
   hideHeroTip();
   const activeSkill = skills?.find((skill) => skill.id === incarnationSkill);
   const activeRole = room.seats.find((seat) => seat.isYou)?.incarnationRole;
-  const selecting = room.responding && room.pendingKind === "prompt" && room.pendingDeclared === huashenPrompt;
-  dialog.dataset.selecting = String(selecting);
-  if (selecting) dialog.dataset.prompt = `${room.code}:${room.revision}`;
-  $("incarnation-heading").textContent = selecting ? "选择化身技能" :
-    `${roles.get(role)?.name ?? "你的"}化身 · ${incarnations.length} ${role === "zuoci" ? "项" : "张"}`;
-  const currentText = activeSkill ? `当前生效 · ${activeSkill.name}` : incarnationSkill ? "当前化身技能暂时失效" : "当前尚未选用化身技能";
-  $("incarnation-current").textContent = selecting ? `${room.promptText} ${currentText}` : currentText;
+  $("incarnation-heading").textContent = `${roles.get(role)?.name ?? "你的"}化身 · ${incarnations.length} ${role === "zuoci" ? "项" : "张"}`;
+  $("incarnation-current").textContent = activeSkill ? `当前生效 · ${activeSkill.name}` : incarnationSkill ? "当前化身技能暂时失效" : "当前尚未选用化身技能";
   const list = $("incarnation-list");
   const scroll = dialog.open ? list.scrollTop : 0;
   list.replaceChildren();
   for (const incarnation of incarnations) {
+    const skill = incarnation.skills?.[0];
+    if (!skill) continue;
     const general = roles.get(incarnation.role);
     const entry = element("section", "incarnation-entry");
     const detail = element("div", "incarnation-detail");
-    if (incarnation.choice) {
-      const [skill] = incarnation.skills;
-      entry.classList.add("incarnation-ability");
-      detail.append(element("h3", "", skill.name + (activeSkill?.id === skill.id ? " · 生效中" : "")),
-        element("p", "incarnation-source", `来源 · ${general?.name ?? "武将资料暂缺"}`), element("p", "", skill.text));
-      entry.append(detail);
-      const option = selecting && room.skills?.find((item) => item.id === "prompt" && item.choice === incarnation.choice);
-      if (option) {
-        const button = element("button", "pill", "选用");
-        button.type = "button";
-        button.setAttribute("aria-label", `选用${skill.name}（${general?.name ?? "武将资料暂缺"}）`);
-        button.addEventListener("click", () => {
-          if (busy || playingEffects()) return;
-          dialog.close();
-          sendSkill(option, []);
-        });
-        entry.append(button);
-      }
-      list.append(entry);
-      continue;
-    }
-    const current = activeRole === incarnation.role;
-    detail.append(element("h3", "", `${general?.name ?? "武将资料暂缺"}${current ? " · 当前化身" : ""}`));
-    if (incarnation.skills?.length) {
-      for (const skill of incarnation.skills) {
-        const row = element("div", "incarnation-skill");
-        row.append(element("strong", "", skill.name), element("p", "", skill.text));
-        detail.append(row);
-      }
-    } else {
-      detail.append(element("p", "", "无可继承技能"));
-    }
-    if (general) entry.append(heroPortrait(general));
+    const current = activeSkill?.id === skill.id && (!activeRole || activeRole === incarnation.role);
+    detail.append(element("h3", "", skill.name + (current ? " · 生效中" : "")),
+      element("p", "incarnation-source", general?.name ?? "武将资料暂缺"), element("p", "", skill.text));
+    if (role !== "zuoci" && general) entry.append(heroPortrait(general));
+    else entry.classList.add("incarnation-ability");
     entry.append(detail);
     list.append(entry);
   }
@@ -1830,35 +1809,18 @@ function flyCombatCards(from, to, count, duration) {
   }
 }
 
-async function animateCombat() {
+function animateCombat() {
   const queued = combatQueue.shift();
   const { event, handOrigin } = queued;
-  const playback = { timer: 0, clip: null };
+  const playback = { timer: 0 };
   activeCombat = playback;
   const cue = queued.cue ?? prepareCombatCue(event);
   const next = combatQueue[0];
   if (next) next.cue ??= prepareCombatCue(next.event);
-  const deadline = performance.now() + 250;
-  const clip = cue?.clip ? await waitForSound(cue.clip, deadline) : null;
-  if (activeCombat !== playback) return;
-
-  // 一段结算用同一个倍率。语音和动画一起开始，换段后才采用新的房间速度。
+  // 牌面与特效按结算时长推进，录音可以在下一段画面出现后继续播放。
   const scale = actionTimeScale();
-  if (sfxPrefs.enabled && sfxPrefs.volume > 0 && !settingsOpen && !adminOpen && !document.hidden) {
-    if (clip) {
-      for (const sound of sfxClips.values()) if (!sound.paused) sound.pause();
-      playback.clip = clip;
-      const started = await waitForSound(playSoundClip(clip, scale), deadline);
-      if (activeCombat !== playback) return;
-      if (!started) stopCombatSound();
-    }
-    if (!playback.clip && cue?.kind && sfxPrefs.enabled && sfxPrefs.volume > 0 && !settingsOpen && !adminOpen && !document.hidden) {
-      playSynth(cue.kind, scale);
-    }
-  }
   setCombatScale(scale);
-  const voiceMS = Number.isFinite(playback.clip?.duration) ? playback.clip.duration * 1000 + 60 : 0;
-  const duration = Math.max(event.durationMs ?? 1850, voiceMS);
+  const duration = event.durationMs ?? 1850;
   const previousAutoPass = activeAutoPass;
   activeAutoPass = event.type === "auto-pass" ? event : null;
   if (Number.isFinite(event.hp) || event.type === "defeat") renderSeats();
@@ -2094,11 +2056,11 @@ async function animateCombat() {
   }
 
   showCallout(message, detail, duration + 350);
+  void playCombatCue(cue, scale, playback);
   playback.timer = setTimeout(() => {
-    stopCombatSound();
     activeCombat = null;
     fx.replaceChildren();
-    if (combatQueue.length && !settingsOpen && !adminOpen && !document.hidden) void animateCombat();
+    if (combatQueue.length && !settingsOpen && !adminOpen && !document.hidden) animateCombat();
     else {
       activeAutoPass = null;
       setCombatScale();
@@ -2125,7 +2087,7 @@ function renderRoundBadge() {
   }
 }
 
-function renderTable() {
+function renderTable(discardPrompt) {
   const done = room.phase === "finished";
   const seats = room.seats ?? [];
   const current = seats.find((seat) => seat.inTurn);
@@ -2159,12 +2121,17 @@ function renderTable() {
   } else if (room.debugPausedAt && !active && !responding) {
     title = "对局已暂停";
     if (!room.isHost) note = "等待房主继续对局。";
+    else if (room.pending && !room.pendingKind) note = "继续后将处理当前结算。";
     else if (room.debugCanStep) note = "可让电脑响应一步，查看当前结算。";
     else if (room.pending) note = `继续后由 ${seatName(room.pendingTargetSeat)} 响应。`;
     else if (!room.you.dead) note = "可切到自己的回合试牌。";
   } else if (areaMove) {
     title = `${areaMove.name} · 选择结算方向`;
     note = "逆时针从下家开始，顺时针从上家开始。";
+  } else if (discardPrompt && selectedSkill) {
+    title = `${room.promptName} · 还需弃 ${selectedSkill.max} 张`;
+    const instruction = selectedSkill.equipment ? "可选手牌或装备" : "请选择手牌";
+    note = skillCards.size ? `${instruction}，本次已选 ${skillCards.size} 张。` : `${instruction}，可分次确认。`;
   } else if (responding) {
     title = responseTitle ?? "完成响应";
     const hasResponse = room.hand.some((card) => card.playable) || room.responseEquipment?.length || room.skills?.length;
@@ -2216,6 +2183,8 @@ function renderTable() {
       if (room.pendingDamage) note += `基础伤害 ${room.pendingDamage} 点。`;
     }
     if (room.autoPass) note = "正在自动跳过本次响应。";
+  } else if (room.pending && !room.pendingKind) {
+    title = "正在结算";
   } else if (room.pending) {
     const responder = seatName(room.pendingTargetSeat) || "对手";
     title = room.pendingKind === "grace" ? `等待 ${responder} 选牌` : `等待 ${responder} 响应`;
@@ -2224,16 +2193,16 @@ function renderTable() {
     title = "你已阵亡";
     note = room.hulao && !room.hulao.rallyUsed ? "队友仍可用本局的共享救援让你返回。" : "观战中，队友仍在作战。";
   } else if (active) {
-    const excess = room.hand.length - room.handLimit;
-    title = discarding ? `弃至 ${room.handLimit} 张` : selectedSkill ? `发动${selectedSkill.name}` : room.canDraw ? "摸牌阶段" : room.skipPlay ? "跳过出牌阶段" : "出牌阶段";
-    note = discarding ? `已选择 ${selectedCards.size}/${excess} 张` : room.canDraw ? "正常摸牌，或选择一项阶段技能。" : room.skipPlay ? "本回合不能出牌，请结束回合。" : "可以使用手牌，或发动技能。";
+    const menuName = skillMenu && room.you.skills?.find((skill) => skill.id === skillMenu)?.name;
+    title = selectedSkill ? `发动${selectedSkill.name}` : menuName ? `${menuName} · 请选择` : room.canDraw ? "摸牌阶段" : room.skipPlay ? "跳过出牌阶段" : "出牌阶段";
+    note = skillMenu ? "选择本次发动的方式。" : room.canDraw ? "正常摸牌，或选择一项阶段技能。" : room.skipPlay ? "本回合不能出牌，请结束回合。" : "可以使用手牌，或发动技能。";
   } else if (current) {
     title = `${seatName(current.seat)} 的回合`;
     note = current.bot ? "电脑正在行动。" : "等待其行动。";
   } else {
     title = "等待开局";
   }
-  if (selectedSkill && !areaMove && !activeAutoPass) {
+  if (selectedSkill && !discardPrompt && !areaMove && !activeAutoPass) {
     note = selectedSkill.targets
       ? `${selectedSkill.text} 已选 ${skillCards.size} 张牌、${targeting?.selectedTargets?.length ?? 0}/${selectedSkill.targets} 名角色`
       : `${selectedSkill.text} 已选择 ${skillCards.size}/${selectedSkill.max || selectedSkill.cards} 张`;
@@ -2250,7 +2219,7 @@ function renderTable() {
   $("turn-note").textContent = note;
   $("turn-note").hidden = Boolean(targeting) && !activeAutoPass;
   $("turn-title").parentElement.classList.toggle("active", active || responding || done || Boolean(activeAutoPass));
-  $("hand-count").textContent = `手牌 ${room.hand.length}/${room.handLimit}`;
+  $("hand-count").textContent = `手牌 ${room.hand.length}${discardPrompt ? "" : `/${room.handLimit}`}`;
   renderRoundBadge();
 }
 
@@ -2296,69 +2265,60 @@ function renderHand() {
   const handSkill = selectedSkill ?? directPrompt;
   hand.replaceChildren();
   if (!room.hand.length) hand.append(element("p", "empty-hand", room.you.dead ? "已阵亡" : "当前没有手牌"));
-  const excess = room.hand.length - room.handLimit;
   for (const c of room.hand) {
     const info = cards.get(c.kind);
     const button = element("button", `hand-card ${typeClass(info)} ${info.id}`);
     button.type = "button";
     button.dataset.cardId = c.id;
     const allowed = !handSkill?.allowedCards || handSkill.allowedCards.includes(c.id);
-    const selectable = discarding ? !c.discardExempt : handSkill ? allowed : c.playable || c.canRecast;
+    const selectable = handSkill ? allowed : c.playable || c.canRecast;
     button.disabled = busy || playingEffects() || Boolean(areaMove) || room.you.dead || !selectable ||
       c.id === selectedSkill?.excludedCard || (selectedSkill?.id === "hulao-recast" && info.type !== "weapon");
     let badge = typeShort[info.type] ?? "";
-    const wineReason = !discarding && !selectedSkill && c.kind === "analeptic" ? c.blockedReason : "";
-    if (!discarding && !selectedSkill && !room.responding && c.kind === "analeptic") {
+    const wineReason = !selectedSkill && c.kind === "analeptic" ? c.blockedReason : "";
+    if (!selectedSkill && !room.responding && c.kind === "analeptic") {
       if (c.playable) badge = "饮酒";
       else if (wineReason) badge = "不可饮酒";
     }
-    if (discarding && c.discardExempt) badge = "洛神 · 不计入";
+    if (prompt === "hand-discard" && c.discardExempt) badge = "不计入上限";
     if (room.responding && c.playable) badge = room.pendingKind === "dying" ? (room.pendingAimSeat === mySeat() ? "自救" : "救援") : room.pendingKind === "nullify" ? "无懈" : "应对";
     if (pindianPrompt && handSkill) badge = "拼点";
     if (fireChoice && allowed) badge = `可${fireChoice}`;
     button.append(...buildCardFace(info, { suit: c.suit, rank: c.rank, badge }));
     button.title = `${info.name}：${info.text}${wineReason ? `\n${wineReason}` : ""}`;
     button.setAttribute("aria-label", `${info.name} ${suitNames[c.suit] ?? ""}${rankNames[c.rank] ?? ""}${wineReason ? `，${wineReason}` : ""}`);
-    const selected = discarding ? selectedCards.has(c.id) : selectedSkill ? skillCards.has(c.id) : targeting?.canRecast && targeting.cardId === c.id;
+    const selected = selectedSkill ? skillCards.has(c.id) : targeting?.canRecast && targeting.cardId === c.id;
     button.classList.toggle("selected", Boolean(selected));
-    if (discarding || handSkill || c.canRecast) button.setAttribute("aria-pressed", String(Boolean(selected)));
+    if (handSkill || c.canRecast) button.setAttribute("aria-pressed", String(Boolean(selected)));
     button.addEventListener("click", () => {
       if (handSkill) {
         selectedSkill ??= handSkill;
         toggleSkillCard(c.id);
         return;
       }
-      if (!discarding) {
-        if ((!c.playable && !c.canRecast) || busy) return;
-        if (c.canRecast) {
-          beginTarget({ type: "card", cardId: c.id, targetCount: c.maxTargets ?? 0, minTargets: 0,
-            eligibleTargets: c.eligibleTargets ?? [], canRecast: true }, "any", info.name);
-          return;
-        }
-        if (room.responding && room.pendingKind === "luanwu") {
-          beginTarget({ type: "card", cardId: c.id, eligibleTargets: room.pendingTargets }, "any", "乱武·杀");
-          return;
-        }
-        if (!room.responding && targetedCards.has(c.kind)) {
-          const slashTargets = c.maxTargets ?? (slashKinds.has(c.kind) && room.tianyiWon && room.twoVTwo ? 2 : 1);
-          const collateral = c.kind === "collateral";
-          beginTarget({ type: "card", cardId: c.id, targetCount: collateral ? 2 : slashTargets,
-            minTargets: slashTargets > 1 ? 1 : undefined, eligibleTargets: c.eligibleTargets,
-            collateral, extraTarget: c.extraTarget }, "any", info.name);
-          return;
-        }
-        if (room.threeVThree && !room.responding && directedCards.has(c.kind)) {
-          chooseAreaDirection("play", { cardId: c.id }, info.name, tableRect(button));
-          return;
-        }
-        action("play", { cardId: c.id }, tableRect(button));
+      if ((!c.playable && !c.canRecast) || busy) return;
+      if (c.canRecast) {
+        beginTarget({ type: "card", cardId: c.id, targetCount: c.maxTargets ?? 0, minTargets: 0,
+          eligibleTargets: c.eligibleTargets ?? [], canRecast: true }, "any", info.name);
         return;
       }
-      if (selectedCards.has(c.id)) selectedCards.delete(c.id);
-      else if (selectedCards.size < excess) selectedCards.add(c.id);
-      $("confirm-discard").disabled = selectedCards.size !== excess;
-      $("turn-note").textContent = `已选择 ${selectedCards.size}/${excess} 张`;
-      renderHand();
+      if (room.responding && room.pendingKind === "luanwu") {
+        beginTarget({ type: "card", cardId: c.id, eligibleTargets: room.pendingTargets }, "any", "乱武·杀");
+        return;
+      }
+      if (!room.responding && targetedCards.has(c.kind)) {
+        const slashTargets = c.maxTargets ?? (slashKinds.has(c.kind) && room.tianyiWon && room.twoVTwo ? 2 : 1);
+        const collateral = c.kind === "collateral";
+        beginTarget({ type: "card", cardId: c.id, targetCount: collateral ? 2 : slashTargets,
+          minTargets: slashTargets > 1 ? 1 : undefined, eligibleTargets: c.eligibleTargets,
+          collateral, extraTarget: c.extraTarget }, "any", info.name);
+        return;
+      }
+      if (room.threeVThree && !room.responding && directedCards.has(c.kind)) {
+        chooseAreaDirection("play", { cardId: c.id }, info.name, tableRect(button));
+        return;
+      }
+      action("play", { cardId: c.id }, tableRect(button));
     });
     hand.append(button);
   }
@@ -2366,7 +2326,7 @@ function renderHand() {
   if (focusedCard) hand.querySelector(`[data-card-id="${focusedCard}"]`)?.focus({ preventScroll: true });
 }
 
-function renderCardPicker(selectingNi) {
+function renderCardPicker() {
   const box = $("grace-pick");
   const cardsBox = $("grace-cards");
   const area = room.responding && room.areaPick;
@@ -2376,8 +2336,9 @@ function renderCardPicker(selectingNi) {
   const opening = box.hidden;
   const locked = busy || playingEffects();
   const focusedChoice = document.activeElement?.dataset.areaChoice;
+  const focusedCard = cardsBox.contains(document.activeElement) ? document.activeElement.dataset.cardId : null;
   const scroll = box.scrollLeft;
-  box.hidden = selectingNi || Boolean(room.autoPass) || playingEffects() || (!area && pool.length === 0);
+  box.hidden = Boolean(room.autoPass) || playingEffects() || (!area && pool.length === 0);
   box.setAttribute("aria-label", showRevealed ? "仅你可见的目标手牌" : "可选牌");
   cardsBox.replaceChildren();
   if (box.hidden) return;
@@ -2417,6 +2378,7 @@ function renderCardPicker(selectingNi) {
           const usableSkills = room.skills.filter((skill) => (skill.max || skill.cards) && skill.allowedCards?.includes(c.id));
           button.disabled ||= usableSkills.length === 0;
           button.classList.toggle("selected", skillCards.has(c.id));
+          button.setAttribute("aria-pressed", String(skillCards.has(c.id)));
           button.addEventListener("click", () => {
             if (!selectedSkill && usableSkills.length === 1) selectedSkill = usableSkills[0];
             toggleSkillCard(c.id);
@@ -2432,13 +2394,98 @@ function renderCardPicker(selectingNi) {
     }
   }
   box.scrollLeft = opening ? 0 : scroll;
-  if (area) {
-    if (!locked) {
-      const focus = opening ? cardsBox.querySelector("button")
-        : focusedChoice && cardsBox.querySelector(`[data-area-choice="${focusedChoice}"]`);
-      focus?.focus({ preventScroll: true });
+  if (area && !locked) {
+    const focus = opening ? cardsBox.querySelector("button")
+      : focusedChoice && cardsBox.querySelector(`[data-area-choice="${focusedChoice}"]`);
+    focus?.focus({ preventScroll: true });
+  } else if (focusedCard && !locked) {
+    cardsBox.querySelector(`[data-card-id="${focusedCard}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+function renderSkillButtons(available, inActions, locked) {
+  const rail = $("skills");
+  const options = $("turn-skill-options");
+  const railScroll = rail.scrollTop;
+  const optionScroll = options.scrollLeft;
+  const ownSkills = room.you.skills ?? [];
+  const activeGroups = new Map();
+  if (!inActions) {
+    for (const skill of available) {
+      if (!activeGroups.has(skill.id)) activeGroups.set(skill.id, []);
+      activeGroups.get(skill.id).push(skill);
     }
   }
+
+  const skillButton = (skill, inline, opensMenu = false) => {
+    const selected = selectedSkill?.id === skill.id && selectedSkill?.choice === skill.choice;
+    const pressed = opensMenu ? skillMenu === skill.id : selected;
+    let name = skill.name;
+    if (opensMenu) {
+      name = ownSkills.find((item) => item.id === skill.id)?.name ?? skill.name.split("·")[0].trim();
+    } else if (inline && skill.id === "prompt") {
+      name = skill.choice || (room.promptSkip ? skill.name : skill.targets ? "选择目标" : skill.cards || skill.max ? "选择牌" : "继续");
+    }
+    const countHint = skill.max > (skill.min ?? 0) ? `选 ${skill.min ?? 0}–${skill.max} 张` : skill.cards ? `选 ${skill.cards} 张` : "";
+    const button = element("button", `skill-btn${pressed ? " active" : ""}`, name);
+    if (countHint && !opensMenu) button.append(element("span", "skill-card-count", countHint));
+    button.type = "button";
+    button.disabled = locked;
+    const incarnation = inline && room.pendingDeclared === huashenPrompt && room.you.incarnations?.find((item) => item.choice === skill.choice);
+    button.title = incarnation?.skills?.[0]?.text ?? skill.text;
+    if (opensMenu) {
+      button.setAttribute("aria-expanded", String(pressed));
+      button.setAttribute("aria-controls", options.id);
+    } else {
+      button.setAttribute("aria-pressed", String(pressed));
+    }
+    button.addEventListener("click", () => {
+      if (locked) return;
+      selectedSkill = null;
+      targeting = null;
+      skillCards.clear();
+      if (opensMenu) {
+        skillMenu = pressed ? "" : skill.id;
+        renderMatch();
+        if (skillMenu) options.querySelector("button")?.focus({ preventScroll: true });
+        return;
+      }
+      if (!inline) skillMenu = "";
+      if (selected) {
+        renderMatch();
+        return;
+      }
+      button.animate([{ transform: "scale(1)" }, { transform: "scale(1.08)" }, { transform: "scale(1)" }],
+        { duration: 220 * actionTimeScale(), easing: "ease-out" });
+      if (!skill.cards && !skill.max && !skill.targets) {
+        sendSkill(skill, []);
+        return;
+      }
+      selectedSkill = skill;
+      if (skill.targets) sendSkill(skill, []);
+      else renderMatch();
+    });
+    return button;
+  };
+
+  rail.replaceChildren();
+  for (const group of activeGroups.values()) {
+    rail.append(skillButton(group[0], false, group.length > 1));
+  }
+  for (const skill of ownSkills) {
+    if (activeGroups.has(skill.id)) continue;
+    const button = element("button", "skill-btn", skill.name);
+    button.type = "button";
+    button.disabled = true;
+    button.title = `${skill.text}\n当前不可主动发动`;
+    rail.append(button);
+  }
+  rail.scrollTop = railScroll;
+
+  const choices = inActions ? available : activeGroups.get(skillMenu) ?? [];
+  options.replaceChildren(...choices.map((skill) => skillButton(skill, true)));
+  options.hidden = choices.length === 0;
+  options.scrollLeft = optionScroll;
 }
 
 function renderMatch() {
@@ -2458,11 +2505,11 @@ function renderMatch() {
     selectedSkill = null;
     skillCards.clear();
   }
-  if (discardPrompt) selectedSkill = room.skills?.[0] ?? null;
+  if (discardPrompt || selectingNi) selectedSkill = room.skills?.[0] ?? null;
   renderTopbar();
   renderSeats();
   renderEquipment();
-  renderTable();
+  renderTable(discardPrompt);
   if (playingEffects()) {
     renderGracePool(null);
   } else {
@@ -2470,84 +2517,24 @@ function renderMatch() {
     if (room.gracePool?.length && $("played-cards").childElementCount) renderPlayedCards(null);
   }
 
-  const skillArea = $("skills");
-  const skillScroll = skillArea.scrollTop;
-  skillArea.replaceChildren();
-  const ownSkills = room.you.skills ?? [];
-  const listedSkills = new Set();
-  const availableSkills = !discarding && !done && !choosingDirection && !room.autoPass && !activeAutoPass && !graceResolving ? room.skills ?? [] : [];
-  if (selectingIncarnation) {
-    const button = element("button", "skill-btn", "选择化身技能");
-    button.type = "button";
-    button.disabled = actionsLocked;
-    button.addEventListener("click", showIncarnationDialog);
-    skillArea.append(button);
-    listedSkills.add("huashen");
-  }
-  for (const skill of availableSkills) {
-    if ((room.areaPick && skill.id === "area-pick") || ((fireChoice || selectingNi || selectingIncarnation) && skill.id === "prompt")) continue;
-    const activeSkill = selectedSkill?.id === skill.id && selectedSkill?.choice === skill.choice;
-    if (haoshiGiving && activeSkill) continue;
-    const promptSkill = skill.id === "prompt" ? ownSkills.find((item) => item.name === room.promptName) : null;
-    listedSkills.add(promptSkill?.id ?? skill.id);
-    const countHint = skill.max > (skill.min ?? 0)
-      ? `选 ${skill.min ?? 0}–${skill.max} 张`
-      : skill.cards ? `选 ${skill.cards} 张` : "";
-    const name = promptSkill && !skill.choice ? promptSkill.name : skill.name;
-    const button = element("button", `skill-btn${activeSkill ? " active" : ""}`, name);
-    if (countHint) button.append(element("span", "skill-card-count", countHint));
-    button.type = "button";
-    button.disabled = actionsLocked || discardPrompt;
-    button.title = skill.text;
-    button.setAttribute("aria-pressed", String(activeSkill));
-    button.addEventListener("click", () => {
-      if (actionsLocked) return;
-      if (activeSkill) {
-        selectedSkill = null;
-        targeting = null;
-        skillCards.clear();
-        renderMatch();
-        return;
-      }
-      button.animate([
-        { transform: "scale(1)" },
-        { transform: "scale(1.08)" },
-        { transform: "scale(1)" }
-      ], { duration: 220 * actionTimeScale(), easing: "ease-out" });
-      if (!skill.cards && !skill.max && !skill.targets) {
-        sendSkill(skill, []);
-        return;
-      }
-      selectedSkill = skill;
-      skillCards.clear();
-      if (skill.targets) sendSkill(skill, []);
-      else renderMatch();
-    });
-    skillArea.append(button);
-  }
-  for (const skill of ownSkills) {
-    if (listedSkills.has(skill.id)) continue;
-    const button = element("button", "skill-btn", skill.name);
-    button.type = "button";
-    button.disabled = true;
-    button.title = `${skill.text}\n当前不可主动发动`;
-    skillArea.append(button);
-  }
-  skillArea.scrollTop = skillScroll;
+  const availableSkills = (active || responding) && !choosingDirection ? (room.skills ?? []).filter((skill) =>
+    !(room.areaPick && skill.id === "area-pick") && !(skill.id === "prompt" && (discardPrompt || fireChoice || selectingNi)) &&
+    !(haoshiGiving && selectedSkill?.id === skill.id && selectedSkill?.choice === skill.choice)) : [];
+  renderSkillButtons(availableSkills, responding || room.canDraw, actionsLocked);
 
   const cardSelection = targeting?.type === "card" && (targeting.targetCount > 1 || targeting.canRecast);
-  $("confirm-skill").textContent = discardPrompt ? "确认弃牌" : targeting?.canRecast ? (targeting.selectedTargets.length ? "使用" : "重铸") : fireChoice ? `确认${fireChoice}` : haoshiGiving ? "交牌" : "确定";
+  $("confirm-skill").textContent = discardPrompt ? "确认弃牌" : selectingNi ? "确认出杀" : targeting?.canRecast ? (targeting.selectedTargets.length ? "使用" : "重铸") : fireChoice ? `确认${fireChoice}` : haoshiGiving ? "交牌" : "确定";
   $("confirm-skill").hidden = choosingDirection || !selectedSkill && !cardSelection;
   $("confirm-skill").disabled = actionsLocked || (cardSelection
     ? targeting.selectedTargets.length < (targeting.minTargets ?? targeting.targetCount)
     : !validSkillSelection());
-  $("normal-draw").hidden = !active || !room.canDraw || discarding || Boolean(selectedSkill) || choosingDirection;
+  $("normal-draw").hidden = !active || !room.canDraw || Boolean(selectedSkill) || choosingDirection;
   $("normal-draw").disabled = actionsLocked;
-  $("end-turn").hidden = !active || room.canDraw || discarding || Boolean(selectedSkill) || Boolean(targeting) || choosingDirection;
+  $("end-turn").hidden = !active || room.canDraw || Boolean(skillMenu) || Boolean(selectedSkill) || Boolean(targeting) || choosingDirection;
   $("end-turn").disabled = actionsLocked;
   $("end-turn").textContent = room.earlyPlay ? "结束当先" : "结束";
   $("end-turn").setAttribute("aria-label", room.earlyPlay ? "结束当先，进入准备阶段" : "结束回合");
-  $("accept-hit").hidden = !responding || selectingNi ||
+  $("accept-hit").hidden = !responding ||
     (["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick", "area-pick"].includes(room.pendingKind) && room.pendingDeclared !== "pojun") ||
     (room.pendingKind === "prompt" && !room.promptSkip);
   $("accept-hit").disabled = actionsLocked;
@@ -2563,20 +2550,16 @@ function renderMatch() {
     "qiaobian-judge": "进入判定阶段", "qiaobian-play": "进入出牌阶段", "qiaobian-discard": "进入弃牌阶段", "qiaobian-move": "不移动",
     "jushou-offer": "不发动据守"
   };
-  $("accept-hit").textContent = fireChoice === "弃置" ? "不弃置" : acceptLabels[room.pendingKind] ?? "承受伤害";
+  $("accept-hit").textContent = selectingIncarnation ? "保留当前技能" : selectingNi ? "取消出杀" : fireChoice === "弃置" ? "不弃置" : acceptLabels[room.pendingKind] ?? "承受伤害";
   $("skip-trick-nullify").hidden = !responding || !room.canSkipGroupNullify;
   $("skip-trick-nullify").disabled = actionsLocked;
   $("question").hidden = !responding || !room.canQuestion;
   $("question").disabled = actionsLocked;
-  $("cancel-discard").hidden = !discarding;
-  $("cancel-discard").disabled = busy;
-  $("confirm-discard").hidden = !discarding;
-  $("confirm-discard").disabled = actionsLocked || selectedCards.size !== room.hand.length - room.handLimit;
   for (const direction of ["counterclockwise", "clockwise"]) {
     $("direction-" + direction).hidden = !choosingDirection;
     $("direction-" + direction).disabled = actionsLocked;
   }
-  $("cancel-target").hidden = discardPrompt || (!targeting && !selectedSkill && !choosingDirection);
+  $("cancel-target").hidden = discardPrompt || selectingNi || (!targeting && !selectedSkill && !skillMenu && !choosingDirection);
   $("cancel-target").disabled = busy;
   $("surrender").hidden = done || (Boolean(room.hulao) && !room.isHost);
   $("surrender").disabled = busy || Boolean(room.debugPausedAt) || (room.you.dead && !room.hulao);
@@ -2588,16 +2571,9 @@ function renderMatch() {
   $("target-hint").hidden = !targeting;
   $("hand").classList.toggle("locked", done || (Boolean(room.debugPausedAt) && !active && !responding) || Boolean(room.you.dead));
   renderHand();
-  renderCardPicker(selectingNi);
+  renderCardPicker();
   const pileDialog = $("pile-dialog");
-  if (selectingNi && !actionsLocked) showPileDialog(room.pendingAimSeat, "ni");
-  else if (pileDialog.open) {
-    if (!selectingNi && pileDialog.dataset.selecting === "true") pileDialog.close();
-    else showPileDialog(Number(pileDialog.dataset.seat), pileDialog.dataset.kind);
-  }
-  const incarnationDialog = $("incarnation-dialog");
-  if (selectingIncarnation && !actionsLocked && !document.querySelector("dialog[open]") &&
-    incarnationDialog.dataset.prompt !== `${room.code}:${room.revision}`) showIncarnationDialog();
+  if (pileDialog.open) showPileDialog(Number(pileDialog.dataset.seat), pileDialog.dataset.kind);
   renderLogPanel();
   renderResult(done && !playingEffects());
 }
@@ -3215,7 +3191,7 @@ function render() {
   renderDebugControls();
   renderDebugDeal();
   renderDebugHero();
-  if (!overlay && !busy && !document.hidden && !activeCombat && combatQueue.length) void animateCombat();
+  if (!overlay && !busy && !document.hidden && !activeCombat && combatQueue.length) animateCombat();
 }
 
 /* ---------------- 交互 ---------------- */
@@ -3247,7 +3223,7 @@ function renderSettings() {
   $("ai-delay-value").value = label;
   $("ai-delay-hint").textContent = room && !room.isHost
     ? `当前房间采用房主的 ${(1 / actionTimeScale()).toFixed(2)} 倍速。这里保存的设置用于你创建的房间。`
-    : "统一调节出牌、特效、音效、武将语音和电脑行动节奏。保存后从下一段结算生效。";
+    : "调节出牌、特效、音效和电脑行动节奏。语音最高 1.85 倍速。保存后从下一段结算生效。";
   slider.setAttribute("aria-valuetext", label);
   slider.style.setProperty("--range-fill", `${100 * (delay - Number(slider.min)) / (Number(slider.max) - Number(slider.min))}%`);
   slider.disabled = busy;
@@ -3464,7 +3440,7 @@ $("sfx-enabled").addEventListener("change", (event) => {
 $("sfx-volume").addEventListener("input", (event) => {
   sfxPrefs.volume = Number(event.currentTarget.value) / 100;
   if (sfxPrefs.volume === 0) stopCombatSound();
-  if (activeCombat?.clip) activeCombat.clip.volume = sfxPrefs.volume;
+  for (const sound of Object.values(combatSounds)) if (sound) sound.clip.volume = sfxPrefs.volume;
   for (const clip of sfxClips.values()) clip.volume = sfxPrefs.volume;
   if (sfxMaster) sfxMaster.gain.value = sfxPrefs.volume;
   saveAudioPrefs();
@@ -3706,42 +3682,17 @@ $("confirm-skill").addEventListener("click", () => {
   sendSkill(selectedSkill, [...skillCards]);
 });
 $("pile-attack").addEventListener("click", () => {
-  const { selecting, seat } = $("pile-dialog").dataset;
-  if (selecting === "true") action("skill", { skill: "prompt", cardIds: [...skillCards] });
-  else action("skill", { skill: "xiansi-slash", target: Number(seat) });
-});
-$("close-pile").addEventListener("click", () => {
   const dialog = $("pile-dialog");
-  if (dialog.dataset.selecting === "true") action("accept");
-  else dialog.close();
+  const seat = Number(dialog.dataset.seat);
+  dialog.close();
+  action("skill", { skill: "xiansi-slash", target: seat });
 });
-$("pile-dialog").addEventListener("cancel", (event) => {
-  if (event.currentTarget.dataset.selecting !== "true") return;
-  event.preventDefault();
-  if (!$("close-pile").disabled) action("accept");
-});
+$("close-pile").addEventListener("click", () => $("pile-dialog").close());
 $("normal-draw").addEventListener("click", () => action("draw"));
 $("question").addEventListener("click", () => action("question"));
 $("accept-hit").addEventListener("click", () => action("accept"));
 $("skip-trick-nullify").addEventListener("click", () => action("skip-trick-nullify"));
-$("end-turn").addEventListener("click", () => {
-  if (room.earlyPlay || room.yongsiDiscard || room.hand.length <= room.handLimit) action("end");
-  else {
-    discarding = true;
-    renderMatch();
-    $("hand").querySelector("button")?.focus();
-  }
-});
-$("cancel-discard").addEventListener("click", () => {
-  discarding = false;
-  selectedCards.clear();
-  renderMatch();
-  $("end-turn").focus();
-});
-$("confirm-discard").addEventListener("click", () => {
-  const card = $("hand").querySelector(".hand-card.selected");
-  action("end", { discardIds: [...selectedCards] }, card ? tableRect(card) : null);
-});
+$("end-turn").addEventListener("click", () => action("end"));
 $("leave-early").addEventListener("click", () => action("leave"));
 $("add-ai").addEventListener("click", () => action("add-ai", { choice: "fill" }));
 $("remove-ai").addEventListener("click", () => action("remove-ai"));
@@ -3814,7 +3765,7 @@ $("hero-tip").addEventListener("mouseleave", hideHeroTip);
 $("hero-tip").addEventListener("focusout", hideHeroTip);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") hideHeroTip();
-  if (event.key === "Escape" && (targeting || areaMove) && !settingsOpen && !document.querySelector("dialog[open]")) {
+  if (event.key === "Escape" && (targeting || areaMove || skillMenu) && !settingsOpen && !document.querySelector("dialog[open]")) {
     event.preventDefault();
     cancelTargeting();
   }

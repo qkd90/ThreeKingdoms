@@ -13,7 +13,7 @@
   <script type="module" src="assets/game.js"></script>
 </head>
 <body>
-  <audio id="background-music" src="/assets/music/river-at-dusk.mp3" preload="none" loop hidden></audio>
+  <audio id="background-music" src="/assets/music/battlefield-of-the-three-kingdoms.mp3" preload="none" loop hidden></audio>
   <header class="topbar">
     <div class="topbar-brand">
       <span class="brand-seal" aria-hidden="true">江</span>
@@ -158,7 +158,7 @@
                 <label for="ai-delay">对局速度</label>
                 <output id="ai-delay-value" for="ai-delay" aria-live="off">1.00×</output>
               </div>
-              <p id="ai-delay-hint" class="settings-hint">统一调节出牌、特效、音效、武将语音和电脑行动节奏。保存后从下一段结算生效。</p>
+              <p id="ai-delay-hint" class="settings-hint">调节出牌、特效、音效和电脑行动节奏。语音最高 1.85 倍速。保存后从下一段结算生效。</p>
               <input id="ai-delay" class="settings-range" type="range" min="1200" max="4000" step="200" value="2600" aria-describedby="ai-delay-hint">
               <div class="settings-range-labels" aria-hidden="true"><span>更快</span><span>更慢</span></div>
               <fieldset id="ai-difficulty" class="settings-difficulty" aria-describedby="ai-difficulty-hint">
@@ -324,15 +324,14 @@
               <strong id="dying-peaches" class="dying-peaches" hidden></strong>
               <span id="turn-note" class="action-note"></span>
             </div>
+            <div id="turn-skill-options" class="turn-skill-options" role="group" aria-label="技能选项" hidden></div>
             <div class="turn-actions-row">
               <button id="confirm-skill" type="button" class="action-btn" hidden>确定</button>
-              <button id="confirm-discard" type="button" class="action-btn" aria-label="确认弃牌并结束回合" hidden>确定</button>
               <button id="direction-counterclockwise" type="button" class="action-btn" hidden>逆时针</button>
               <button id="direction-clockwise" type="button" class="action-btn" hidden>顺时针</button>
               <button id="question" type="button" class="pill" hidden>质疑</button>
               <button id="accept-hit" type="button" class="pill" hidden>承受伤害</button>
               <button id="cancel-target" type="button" class="action-btn" hidden>取消</button>
-              <button id="cancel-discard" type="button" class="action-btn" hidden>取消</button>
               <button id="end-turn" type="button" class="action-btn primary" aria-label="结束回合" hidden>结束</button>
             </div>
             <div class="turn-actions-sub">
@@ -432,7 +431,6 @@
 
   <dialog id="pile-dialog" aria-labelledby="pile-heading">
     <div class="dialog-top"><h2 id="pile-heading">武将牌上的牌</h2><button id="close-pile" type="button" class="pill" autofocus>关闭</button></div>
-    <p id="pile-prompt" class="settings-hint" role="status" hidden></p>
     <div id="pile-list" class="pile-list"></div>
     <div id="pile-actions" class="dialog-actions" hidden><button id="pile-attack" type="button" class="pill-gold">陷嗣出杀</button></div>
   </dialog>

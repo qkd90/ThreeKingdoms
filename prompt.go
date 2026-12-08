@@ -77,6 +77,7 @@ func (a promptAnswer) base(spec promptSpec) promptAnswer {
 
 // askPrompt 发起询问。被询问者已阵亡时直接按不发动结算，避免对局卡住。
 func (g *room) askPrompt(spec promptSpec) {
+	spec = *g.refreshHuashenPrompt(&spec)
 	if spec.Name == "" {
 		spec.Name = "技能询问"
 	}

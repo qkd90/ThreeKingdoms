@@ -1,6 +1,6 @@
 /data/
-/dist/
 /*.exe
 /.deploy.env
 .*/
 !.run/
+/dist/

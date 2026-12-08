@@ -72,6 +72,7 @@ func (g *room) setPending(p pendingState) {
 	g.PendingGuard = p.Guard
 	g.PendingPropagated = p.Propagated
 	g.PendingArmorTried = p.ArmorTried
+	g.PendingShifeiUsed = p.ShifeiUsed
 	g.PendingNature = p.Nature
 	g.PendingDeclared = p.Declared
 	g.PendingAreaSeed = p.AreaSeed
@@ -89,7 +90,8 @@ func (g *room) currentSpec() pendingState {
 	}
 	return pendingState{Kind: g.PendingKind, Source: g.PendingSource, Target: g.PendingTarget,
 		Aim: g.PendingAim, Damage: g.PendingDamage, Guard: g.PendingGuard, Declared: g.PendingDeclared,
-		Propagated: g.PendingPropagated, ArmorTried: g.PendingArmorTried, Nature: g.PendingNature, AreaSeed: g.PendingAreaSeed}
+		Propagated: g.PendingPropagated, ArmorTried: g.PendingArmorTried, ShifeiUsed: g.PendingShifeiUsed,
+		Nature: g.PendingNature, AreaSeed: g.PendingAreaSeed}
 }
 
 func (g *room) advancePending() {
@@ -153,6 +155,14 @@ func (g *room) advancePending() {
 			g.Pending = false
 			g.fuzhuNext(next.Source, next.Target, next.Guard)
 			if g.Pending {
+				return
+			}
+			continue
+		}
+		if next.Kind == "resume-phase-discard" {
+			g.Pending = false
+			if g.alive(next.Target) {
+				g.continuePhaseDiscard(next.Target, next.Declared, next.Guard)
 				return
 			}
 			continue
@@ -464,6 +474,7 @@ func (g *room) resetPending() {
 	g.PendingGuard = 0
 	g.PendingPropagated = false
 	g.PendingArmorTried = false
+	g.PendingShifeiUsed = false
 	g.PendingNature = ""
 	g.PendingAreaSeed = 0
 	g.PendingCard = nil
@@ -1293,6 +1304,7 @@ func (g *room) finishDodge(seat int) {
 	if g.PendingGuard > 1 {
 		g.PendingGuard--
 		g.PendingArmorTried = false
+		g.PendingShifeiUsed = false
 		if invokeLeiji {
 			resume := g.currentSpec()
 			g.PendingQueue = append([]pendingState{resume}, g.PendingQueue...)
@@ -1951,7 +1963,7 @@ func (g *room) finishHPLoss(seat, count int) {
 	}
 }
 
-// canSave 判断该角色是否有可用于当前规则的救援牌，包括桃、酒和急救。
+// canSave 判断该角色是否有可用救援。酒只供濒死者自救。
 func (g *room) canSave(seat, dying int) bool {
 	p := &g.Players[seat]
 	if p.YijueTurn == g.TurnNumber+1 {
@@ -1965,7 +1977,7 @@ func (g *room) canSave(seat, dying int) bool {
 		if seat != dying && g.hasSkill(seat, "jiaozhao") && p.JiaozhaoKind == "peach" && p.JiaozhaoCard == c.ID {
 			return true
 		}
-		if c.Kind == "peach" || c.Kind == "analeptic" && !g.hasSkill(seat, "jinjiu") {
+		if c.Kind == "peach" || seat == dying && g.effectiveCard(seat, c).Kind == "analeptic" {
 			return true
 		}
 		if jijiu && g.isRed(seat, c) {

@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 func init() {
 	registerPackSkills(map[string]skillInfo{
@@ -89,6 +92,7 @@ func init() {
 		if used != nil && g.hasSkill(source, "yizhong_jie") && g.isBlack(source, *used) &&
 			len(g.Players[target].Hand) <= len(g.Players[source].Hand) {
 			g.announceSkill(source, "yizhong_jie")
+			g.record(fmt.Sprintf("%s 的「毅重」令 %s 无法响应这张黑色「杀」", g.battleLogName(source), g.battleLogName(target)))
 			return true
 		}
 		return false

@@ -33,6 +33,7 @@ func init() {
 			cards := g.Players[target].Hand
 			if len(cards) > 0 {
 				g.announceSkill(a.Seat, a.Key)
+				g.recordHandView(a.Seat, target, a.Key, pileCards(cards))
 				g.askPrompt(promptSpec{Key: "qiangshi_jie-reveal", Name: "强识", Text: "选择要公开展示的一张牌",
 					Seat: a.Seat, Source: a.Seat, Aim: target, Pool: slices.Clone(cards), MinCards: 1, MaxCards: 1})
 			}

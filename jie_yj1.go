@@ -1310,20 +1310,20 @@ func init() {
 			if a.Declined || !g.alive(a.Seat) || !g.alive(a.Aim) || len(a.Cards) == 0 {
 				return
 			}
-			var names []string
+			count := 0
 			for _, c := range a.Cards {
 				if !g.removeCard(a.Aim, c) {
 					continue
 				}
 				g.receiveCards(a.Seat, c)
 				g.onCardLost(a.Aim, c)
-				names = append(names, cardByID(c.Kind).Name)
+				count++
 			}
-			if len(names) == 0 {
+			if count == 0 {
 				return
 			}
-			g.record(fmt.Sprintf("%s 观看 %s 的手牌并获得 %s", g.battleLogName(a.Seat), g.battleLogName(a.Aim), strings.Join(names, "、")))
-			g.receivedFrom(a.Seat, a.Aim, len(names))
+			g.record(fmt.Sprintf("%s 以「眩惑」获得 %s 的 %d 张手牌", g.battleLogName(a.Seat), g.battleLogName(a.Aim), count))
+			g.receivedFrom(a.Seat, a.Aim, count)
 		},
 		AI: func(g *room, s promptSpec) (promptAnswer, bool) {
 			pool := slices.Clone(s.Pool)
@@ -2362,9 +2362,11 @@ func (g *room) yj1XuanhuoTake(seat, target int) {
 	if !g.alive(seat) || !g.alive(target) || len(g.Players[target].Hand) == 0 {
 		return
 	}
-	count := min(2, len(g.Players[target].Hand))
+	hand := g.Players[target].Hand
+	count := min(2, len(hand))
+	g.recordHandView(seat, target, "xuanhuo_jie", pileCards(hand))
 	g.askPrompt(promptSpec{Key: "xuanhuo_jie-take", Name: "眩惑", Seat: seat, Source: seat, Aim: target,
-		Pool: slices.Clone(g.Players[target].Hand), MinCards: count, MaxCards: count,
+		Pool: slices.Clone(hand), MinCards: count, MaxCards: count,
 		Text: fmt.Sprintf("观看 %s 的手牌并获得其中 %d 张牌", g.battleLogName(target), count)})
 }
 

@@ -214,7 +214,7 @@ func (g *room) offerFumianTargets(seat int, action move, c card, payment []card,
 		switch c.Kind {
 		case "peach":
 			return g.Players[i].HP < g.Players[i].MaxHP
-		case "ex_nihilo", "analeptic":
+		case "ex_nihilo":
 			return true
 		case "snatch":
 			return !g.hasSkill(i, "qianxun") && g.areaCardCount(i) > 0

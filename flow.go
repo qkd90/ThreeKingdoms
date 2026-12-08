@@ -57,6 +57,10 @@ func (g *room) applyPending(seat int, action move) error {
 			len(g.areaPickActions(g.PendingSource, g.PendingAim, g.PendingDeclared)) > 0 {
 			return requestError{http.StatusConflict, "请选择目标区域的一张牌"}
 		}
+		if g.PendingKind == "nullify" {
+			g.acceptPending(seat)
+			return nil
+		}
 		pace, kind := g.combatPaceMS, g.PendingKind
 		if action.autoPass {
 			event := combatEvent{Type: "auto-pass", Source: seat, Target: seat, Against: kind}
@@ -64,8 +68,6 @@ func (g *room) applyPending(seat int, action move) error {
 				event.Target, event.Count = g.PendingAim, 1-g.Players[g.PendingAim].HP
 			}
 			g.recordCombat(event)
-		} else if kind == "nullify" {
-			g.recordCombat(combatEvent{Type: "pass", Source: seat, Target: g.PendingAim, Against: g.PendingDeclared, Detail: "放弃使用无懈可击"})
 		}
 		g.acceptPending(seat)
 		if !action.autoPass && pace == g.combatPaceMS {
@@ -164,7 +166,11 @@ func (g *room) applyPending(seat int, action move) error {
 				convertedBy = "wusheng"
 			}
 		case "peach":
-			convertedBy = "jijiu"
+			if g.hasSkill(seat, "jijiu") && g.Turn != seat && g.isRed(seat, played) {
+				convertedBy = "jijiu"
+			} else if played.Kind == "analeptic" && g.hasSkill(seat, "longdan_jie") {
+				convertedBy = "longdan_jie"
+			}
 		case "nullification":
 			if g.hasSkill(seat, "jiewei") && isEquipKind(played.Kind) {
 				convertedBy = "jiewei"
@@ -318,7 +324,7 @@ func (g *room) applyPending(seat int, action move) error {
 	case "dying":
 		dying := g.PendingAim
 		g.heal(dying, 1)
-		g.record(fmt.Sprintf("%s 用「%s」救了 %s", self.battleLogName(), cardByID(played.Kind).Name, g.battleLogName(dying)))
+		g.record(fmt.Sprintf("%s 用「%s」救了 %s", self.battleLogName(), cardByID(eff).Name, g.battleLogName(dying)))
 		if eff == "analeptic" {
 			g.offerSPJinglei()
 		}
@@ -377,6 +383,9 @@ func (g *room) resolveSkillSlashResponse(seat int, action move, c card, material
 }
 
 func (g *room) resolveDeclaredResponse(seat int, action move, c card, material ...card) error {
+	if c.Kind == "analeptic" && (g.PendingKind != "dying" || g.PendingAim != seat) {
+		return promptError("酒只能对自己使用")
+	}
 	g.announceSkill(seat, c.ConvertedBy)
 	p := &g.Players[seat]
 	p.mark("used:"+cardNameKey(c.Kind), g.TurnNumber+1)
@@ -632,48 +641,98 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 		g.ResumeDiscard = discardIDs
 		return nil
 	}
-	yongsiOffered := slices.Contains(p.UsedSkills, yongsiDiscardMark)
-	if !p.SkipDiscard && !yongsiOffered && g.hasSkill(seat, "yongsi") {
+	if !p.SkipDiscard && !slices.Contains(p.UsedSkills, yongsiDiscardMark) && g.hasSkill(seat, "yongsi") {
 		if count := min(g.kingdomCount(), len(p.Hand)+len(p.equipment())); count > 0 {
 			p.UsedSkills = append(p.UsedSkills, yongsiDiscardMark)
-			g.ResumeEnd, g.ResumeDiscard = true, nil
-			g.askPrompt(promptSpec{Key: "yongsi", Name: "庸肆", Seat: seat, Source: seat,
-				Text: fmt.Sprintf("从手牌和装备区合计弃置 %d 张牌", count), MinCards: count, MaxCards: count, Equipment: true})
+			g.continuePhaseDiscard(seat, "yongsi", count)
 			return nil
 		}
 	}
 	excess := g.discardExcess(seat)
-	if yongsiOffered && excess > 0 && len(discardIDs) == 0 {
-		allowed := skillCardIDs(p.Hand, func(c card) bool { return !g.discardExempt(seat, c.ID) })
-		g.askPrompt(promptSpec{Key: "hand-discard", Name: "弃牌", Seat: seat, Source: seat,
-			Text: "手牌超过上限，请选择需要弃置的手牌", MinCards: excess, MaxCards: excess, AllowedCards: allowed})
+	if len(discardIDs) == 0 {
+		g.continuePhaseDiscard(seat, "hand-discard", excess)
 		return nil
 	}
-	if len(discardIDs) != excess {
-		return requestError{http.StatusConflict, fmt.Sprintf("请选中 %d 张牌弃置", excess)}
+	allowed := skillCardIDs(p.Hand, func(c card) bool { return !g.discardExempt(seat, c.ID) })
+	spec := promptSpec{Key: "hand-discard", Seat: seat, Amount: excess, MinCards: 1,
+		MaxCards: min(excess, len(allowed)), AllowedCards: allowed}
+	discarded, err := g.promptCards(seat, spec, discardIDs)
+	if err != nil {
+		return err
 	}
-	if excess > 0 {
-		discarded := make([]card, 0, excess)
-		for _, c := range p.Hand {
-			if slices.Contains(discardIDs, c.ID) {
-				if g.discardExempt(seat, c.ID) {
-					return requestError{http.StatusBadRequest, "本回合洛神获得的牌不计入弃牌数"}
-				}
-				discarded = append(discarded, c)
-			}
-		}
-		if len(discarded) != excess {
-			return requestError{http.StatusBadRequest, "所选弃牌包含重复或无效的牌"}
-		}
-		g.discardPhaseCards(seat, discarded)
-		if len(g.PendingQueue) > 0 {
-			g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "end-after-discard", Target: seat})
-			g.advancePending()
-			return nil
-		}
+	g.resolvePhaseDiscard(promptAnswer{Cards: discarded}.base(spec))
+	if !g.Pending && g.Phase == playing {
+		g.advancePending()
 	}
-	g.finishAfterDiscard(seat)
 	return nil
+}
+
+func (g *room) continuePhaseDiscard(seat int, key string, count int) {
+	p := &g.Players[seat]
+	spec := promptSpec{Key: key, Name: "弃牌", Seat: seat, Source: seat, Aim: seat}
+	hand := p.Hand
+	if key == "yongsi" {
+		gear := len(p.equipment())
+		count = min(count, len(hand)+gear)
+		if count > 0 {
+			spec.Name = "庸肆"
+			spec.Equipment = gear > 0
+		} else {
+			spec.Key = "hand-discard"
+			count = g.discardExcess(seat)
+		}
+	}
+	if spec.Key == "hand-discard" {
+		hand = slices.DeleteFunc(slices.Clone(hand), func(c card) bool { return g.discardExempt(seat, c.ID) })
+		// 失牌触发的摸牌不会增加本次已确定的弃牌数。
+		count = min(count, g.discardExcess(seat), len(hand))
+		for _, c := range hand {
+			spec.AllowedCards = append(spec.AllowedCards, c.ID)
+		}
+	}
+	if count == 0 {
+		g.finishAfterDiscard(seat)
+		return
+	}
+	spec.Amount, spec.MinCards, spec.MaxCards = count, 1, count
+	spec.Text = fmt.Sprintf("还需弃置 %d 张手牌，可分次确认", count)
+	if spec.Equipment {
+		spec.Text = fmt.Sprintf("从手牌或装备区合计再弃置 %d 张牌，可分次确认", count)
+	}
+	if !spec.Equipment && count == len(hand) {
+		g.resolvePhaseDiscard(promptAnswer{Cards: hand}.base(spec))
+		if !g.Pending && g.Phase == playing {
+			g.advancePending()
+		}
+		return
+	}
+	if g.isComputer(seat) {
+		spec.MinCards = count
+	}
+	g.askPrompt(spec)
+}
+
+func (g *room) resolvePhaseDiscard(answer promptAnswer) {
+	if answer.Declined {
+		return
+	}
+	// 旧存档的庸肆询问等待 ResumeEnd，新流程在队列中接续弃牌。
+	g.ResumeEnd, g.ResumeDiscard = false, nil
+	seat := answer.Seat
+	if answer.Key == "yongsi" {
+		const announced = "discard:yongsi-announced"
+		p := &g.Players[seat]
+		if !slices.Contains(p.UsedSkills, announced) {
+			p.UsedSkills = append(p.UsedSkills, announced)
+			g.announceSkill(seat, "yongsi")
+			g.record(fmt.Sprintf("%s 的「庸肆」令其弃置 %d 张牌", g.battleLogName(seat), answer.Amount))
+		}
+	}
+	g.discardPhaseCards(seat, answer.Cards)
+	if g.Phase == playing {
+		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-phase-discard", Target: seat,
+			Declared: answer.Key, Guard: max(0, answer.Amount-len(answer.Cards))})
+	}
 }
 
 func (g *room) discardPhaseCards(seat int, discarded []card) {
@@ -742,7 +801,7 @@ func (g *room) finishAfterDiscard(seat int) {
 			SkillPrompt: &promptSpec{Key: "botu-check", Seat: seat, Automatic: true}})
 	}
 	g.startPromptChain(g.packPhaseOffers("turn-end", seat))
-	if g.hasSkill(seat, "huashen") {
+	if g.hasSkill(seat, "huashen") || g.hasSkill(seat, "huashen_jie") {
 		// 在已经排队的结束阶段效果处理完之后，按最新的化身名册询问。
 		g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "skill-prompt",
 			SkillPrompt: &promptSpec{Key: "huashen-end", Seat: seat, Source: seat, Automatic: true}})
@@ -1037,19 +1096,8 @@ func (g *room) beginPreparation(seat int) {
 }
 
 func init() {
-	registerPrompt("yongsi", promptHandler{Resolve: func(g *room, answer promptAnswer) {
-		seat := answer.Seat
-		g.announceSkill(seat, "yongsi")
-		g.record(fmt.Sprintf("%s 的「庸肆」令其弃置 %d 张牌", g.battleLogName(seat), len(answer.Cards)))
-		g.discardPhaseCards(seat, answer.Cards)
-	}})
-	registerPrompt("hand-discard", promptHandler{Resolve: func(g *room, answer promptAnswer) {
-		g.ResumeEnd = true
-		g.ResumeDiscard = make([]int, 0, len(answer.Cards))
-		for _, c := range answer.Cards {
-			g.ResumeDiscard = append(g.ResumeDiscard, c.ID)
-		}
-	}})
+	registerPrompt("yongsi", promptHandler{Resolve: (*room).resolvePhaseDiscard})
+	registerPrompt("hand-discard", promptHandler{Resolve: (*room).resolvePhaseDiscard})
 	registerPrompt("tishen", promptHandler{
 		Resolve: func(g *room, answer promptAnswer) {
 			if answer.Declined {
@@ -1430,8 +1478,11 @@ func (g *room) record(message string) {
 	}
 	const logLimit = 80
 	if len(g.Log) >= logLimit {
-		copy(g.Log, g.Log[len(g.Log)-logLimit+1:])
+		dropped := len(g.Log) - logLimit + 1
+		copy(g.Log, g.Log[dropped:])
 		g.Log = g.Log[:logLimit-1]
+		g.LogOffset += dropped
+		g.PrivateLog = slices.DeleteFunc(g.PrivateLog, func(entry privateLogEntry) bool { return entry.After < g.LogOffset })
 	}
 	g.Log = append(g.Log, message)
 }
@@ -1730,7 +1781,7 @@ func (g *room) stepAI(seat, difficulty int) error {
 			return g.apply(seat, move{Action: "accept"})
 		}
 		if (g.PendingKind == "strike" || g.PendingKind == "archery") && g.hasSkill(seat, "shifei") &&
-			!g.PendingArmorTried && g.alive(g.Turn) {
+			!g.PendingShifeiUsed && g.alive(g.Turn) {
 			draw := min(1, len(g.Deck)+len(g.Discard))
 			turnCards := len(g.Players[g.Turn].Hand) + draw
 			maxCards, enemyTop := turnCards, !g.sameTeam(seat, g.Turn)

@@ -5,6 +5,12 @@ import (
 	"strings"
 )
 
+type privateLogEntry struct {
+	Seat    int
+	After   int // 这条战报之前写入的公开战报总行数（含滚出窗口的记录）
+	Message string
+}
+
 func (g *room) battleLogName(seat int) string {
 	if seat < 0 || seat >= g.seatCount() {
 		return ""
@@ -17,6 +23,45 @@ func (p *player) battleLogName() string {
 		return role.Name
 	}
 	return p.Name
+}
+
+func battleLogFace(name, suit string, rank int) string {
+	if suit := suitName(suit); rank >= 1 && rank <= 13 && suit != "" {
+		return name + suit + rankName(rank)
+	}
+	return name
+}
+
+// 查看时记录牌面快照，只合并到查看者的战报。
+func (g *room) recordHandView(viewer, owner int, skill string, cards []pileCardView) {
+	if len(cards) == 0 {
+		return
+	}
+	faces := make([]string, 0, len(cards))
+	for _, c := range cards {
+		faces = append(faces, battleLogFace("「"+cardByID(c.Kind).Name+"」", c.Suit, c.Rank))
+	}
+	message := fmt.Sprintf("%s 以「%s」查看 %s 的手牌，看到 %s（仅自己可见）",
+		g.battleLogName(viewer), skillCatalog[skill].Name, g.battleLogName(owner), strings.Join(faces, "、"))
+	g.PrivateLog = append(g.PrivateLog, privateLogEntry{Seat: viewer, After: g.LogOffset + len(g.Log), Message: message})
+}
+
+func (g *room) battleLogFor(seat int) []string {
+	var log []string
+	next := 0
+	for _, entry := range g.PrivateLog {
+		if entry.Seat != seat {
+			continue
+		}
+		after := entry.After - g.LogOffset
+		log = append(log, g.Log[next:after]...)
+		log = append(log, entry.Message)
+		next = after
+	}
+	if log == nil {
+		return g.Log
+	}
+	return append(log, g.Log[next:]...)
 }
 
 // 战报沿用结算事件公开的牌面，摸牌和暗取只读取张数。
@@ -34,13 +79,6 @@ func (g *room) recordCombatLog(event combatEvent) {
 		}
 		return ""
 	}
-	face := func(kind, suit string, rank int) string {
-		name := label(kind)
-		if suit := suitName(suit); rank >= 1 && rank <= 13 && suit != "" {
-			return name + suit + rankName(rank)
-		}
-		return name
-	}
 	source, target := g.battleLogName(event.Source), g.battleLogName(event.Target)
 	if source == "" && target == "" {
 		return
@@ -48,9 +86,9 @@ func (g *room) recordCombatLog(event combatEvent) {
 	cardLabel := label(event.Card)
 	cards := make([]string, 0, len(event.Cards))
 	for _, c := range event.Cards {
-		cards = append(cards, face(c.Kind, c.Suit, c.Rank))
+		cards = append(cards, battleLogFace(label(c.Kind), c.Suit, c.Rank))
 	}
-	shown := face(event.Card, event.Suit, event.Rank)
+	shown := battleLogFace(cardLabel, event.Suit, event.Rank)
 	if len(cards) > 0 {
 		shown = strings.Join(cards, "、")
 	}

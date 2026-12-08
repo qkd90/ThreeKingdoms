@@ -273,6 +273,7 @@ type pendingState struct {
 	DamageCard    *card `json:",omitempty"`
 	Propagated    bool  `json:",omitempty"`
 	ArmorTried    bool  `json:",omitempty"`
+	ShifeiUsed    bool  `json:",omitempty"`
 	Followup      bool
 	Nature        string      `json:",omitempty"`
 	ShifeiDodge   bool        `json:",omitempty"`
@@ -316,6 +317,7 @@ type room struct {
 	PendingGuard      int
 	PendingPropagated bool   `json:",omitempty"`
 	PendingArmorTried bool   `json:",omitempty"`
+	PendingShifeiUsed bool   `json:",omitempty"`
 	PendingNature     string `json:",omitempty"`
 	PendingAreaSeed   uint64 `json:",omitempty"`
 	PendingCard       *card
@@ -370,7 +372,9 @@ type room struct {
 	ExtraTurnTarget   int            `json:",omitempty"`
 	ExtraTurnReturns  []int          `json:",omitempty"`
 	Log               []string
-	CombatEvents      []combatEvent `json:",omitempty"`
+	LogOffset         int               `json:",omitempty"`
+	PrivateLog        []privateLogEntry `json:",omitempty"`
+	CombatEvents      []combatEvent     `json:",omitempty"`
 	combatPaceMS      int
 	ActionDelayMS     int `json:",omitempty"`
 	xuanfengDepth     int
@@ -775,7 +779,7 @@ func (g *room) attackRange(seat int) int {
 // startGame 洗牌并发起手牌，随后由一号位开始第一个回合。
 func (g *room) startGame() {
 	// 牌桌战报从起手发牌开始，入席和选将仍保存在对局步骤中。
-	g.Log = nil
+	g.Log, g.LogOffset, g.PrivateLog = nil, 0, nil
 	g.Deck = nil
 	g.PublicDiscards = nil
 	g.PublicPasses = nil
@@ -820,6 +824,12 @@ func normalizeRoom(g *room) {
 		g.Exiled[i].Card = g.Exiled[i].Card.physical()
 	}
 	if g.Version == roomVersion {
+		if spec := g.Prompt; spec != nil && spec.Amount == 0 && (spec.Key == "yongsi" || spec.Key == "hand-discard") {
+			spec.Amount = spec.MaxCards
+			if !g.isComputer(spec.Seat) {
+				spec.MinCards = 1
+			}
+		}
 		// 旧存档的国色和断粮只保存了实体牌，花色可区分当时使用的锦囊。
 		for i := range g.seatCount() {
 			g.Players[i].migrateHuashenSkills()
@@ -833,6 +843,11 @@ func normalizeRoom(g *room) {
 				} else if (c.suit() == spade || c.suit() == club) && (isBasicKind(c.Kind) || isEquipKind(c.Kind)) {
 					c.DelayedAs = "supply_shortage"
 				}
+			}
+		}
+		if g.Pending && g.PendingKind == promptKind && g.Prompt != nil {
+			if updated := g.refreshHuashenPrompt(g.Prompt); updated != g.Prompt {
+				g.Prompt, g.PendingDeclared = updated, updated.Key
 			}
 		}
 		if g.ThreeVThree != nil && g.OwnerID == 0 {
@@ -1185,7 +1200,7 @@ func (g *room) apply(seat int, action move) error {
 		g.ResumeDiscard = nil
 		if g.alive(g.Turn) {
 			if err = g.endTurn(g.Turn, ids); err != nil {
-				err = g.endTurn(g.Turn, g.autoDiscardIDs(g.Turn))
+				err = g.endTurn(g.Turn, nil)
 			}
 		}
 	}
@@ -1355,6 +1370,10 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 	if played.Kind == "analeptic" {
 		if reason := g.wineBlockReason(seat); reason != "" && !(played.ConvertedBy == "sp_zhujiu" && reason == "本回合已使用过酒") {
 			return requestError{http.StatusConflict, reason}
+		}
+		// 旧存档的目标调整可能包含其他角色，恢复时仍按酒的固定目标结算。
+		if action.adjustedTargets != nil {
+			action.adjustedTargets = []int{seat}
 		}
 	}
 	if g.ThreeVThree != nil && action.Direction != "" && action.Direction != "clockwise" && action.Direction != "counterclockwise" {
@@ -1627,11 +1646,8 @@ func (g *room) playEffectiveCard(seat int, action move, played card, payment []c
 		}
 	case played.Kind == "analeptic":
 		discardPayment()
-		for _, receiver := range actualTargets {
-			p := &g.Players[receiver]
-			p.Drunk = true
-			g.record(g.battleLogName(receiver) + " 使用了酒，本回合下一张杀伤害 +1")
-		}
+		self.Drunk = true
+		g.record(g.battleLogName(seat) + " 使用了酒，本回合下一张杀伤害 +1")
 		g.offerSPJinglei()
 	case played.Kind == "iron_chain":
 		g.onTrickUsed(source, played.Kind)
@@ -1943,7 +1959,7 @@ func (g *room) playableAs(seat int, c card) string {
 			}
 		}
 	case "dying":
-		if c.Kind == "peach" || c.Kind == "analeptic" {
+		if c.Kind == "peach" || c.Kind == "analeptic" && g.PendingAim == seat {
 			return c.Kind
 		}
 		if g.hasSkill(seat, "jijiu") && g.Turn != seat && g.isRed(seat, c) {
@@ -2356,6 +2372,15 @@ func pileCards(list []card) []pileCardView {
 	return out
 }
 
+func (g *room) gongxinHand(seat int) []pileCardView {
+	hand := g.Players[seat].Hand
+	shown := pileCards(hand)
+	for i, c := range hand {
+		shown[i].Suit = g.effectiveSuit(seat, c)
+	}
+	return shown
+}
+
 func (g *room) showHeroPiles(seat int, view *seatView) {
 	p := &g.Players[seat]
 	view.FieldCards, view.BuquCards, view.ShuCards = pileCards(p.Fields), pileCards(p.Buqu), pileCards(p.Shu)
@@ -2445,6 +2470,8 @@ func (g *room) view(seat int) *roomView {
 	canAct := !paused || g.canPlayWhilePaused(seat)
 	yourTurn := g.Phase == playing && g.Turn == seat && !g.Pending && canAct
 	responding := g.Pending && g.PendingTarget == seat && canAct
+	nullify := g.Pending && g.PendingKind == "nullify"
+	privateWait := nullify && !responding
 	v := &roomView{
 		Code: g.Code, Revision: g.Revision, Phase: g.Phase, MatchID: g.MatchID, Solo: g.Solo, TwoVTwo: g.TwoVTwo, You: public(self, true),
 		IsHost: self.ID == g.ownerID(), SeatCount: g.seatCount(),
@@ -2459,9 +2486,13 @@ func (g *room) view(seat int) *roomView {
 		GracePool: pileCards(g.GracePool),
 		SkipPlay:  g.Phase == playing && g.Turn == seat && self.SkipPlay,
 		EarlyPlay: yourTurn && g.DangxianPlay,
-		DeckCount: len(g.Deck), DiscardCount: len(g.Discard), Surrendered: g.Surrendered, Closed: g.Closed, Log: g.Log,
+		DeckCount: len(g.Deck), DiscardCount: len(g.Discard), Surrendered: g.Surrendered, Closed: g.Closed, Log: g.battleLogFor(seat),
 		DebugEnabled: g.DebugEnabled, DebugPausedAt: g.DebugPausedAt, DebugEnded: g.DebugEnded,
 		ActionDelayMS: g.actionDelayMS(),
+	}
+	if privateWait {
+		v.PendingKind = ""
+		v.PendingSourceSeat, v.PendingTargetSeat, v.PendingAimSeat = -1, -1, -1
 	}
 	if canAct {
 		v.Skills = g.skillActions(seat)
@@ -2474,28 +2505,21 @@ func (g *room) view(seat int) *roomView {
 				v.You.Incarnations = append(v.You.Incarnations, incarnationView{Role: c.Role, Skills: []skillInfo{skillCatalog[c.Skill]}, Choice: choice})
 			}
 		}
-		for _, roleID := range self.Incarnations {
-			incarnation := incarnationView{Role: roleID}
-			if role := roleByID(roleID); role != nil {
-				incarnation.Skills = slices.DeleteFunc(slices.Clone(role.Skills), func(skill skillInfo) bool {
-					return incarnationExcluded[skill.ID]
-				})
-			}
-			v.You.Incarnations = append(v.You.Incarnations, incarnation)
-		}
 		v.You.Skills = g.currentHeroSkills(seat)
 	}
 	if v.IsHost && g.DebugEnabled && g.Phase == playing {
 		// 仅房主可挑选剩余牌，按牌 ID 排序以免显示真实牌堆顺序。
 		v.DebugCards = pileCards(g.Deck)
 		slices.SortFunc(v.DebugCards, func(a, b pileCardView) int { return a.ID - b.ID })
-		v.DebugCanStep = paused && g.Pending && g.aiSeat() >= 0
+		v.DebugCanStep = g.canStepAIResponse()
 	}
 	if g.canAutoPassResponse() {
-		wait := int64(0)
-		v.AIWaitMS = &wait
 		v.AutoPass = responding
-	} else if g.timedAISeat() >= 0 {
+		if !nullify {
+			wait := int64(0)
+			v.AIWaitMS = &wait
+		}
+	} else if !nullify && g.timedAISeat() >= 0 {
 		wait := max(0, g.AINextAt-time.Now().UnixMilli())
 		v.AIWaitMS = &wait
 	}
@@ -2522,7 +2546,7 @@ func (g *room) view(seat int) *roomView {
 		sv := seatView{Seat: i, Name: p.Name, Ready: p.Role != "", HandCount: len(p.Hand), Dead: p.Dead,
 			IsYou: i == seat, IsAlly: i != seat && g.sameTeam(i, seat), Bot: p.ID == computerID, Rematch: p.Rematch,
 			Owner:  p.ID != 0 && p.ID == g.ownerID(),
-			InTurn: g.Phase == playing && g.Turn == i, Responding: g.Pending && g.PendingTarget == i,
+			InTurn: g.Phase == playing && g.Turn == i, Responding: g.Pending && g.PendingTarget == i && !nullify,
 		}
 		if g.canSeeSeatRole(seat, i) {
 			sv.Role, sv.HP, sv.MaxHP, sv.Skin = p.Role, p.HP, p.MaxHP, p.Skin
@@ -2531,7 +2555,7 @@ func (g *room) view(seat int) *roomView {
 			sv.Fields, sv.Buqu = len(p.Fields), len(p.Buqu)
 			g.showHeroPiles(i, &sv)
 			if onTable {
-				sv.IncarnationCount = len(p.Incarnations) + len(p.IncarnationSkills)
+				sv.IncarnationCount = len(p.IncarnationSkills)
 				if i == seat {
 					sv.Skills = v.You.Skills
 				} else {
@@ -2573,6 +2597,11 @@ func (g *room) view(seat int) *roomView {
 	}
 	// 1v1 对外用 0 表示本方、1 表示对手；组队模式使用绝对座次。
 	for _, event := range g.CombatEvents {
+		// 旧房间存档可能仍有署名的无懈放弃记录。
+		if (event.Type == "pass" || event.Type == "auto-pass") &&
+			(event.Against == "nullify" || event.Detail == "放弃使用无懈可击") {
+			continue
+		}
 		if !teamBattle {
 			if event.Source >= 0 {
 				event.Source ^= seat
@@ -2587,7 +2616,7 @@ func (g *room) view(seat int) *roomView {
 		}
 		v.CombatEvents = append(v.CombatEvents, event)
 	}
-	if g.Pending {
+	if g.Pending && !privateWait {
 		v.PendingDeclared, v.PendingDamage = g.PendingDeclared, g.PendingDamage
 		v.PendingSourceSeat, v.PendingTargetSeat, v.PendingAimSeat = g.PendingSource, g.PendingTarget, g.PendingAim
 		v.ExiledCount = len(g.Exiled)
@@ -2640,10 +2669,7 @@ func (g *room) view(seat int) *roomView {
 				v.PendingTargets = g.chaosTargets(seat)
 			}
 			if g.PendingKind == "gongxin" {
-				v.RevealedHand = pileCards(g.Players[g.PendingAim].Hand)
-				for i, c := range g.Players[g.PendingAim].Hand {
-					v.RevealedHand[i].Suit = g.effectiveSuit(g.PendingAim, c)
-				}
+				v.RevealedHand = g.gongxinHand(g.PendingAim)
 			}
 			for _, equipped := range self.equipment() {
 				if g.canRespondWithEquipment(seat, equipped) {

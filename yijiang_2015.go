@@ -93,7 +93,7 @@ func (g *room) yijiang2015Actions(seat int, actions []skillAction) []skillAction
 		}
 	}
 	if g.Pending {
-		if g.hasSkill(seat, "shifei") && (g.PendingKind == "strike" || g.PendingKind == "archery") && !g.PendingArmorTried {
+		if (g.PendingKind == "strike" || g.PendingKind == "archery") && !g.PendingShifeiUsed && g.hasSkill(seat, "shifei") {
 			actions = append(actions, actionFor("shifei", "", 0, ""))
 		}
 		return actions
@@ -244,8 +244,8 @@ func (g *room) yijiang2015Active(seat, target int, id string, selected []card) {
 			g.askPrompt(promptSpec{Key: id, Name: "怀异", Text: "选择要弃置的一种颜色", Seat: seat, Source: seat, Options: options})
 		}
 	case "shifei":
+		g.PendingShifeiUsed = true
 		saved := g.currentSpec()
-		g.PendingArmorTried = true
 		g.draw(g.Turn, 1)
 		targets := g.sanyaoTargets("hand")
 		if len(targets) == 1 && targets[0] == g.Turn {

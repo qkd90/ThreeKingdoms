@@ -20,6 +20,19 @@ func (g *room) canPlayWhilePaused(seat int) bool {
 		g.Players[seat].ID == g.ownerID() && g.alive(seat)
 }
 
+func (g *room) canStepAIResponse() bool {
+	if g.Phase != playing || g.DebugPausedAt == 0 || !g.Pending {
+		return false
+	}
+	// 联机暂停时也隐藏无懈询问对象，避免用单步按钮判断它是否属于电脑。
+	if g.PendingKind == "nullify" && slices.ContainsFunc(g.Players[:], func(p player) bool {
+		return p.ID > 0 && p.ID != g.ownerID()
+	}) {
+		return false
+	}
+	return g.aiSeat() >= 0
+}
+
 func (s *server) debugHeroes(w http.ResponseWriter, r *http.Request, account user) error {
 	ctx := r.Context()
 	game, seat, err := findMembership(ctx, s.db, account)
@@ -127,7 +140,7 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 		g.record(fmt.Sprintf("房主给 %s 发了 %d 张调试用牌", target.battleLogName(), len(dealt)))
 		g.recordCombat(combatEvent{Type: "deal", Source: -1, Target: action.Target, Count: len(dealt)})
 	case "debug-step-response":
-		if g.Phase != playing || g.DebugPausedAt == 0 || !g.Pending || g.aiSeat() < 0 {
+		if !g.canStepAIResponse() {
 			return requestError{http.StatusConflict, "当前没有可以单步处理的电脑响应"}
 		}
 		return g.stepAI(g.PendingTarget, difficulty)
@@ -172,11 +185,14 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 			SlashPlayed: p.SlashPlayed, DealtDamage: p.DealtDamage, SkipDraw: p.SkipDraw, SkipPlay: p.SkipPlay,
 			SkipDiscard: p.SkipDiscard, YijueTurn: p.YijueTurn, TiejiTurn: p.TiejiTurn}
 		delete(g.PublicPasses, seat)
-		if g.hasSkill(seat, "huashen") {
+		switch {
+		case g.hasSkill(seat, "huashen"):
 			g.drawHuashenSkills(seat, 2)
-			if spec := g.huashenChoice(seat, "换将后"); spec != nil {
-				g.askPrompt(*spec)
-			}
+		case g.hasSkill(seat, "huashen_jie"):
+			g.drawHuashenSkills(seat, 3)
+		}
+		if spec := g.huashenChoice(seat, "换将后"); spec != nil {
+			g.askPrompt(*spec)
 		}
 		g.record(fmt.Sprintf("%s 将自己的武将更换为 %s", previousName, role.Name))
 	default:

@@ -296,6 +296,10 @@ func jieAlignRegisterLongdan() {
 				return ""
 			}
 			return "slash"
+		case "dying":
+			if c.Kind == "analeptic" {
+				return "peach"
+			}
 		}
 		return ""
 	})
@@ -413,9 +417,9 @@ func jieAlignRegisterLongdan() {
 			return nil
 		},
 	})
-	// 濒死时把酒当桃：自己濒死可用酒自救本是既有规则，这里让酒对任何濒死角色都按桃结算。
+	// 判断是否开启救援时，濒死响应还未建立。
 	packOnCanSave(func(g *room, seat, dying int) bool {
-		if !g.hasSkill(seat, "longdan_jie") || !g.Pending || g.PendingKind != "dying" {
+		if seat == dying || !g.hasSkill(seat, "longdan_jie") {
 			return false
 		}
 		return slices.ContainsFunc(g.Players[seat].Hand, func(c card) bool { return c.Kind == "analeptic" })

@@ -243,7 +243,7 @@ func (g *room) offerQiaoshuoTargets(seat int, action move, c card, payment []car
 			switch c.Kind {
 			case "peach":
 				return g.Players[target].HP < g.Players[target].MaxHP
-			case "ex_nihilo", "analeptic":
+			case "ex_nihilo":
 				return true
 			case "snatch":
 				return target != seat && !g.hasSkill(target, "qianxun") && g.areaCardCount(target) > 0
