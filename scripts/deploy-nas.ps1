@@ -14,7 +14,9 @@ $nasHostDir = '/tmp/zfsv3/sata15/15768909468/data/docker'
 $composeRelativePath = 'jiangguan-duel/docker-compose.yml'
 $nasCompose = Join-Path $nasDocker $composeRelativePath
 $nasComposeFile = "$nasFileDir/$composeRelativePath"
-$dist = Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'
+$root = Split-Path -Parent $PSScriptRoot
+$dist = Join-Path $root 'dist'
+$versionSource = Join-Path $root 'cmd\package-image\main.go'
 $windowsTar = Join-Path $env:SystemRoot 'System32\tar.exe'
 
 if (-not $ZspaceCli) {
@@ -148,6 +150,7 @@ try {
     }
     $imageId = "sha256:$($Matches[1])"
     $nasArchive = Join-Path $nasDocker $archive.Name
+    $remoteArchive = "$nasFileDir/$($archive.Name)"
     $hostArchive = "$nasHostDir/$($archive.Name)"
 
     $originalCompose = [IO.File]::ReadAllText($nasCompose)
@@ -191,36 +194,99 @@ try {
     $fromDist = $archive.DirectoryName -ieq $dist
     if ($fromDist) {
         $localHash = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash
-        if (-not (Test-Path -LiteralPath $nasArchive -PathType Leaf)) {
-            $upload = "$nasArchive.uploading"
-            Copy-Item -LiteralPath $archive.FullName -Destination $upload -Force
-            if ((Get-FileHash -LiteralPath $upload -Algorithm SHA256).Hash -cne $localHash) {
-                throw "挂载盘副本校验失败 $upload"
-            }
-            Move-Item -LiteralPath $upload -Destination $nasArchive
+        $existingArchive = Invoke-Zspace ls $nasFileDir | Where-Object name -CEQ $archive.Name | Select-Object -First 1
+        $mountedHash = if ($existingArchive -and [int64]$existingArchive.size -eq $archive.Length) {
+            (Get-FileHash -LiteralPath $nasArchive -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
         }
-        if ((Get-FileHash -LiteralPath $nasArchive -Algorithm SHA256).Hash -cne $localHash) {
-            throw "挂载盘上已有内容不同的同名镜像包 $nasArchive"
+        if ($mountedHash -cne $localHash) {
+            $suffix = [Guid]::NewGuid().ToString('N')
+            $uploadName = "$($archive.Name).$suffix.uploading"
+            $backupName = "$($archive.Name).$suffix.previous"
+            $upload = Join-Path ([IO.Path]::GetTempPath()) $uploadName
+            $remoteUpload = "$nasFileDir/$uploadName"
+            $remoteBackup = "$nasFileDir/$backupName"
+            $hasBackup = $false
+            $published = $false
+            try {
+                Write-Host "==> 上传极空间镜像包 $($archive.Name)"
+                Copy-Item -LiteralPath $archive.FullName -Destination $upload -Force
+                # Windows 版 CLI 会把传入的本地路径用作上传名称，传文件名以保留临时包名。
+                Push-Location (Split-Path -Parent $upload)
+                try {
+                    Invoke-Zspace up $uploadName $nasFileDir --yes | Out-Null
+                } finally {
+                    Pop-Location
+                }
+                $uploaded = Invoke-Zspace info $remoteUpload
+                if (-not $uploaded -or [int64]$uploaded.size -ne $archive.Length) {
+                    throw "极空间上的临时镜像包校验失败 $remoteUpload"
+                }
+                # 由极空间切换归档名称，避免 Windows 挂载盘的目录缓存参与覆盖。
+                if ($existingArchive) {
+                    Write-Host "==> 覆盖挂载盘上的同名镜像包 $nasArchive"
+                    Invoke-Zspace rename $remoteArchive $backupName --yes | Out-Null
+                    $hasBackup = $true
+                }
+                Invoke-Zspace rename $remoteUpload $archive.Name --yes | Out-Null
+                $published = $true
+            } catch {
+                $archiveError = $_
+                if ($hasBackup) {
+                    try {
+                        Invoke-Zspace rename $remoteBackup $archive.Name --yes | Out-Null
+                    } catch {
+                        Write-Warning "恢复原镜像包失败，备份路径 $remoteBackup $($_.Exception.Message)"
+                    }
+                }
+                throw $archiveError
+            } finally {
+                Remove-Item -LiteralPath $upload -Force -ErrorAction SilentlyContinue
+                if (-not $published) {
+                    try { Invoke-Zspace rm $remoteUpload --yes 2>$null | Out-Null } catch { Write-Verbose $_.Exception.Message }
+                }
+            }
+            if ($hasBackup) { Invoke-Zspace rm $remoteBackup --yes | Out-Null }
         }
     }
 
     $imagesOnNas = @(Get-NasDocker images)
-    $imageOnNas = $imagesOnNas | Where-Object { $_.RepoTags -ccontains $image }
-    if ($imageOnNas -and $imageOnNas.Id -cne $imageId) { throw "极空间上已有内容不同的同名镜像 $image" }
-    if ($fromDist -or -not $imageOnNas) {
-        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $imageOnNas = $imagesOnNas | Where-Object { $_.RepoTags -ccontains $image } | Select-Object -First 1
+    $needsImageLoad = -not $imageOnNas -or $imageOnNas.Id -cne $imageId
+    $replacedImage = if ($needsImageLoad -and $imageOnNas) { $imageOnNas } else { $null }
+    if ($replacedImage) { Write-Host "==> 同名镜像内容不同，覆盖 $image" }
+    if ($fromDist -or $needsImageLoad) {
+        $expectedHash = if ($fromDist) { $localHash } else {
+            (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash
+        }
+        $verified = $false
+        $deadline = [DateTime]::UtcNow.AddSeconds(90)
         do {
-            try { $remoteFile = Invoke-Zspace info "$nasFileDir/$($archive.Name)" 2>$null } catch { $remoteFile = $null }
-            if ($remoteFile.size -eq $archive.Length) { break }
+            try { $remoteFile = Invoke-Zspace info $remoteArchive 2>$null } catch { $remoteFile = $null }
+            if ($remoteFile -and [int64]$remoteFile.size -eq [int64]$archive.Length) {
+                $verified = $true
+                break
+            }
             Start-Sleep -Seconds 2
         } while ([DateTime]::UtcNow -lt $deadline)
-        if ($remoteFile.size -ne $archive.Length) { throw "极空间未收到完整镜像包 $nasArchive" }
+        if (-not $verified) {
+            # 极空间文件信息可能晚于挂载盘刷新，下载后按内容哈希复核，避免误报缺包。
+            $checkFile = [IO.Path]::GetTempFileName()
+            try {
+                Invoke-Zspace down $remoteArchive $checkFile | Out-Null
+                $verified = (Get-FileHash -LiteralPath $checkFile -Algorithm SHA256).Hash -ceq $expectedHash
+            } catch {
+                $verified = $false
+            } finally {
+                Remove-Item -LiteralPath $checkFile -ErrorAction SilentlyContinue
+            }
+        }
+        if (-not $verified) { throw "极空间镜像包校验失败 $nasArchive（远端信息未及时同步，且哈希复核未通过）" }
     }
-    if (-not $imageOnNas) {
+    if ($needsImageLoad) {
         Write-Host "==> 导入极空间镜像 $image"
         Invoke-Zspace docker load $hostArchive --yes | Out-Null
-        $imageOnNas = Get-NasDocker images | Where-Object { $_.RepoTags -ccontains $image }
-        if ($imageOnNas.Id -cne $imageId) { throw "镜像导入后校验失败 $image" }
+        $imageOnNas = Get-NasDocker images | Where-Object { $_.RepoTags -ccontains $image } | Select-Object -First 1
+        if (-not $imageOnNas -or $imageOnNas.Id -cne $imageId) { throw "镜像导入后校验失败 $image" }
     }
 
     $composeChanged = $newCompose -cne $originalCompose
@@ -233,11 +299,14 @@ try {
         $running = Wait-NasContainer $imageId $containerName
     } catch {
         $deploymentError = $_
-        if ($composeChanged) {
+        if ($composeChanged -or $replacedImage) {
             try {
-                Set-NasCompose $originalCompose
-                $rollbackImage = $imagesOnNas | Where-Object { $_.RepoTags -ccontains $previousImage }
+                if ($composeChanged) { Set-NasCompose $originalCompose }
+                $rollbackImage = $imagesOnNas | Where-Object { $_.RepoTags -ccontains $previousImage } | Select-Object -First 1
                 if (-not $rollbackImage) { throw "找不到原镜像 $previousImage" }
+                if ($replacedImage -and $previousImage -ceq $image) {
+                    Invoke-Zspace docker tag $rollbackImage.Id $previousImage --yes | Out-Null
+                }
                 $rollbackContainer = Get-NasDocker ps | Where-Object $gameService | Where-Object { $_.Names -ccontains "/$previousContainerName" }
                 if ($rollbackContainer.ImageID -cne $rollbackImage.Id) {
                     Invoke-Zspace docker compose rebuild $projectId --yes | Out-Null
@@ -260,14 +329,44 @@ try {
     $version = [version]($image -replace '^jiangguan:v', '')
     $oldImages = Get-NasDocker images | Where-Object {
         $tags = @($_.RepoTags)
-        $olderTags = @($tags | Where-Object {
+        $namedTags = @($tags | Where-Object { $_ -and $_ -cne '<none>:<none>' })
+        $olderTags = @($namedTags | Where-Object {
             $_ -cmatch '^jiangguan(?:-duel)?:v?(\d+\.\d+(?:\.\d+)?)$' -and [version]$Matches[1] -lt $version
         })
-        $_.Id -cne $imageId -and $_.Id -notin $inUse -and $olderTags.Count -gt 0 -and $olderTags.Count -eq $tags.Count
+        $onlyOlderTags = $olderTags.Count -gt 0 -and $olderTags.Count -eq $namedTags.Count
+        $replacedUnused = $replacedImage -and $_.Id -ceq $replacedImage.Id -and ($namedTags.Count -eq 0 -or $onlyOlderTags)
+        $_.Id -cne $imageId -and $_.Id -notin $inUse -and ($onlyOlderTags -or $replacedUnused)
     }
     foreach ($old in $oldImages) { Invoke-Zspace docker rmi $old.Id --yes | Out-Null }
 
+    Write-Host '==> 清理挂载目录中的旧版镜像包'
+    $oldArchives = Get-ChildItem -LiteralPath $nasDocker -Filter 'jiangguan-v*.tar' -File |
+        Where-Object {
+            $_.Name -match '^jiangguan-v(\d+\.\d+)\.tar$' -and [version]$Matches[1] -lt $version
+        }
+    foreach ($oldArchive in $oldArchives) {
+        Remove-Item -LiteralPath $oldArchive.FullName -Force
+        Write-Host "    已删除 $($oldArchive.Name)"
+    }
+
     if ($fromDist) { Remove-Item -LiteralPath $archive.FullName }
+
+    $source = [IO.File]::ReadAllText($versionSource)
+    $versionLine = [regex]'(?m)^(?<prefix>[ \t]*version[ \t]*=[ \t]*")v(?<number>\d+\.\d+)(?="[ \t]*\r?$)'
+    $sourceVersion = $versionLine.Match($source)
+    if (-not $sourceVersion.Success) { throw "无法从 $versionSource 读取打包版本" }
+    if ([version]$sourceVersion.Groups['number'].Value -le $version) {
+        $nextVersion = "v$($version.Major).$($version.Minor + 1)"
+        $updatedSource = $versionLine.Replace($source, ('${prefix}' + $nextVersion), 1)
+        $pendingSource = "$versionSource.$PID.tmp"
+        try {
+            [IO.File]::WriteAllText($pendingSource, $updatedSource)
+            [IO.File]::Replace($pendingSource, $versionSource, [NullString]::Value)
+        } finally {
+            Remove-Item -LiteralPath $pendingSource -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "==> 下次打包版本 $nextVersion"
+    }
     Write-Host "==> 容器 $containerName 已使用 $image，状态 $($running.Status)"
 } finally {
     if ($locked) { $lock.ReleaseMutex() }

@@ -233,29 +233,53 @@ body {
   max-height: none;
 }
 
+/* 选将：其他席位排在上排，自己的席位在右下，面板占满剩余高度并可内部滚动。 */
 .table-landscape .choose-stage {
-  --draft-width: clamp(54px, calc(var(--table-space-height) * .16), 74px);
-  gap: 3px 6px; padding: 4px var(--table-gutter);
+  --draft-width: clamp(58px, calc(var(--table-space-height) * .19), 88px);
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 3px 6px; padding: 3px var(--table-gutter);
 }
-.table-landscape .draft-seat { padding: 2px; gap: 1px; line-height: 1.2; }
+.table-landscape .choose-seats {
+  grid-area: 1 / 1 / 2 / -1;
+  display: flex; justify-content: center; align-items: stretch; gap: 5px; width: 100%; min-width: 0;
+}
+.table-landscape .choose-self { grid-area: 2 / 2; align-self: end; }
+.table-landscape .choose-pick {
+  grid-area: 2 / 1; gap: 3px; align-content: start;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.table-landscape .draft-seat { padding: 2px; gap: 1px; line-height: 1.15; }
 .table-landscape .draft-seat-card { aspect-ratio: 2 / 1; }
 .table-landscape .draft-seat-seal { width: 29%; min-width: 16px; margin-top: -8px; font-size: 13px; }
+.table-landscape .draft-seat-name { font-size: 11px; }
 .table-landscape .draft-seat-index { font-size: 9px; }
-.table-landscape .choose-dock { gap: 5px; padding: 6px 8px; }
-.table-landscape .choose-pick { gap: 4px; }
-.table-landscape .choose-variants { padding: 3px 8px; }
-.table-landscape .choose-head h2 { font-size: 17px; }
-.table-landscape .choose-footer { padding-top: 4px; }
-.table-landscape .choose-footer .pill-gold { min-height: 30px; padding: 2px 12px; }
+.table-landscape .choose-dock { gap: 4px; padding: 5px 8px; }
+.table-landscape .choose-head { flex-wrap: nowrap; gap: 2px 8px; }
+.table-landscape .choose-head h2 { font-size: 15px; white-space: nowrap; }
+.table-landscape .choose-count { font-size: 11px; white-space: nowrap; }
+.table-landscape .choose-seating {
+  flex: 1 1 0; min-width: 0; font-size: 10px; line-height: 1.2; text-align: end;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.table-landscape .choose-footer { gap: 3px 8px; padding-top: 3px; }
+.table-landscape .choose-footer .pill-gold { min-height: 28px; padding: 2px 10px; }
+.table-landscape #choose-status { font-size: 11px; }
+.table-landscape .choose-variants { gap: 2px 8px; padding: 3px 8px; }
+.table-landscape .choose-variants h3 { font-size: 11px; }
+.table-landscape .choose-variants .pill { min-height: 26px; padding: 2px 8px; font-size: 12px; }
 .table-landscape .role-grid {
-  grid-template-columns: repeat(var(--candidate-count, 7), minmax(0, clamp(44px, calc(var(--table-space-height) * .18), 77px)));
-  gap: 5px;
+  --role-card-width: clamp(44px, min(calc((100% - (var(--candidate-count, 7) - 1) * 4px) / var(--candidate-count, 7)),
+    calc(var(--table-space-height) * .165)), 77px);
+  grid-template-columns: repeat(var(--candidate-count, 7), minmax(0, var(--role-card-width)));
+  gap: 4px;
 }
 .table-landscape :is(.role-kingdom, .role-hp) { inset-block-start: 2px; padding: 0 2px; }
 .table-landscape .role-kingdom { inset-inline-start: 2px; }
 .table-landscape .role-hp { inset-inline-end: 2px; }
-.table-landscape .role-name { padding-inline: 1px; font-size: 12px; }
-.table-landscape .choose-details { max-height: 40px; padding: 3px 6px; font-size: 12px; }
+.table-landscape .role-name { padding: 6px 1px 2px; font-size: 11px; }
+.table-landscape .choose-details { max-height: 34px; padding: 2px 6px; font-size: 11px; line-height: 1.35; }
 
 .table-landscape .result-card { gap: 5px; padding: 12px 24px; }
 .table-landscape .result-card h2 { font-size: 36px; }

@@ -187,6 +187,51 @@ func init() {
 	}})
 }
 
+func (g *room) longdanResponseActions(seat int) []skillAction {
+	if g.isComputer(seat) {
+		return nil
+	}
+	id := ""
+	if g.hasSkill(seat, "longdan") {
+		id = "longdan"
+	} else if g.hasSkill(seat, "longdan_jie") {
+		id = "longdan_jie"
+	}
+	if id == "" {
+		return nil
+	}
+	choice := ""
+	matches := func(card) bool { return false }
+	switch g.PendingKind {
+	case "strike", "archery":
+		choice = "jink"
+		matches = func(c card) bool { return isSlashKind(c.Kind) }
+	case "savage", "duel", "luanwu", "tiaoxin", "collateral", "blade":
+		choice = "slash"
+		matches = func(c card) bool { return c.Kind == "jink" }
+	default:
+		return nil
+	}
+	allowed := skillCardIDs(g.Players[seat].Hand, func(c card) bool {
+		return matches(c) && g.playableAs(seat, c) == choice
+	})
+	if len(allowed) == 0 {
+		return nil
+	}
+	action := actionFor(id, choice, 1, "")
+	action.AllowedCards = allowed
+	if choice == "jink" {
+		action.Name = "龙胆·杀当闪"
+	} else {
+		action.Name = "龙胆·闪当杀"
+	}
+	if g.PendingKind == "luanwu" {
+		action.Aim = "eligible"
+		action.EligibleTargets = g.chaosTargets(seat)
+	}
+	return []skillAction{action}
+}
+
 func (g *room) skillActions(seat int) []skillAction {
 	actions := make([]skillAction, 0)
 	if g.Phase != playing {
@@ -210,6 +255,7 @@ func (g *room) skillActions(seat int) []skillAction {
 			actions = g.yijiang2015Actions(seat, actions)
 			actions = g.yijiang2016Actions(seat, actions)
 			actions = append(actions, g.packActions(seat, "respond")...)
+			actions = append(actions, g.longdanResponseActions(seat)...)
 			switch g.PendingKind {
 			case "double-sword-invoke":
 				return []skillAction{actionFor("double_sword", "", 0, "")}
@@ -1024,7 +1070,18 @@ func (g *room) validSkillCards(seat int, action skillAction, ids []int) ([]card,
 		case "wusheng":
 			valid = g.isRed(seat, c)
 		case "longdan":
-			valid = c.Kind == "jink"
+			if action.Choice == "jink" {
+				valid = isSlashKind(c.Kind)
+			} else {
+				valid = c.Kind == "jink"
+			}
+		case "longdan_jie":
+			switch action.Choice {
+			case "jink":
+				valid = isSlashKind(c.Kind)
+			case "slash":
+				valid = c.Kind == "jink"
+			}
 		case "fanjian":
 			valid = g.effectiveSuit(seat, c) == action.Choice
 		}
@@ -1091,6 +1148,18 @@ func (g *room) useSkill(seat int, action move) error {
 		return requestError{http.StatusConflict, "当前不能发动此技能"}
 	}
 	id, choice := selectedAction.ID, selectedAction.Choice
+	if g.Pending && (id == "longdan" || id == "longdan_jie") {
+		selected, valid := g.validSkillCards(seat, *selectedAction, action.CardIDs)
+		if !valid {
+			return requestError{http.StatusBadRequest, "所选牌不符合技能要求"}
+		}
+		if g.PendingKind == "luanwu" && !slices.Contains(selectedAction.EligibleTargets, action.Target) {
+			return requestError{http.StatusBadRequest, "请选择合法的杀目标"}
+		}
+		action.Action = "play"
+		action.CardID = selected[0].ID
+		return g.applyPending(seat, action)
+	}
 	if skill := packSkills[id]; skill != nil && skill.Use != nil {
 		return g.usePackSkill(seat, skill, action, *selectedAction)
 	}

@@ -2132,10 +2132,20 @@ function renderTable(discardPrompt) {
     note = skillCards.size ? `${instruction}，本次已选 ${skillCards.size} 张。` : `${instruction}，可分次确认。`;
   } else if (responding) {
     title = responseTitle ?? "完成响应";
+    if (["strike", "archery"].includes(room.pendingKind)) title = "需要打出【闪】";
+    else if (["savage", "duel"].includes(room.pendingKind)) title = "需要打出【杀】";
     const hasResponse = room.hand.some((card) => card.playable) || room.responseEquipment?.length || room.skills?.length;
+    const longdan = room.skills?.find((skill) => ["longdan", "longdan_jie"].includes(skill.id));
     if (room.canQuestion) note = "选择质疑翻牌，或让声明生效。";
     else {
       note = hasResponse ? "选择可用的响应牌或技能，也可以直接结算。" : "没有可用响应，请直接结算。";
+      if (["strike", "archery"].includes(room.pendingKind)) {
+        note = longdan?.choice === "jink"
+          ? "打出【闪】，或发动「龙胆」将一张【杀】当【闪】；也可以承受伤害。"
+          : hasResponse ? "请选择可用的响应，或承受伤害。" : "没有可用响应，请承受伤害。";
+      } else if (["savage", "duel"].includes(room.pendingKind) && longdan?.choice === "slash") {
+        note = "打出【杀】，或发动「龙胆」将一张【闪】当【杀】；也可以直接结算。";
+      }
       if (room.pendingKind === "prompt") note = room.promptText ?? "请完成选择。";
       if (room.pendingKind === "nullify") {
         const trick = cards.get(room.pendingDeclared)?.name ?? "锦囊";
@@ -2206,6 +2216,14 @@ function renderTable(discardPrompt) {
       : `${selectedSkill.text} 已选择 ${skillCards.size}/${selectedSkill.max || selectedSkill.cards} 张`;
   }
   $("turn-title").textContent = title;
+  const showResponsePrompt = responding && !playingEffects() && !room.autoPass && !activeAutoPass;
+  const responsePrompt = $("response-prompt");
+  responsePrompt.hidden = !showResponsePrompt;
+  responsePrompt.replaceChildren();
+  if (showResponsePrompt) {
+    responsePrompt.append(element("strong", "response-prompt-title", title));
+    if (note) responsePrompt.append(element("span", "response-prompt-note", note));
+  }
   const automaticRescue = activeAutoPass?.against === "dying";
   const dyingSeat = automaticRescue ? seatOf(activeAutoPass.target)
     : !done && room.pendingKind === "dying" && room.pending ? room.pendingAimSeat : -1;
@@ -2408,11 +2426,11 @@ function renderSkillButtons(available, inActions, locked) {
   const optionScroll = options.scrollLeft;
   const ownSkills = room.you.skills ?? [];
   const activeGroups = new Map();
-  if (!inActions) {
-    for (const skill of available) {
-      if (!activeGroups.has(skill.id)) activeGroups.set(skill.id, []);
-      activeGroups.get(skill.id).push(skill);
-    }
+  const responseRail = (skill) => room.responding && ["longdan", "longdan_jie"].includes(skill.id);
+  for (const skill of available) {
+    if (inActions && !responseRail(skill)) continue;
+    if (!activeGroups.has(skill.id)) activeGroups.set(skill.id, []);
+    activeGroups.get(skill.id).push(skill);
   }
 
   const skillButton = (skill, inline, opensMenu = false) => {
@@ -2480,7 +2498,7 @@ function renderSkillButtons(available, inActions, locked) {
   }
   rail.scrollTop = railScroll;
 
-  const choices = inActions ? available : activeGroups.get(skillMenu) ?? [];
+  const choices = inActions ? available.filter((skill) => !responseRail(skill)) : activeGroups.get(skillMenu) ?? [];
   options.replaceChildren(...choices.map((skill) => skillButton(skill, true)));
   options.hidden = choices.length === 0;
   options.scrollLeft = optionScroll;

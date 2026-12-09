@@ -1,7 +1,7 @@
 services:
   jiangguan:
-    container_name: jiangguan-v2.89
-    image: jiangguan:v2.89
+    container_name: "jiangguan-${JIANGUAN_VERSION:?请运行 scripts/start-docker.ps1}"
+    image: "jiangguan:${JIANGUAN_VERSION:?请运行 scripts/start-docker.ps1}"
     pull_policy: never
     environment:
       COOKIE_SECURE: "${COOKIE_SECURE:-0}"

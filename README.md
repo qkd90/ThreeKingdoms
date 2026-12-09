@@ -10,7 +10,7 @@
 go run ./cmd/package-image
 ```
 
-当前版本打包后生成 `dist/jiangguan-v2.89.tar`，镜像名为 `jiangguan:v2.89`。版本号在 `cmd/package-image/main.go` 的 `version` 常量里，每次改动代码后加 1，并同步仓库里 `compose.yaml` 的 `image` 和 `container_name`。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
+打包后生成 `dist/jiangguan-vX.Y.tar`，对应镜像名为 `jiangguan:vX.Y`。版本号只在 `cmd/package-image/main.go` 的 `version` 常量里维护。不要因每次修改而连续递增版本；需要打包时，当前版本已大于 `dist` 中最新归档版本则保持不变，否则仅调整为最新归档版本加 1。`compose.yaml` 固定通过 `JIANGUAN_VERSION` 引用版本，本地启动脚本会自动读取，无需同步修改 Compose 或启动脚本。新归档生成成功后会替换上一次的同名包，并清理能确认是本项目生成的旧 amd64、arm64 包和只有生成文件的旧归档目录。打包可在 Windows 上直接完成。
 
 ## 极空间 Docker 运行
 
@@ -20,13 +20,15 @@ go run ./cmd/package-image
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 ```
 
-脚本选择 `dist` 和挂载目录中版本号最高的已打包 tar，从包内确认镜像标签，再经 `R:\sata15-15768909468\docker` 导入极空间。容器用 tar 文件名去掉 `.tar` 命名，例如 `jiangguan-v2.89`，并沿用现有 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器及未被使用的旧镜像，完成归档移动。
+脚本选择 `dist` 和挂载目录中版本号最高的 tar。同版本优先使用 `dist`，校验后覆盖挂载目录 `R:\sata15-15768909468\docker` 中内容不同的同名 tar。同名标签对应的镜像 ID 不同时，脚本重新导入并校验新 ID。容器使用 tar 文件名去掉 `.tar` 命名，并沿用 `jiangguang` 项目的 `jiangguang_jiangguan-data` 卷。新容器健康后，脚本清理该项目的旧容器、未被使用的旧镜像以及挂载目录中的更早版本 tar，随后移除已上传的本地归档。
+
+部署成功后，脚本将 `cmd/package-image/main.go` 的版本推进到本次部署版本加 1。例如部署 `v2.90` 后，下次使用 `v2.91` 打包。若当前常量已高于本次部署版本，后续打包继续使用当前常量。
 
 局域网访问地址是 `http://<极空间局域网 IP>:28647`。
 
 ## 手机横屏对战
 
-从极空间打开游戏，进入牌桌后手机一律横屏：浏览器停在竖屏时，页面会自动旋转 90 度，不提供竖屏牌桌。点牌桌顶部的「全屏对战」可进入全屏并锁定横屏，再点「退出全屏」返回。选将时点中央的立绘卡片查看技能，再用面板底部的按钮锁定武将。
+从极空间打开游戏，进入牌桌后手机一律横屏：浏览器停在竖屏时，页面会自动旋转 90 度，不提供竖屏牌桌。点牌桌顶部的「全屏对战」可进入全屏并锁定横屏，再点「退出全屏」返回。选将时点面板里的立绘卡片查看技能，选中的武将有其他版本时，在面板下方点「武将版本」切换，再用面板底部的按钮锁定武将。
 
 对局中，对手排在上排，自己的武将牌在右下角，手牌在左下角，操作按钮紧贴自己的武将牌左侧。点牌面下沿的四格标记可查看武器、防具、+1 坐骑和 −1 坐骑的牌名及效果，需要用自己的装备发动技能或响应时也从这里选牌。手牌可横向滑动，技能栏在自己的立绘旁。[手机横屏操作](wiki/总规则.md#手机横屏)
 
@@ -40,12 +42,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-nas.ps1
 
 ## 从源码运行
 
-在项目根目录执行 `go run ./cmd/jiangguan`，然后访问 `http://localhost:28647`。也可以用 Docker 构建后通过 Compose 启动。
+在项目根目录执行 `go run ./cmd/jiangguan`，然后访问 `http://localhost:28647`。也可以用固定启动脚本读取打包版本，自动构建镜像并通过 Compose 启动：
 
-```sh
-docker build --platform linux/amd64 -t jiangguan:v2.89 .
-docker compose -p jiangguan-duel up -d
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/start-docker.ps1
 ```
+
+脚本把读取到的版本通过 `JIANGUAN_VERSION` 传给 Compose；直接使用 `docker compose` 时需要自行设置这个变量。
 
 | 环境变量 | 作用 | 默认值 |
 | --- | --- | --- |

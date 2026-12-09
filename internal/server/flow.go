@@ -158,7 +158,7 @@ func (g *room) applyPending(seat int, action move) error {
 				convertedBy = "jinjiu"
 			} else if converted.Kind == eff && converted.ConvertedBy != "" {
 				convertedBy = converted.ConvertedBy
-			} else if g.hasSkill(seat, "longdan") && (played.Kind == "slash" || played.Kind == "jink") {
+			} else if g.hasSkill(seat, "longdan") && (isSlashKind(played.Kind) || played.Kind == "jink") {
 				convertedBy = "longdan"
 			} else if eff == "jink" {
 				convertedBy = "qingguo"
