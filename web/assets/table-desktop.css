@@ -1,0 +1,131 @@
+html:not(.table-landscape) .arena {
+  --hand-card-width: clamp(50px, min(10vw, 12.5svh), 96px);
+  --played-width: clamp(42px, min(9vw, 12.5svh), 96px);
+}
+html:not(.table-landscape) .hand { justify-content: safe center; }
+html:not(.table-landscape) .hand .hand-card + .hand-card { margin-inline-start: 2px; }
+html:not(.table-landscape) .turn-actions { justify-self: center; width: min(100%, 720px); min-height: 26px; }
+
+/* 五谷丰登轮到下一席时保留操作区高度，亮牌留在原位。 */
+html:not(.table-landscape) .arena:has(#grace-pool:not(:empty), .grace-flight) .turn-actions {
+  display: flex; min-block-size: 68px; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center;
+}
+html:not(.table-landscape) .arena:has(#grace-pool:not(:empty), .grace-flight) .action-head { flex-basis: 100%; }
+
+@media (min-width: 901px) {
+  html:not(.table-landscape) .arena {
+    --table-gutter: clamp(12px, 2vw, 36px);
+    --rival-width: clamp(86px, min(12vw, 19.5svh), 176px);
+    --your-width: clamp(80px, min(11vw, 17.5svh), 160px);
+  }
+  html:not(.table-landscape) .arena .seats { padding-block-start: clamp(12px, 2svh, 24px); }
+  html:not(.table-landscape) .center-stage { flex-direction: row; gap: 12px; }
+  html:not(.table-landscape) .combat-callout { max-width: min(28%, 320px); }
+  html:not(.table-landscape) .combat-callout:not(:empty) + .played-cards { --callout-space: 0px; }
+  html:not(.table-landscape) .arena:is(.three-v-three, .hulao) .round-badge {
+    position: absolute; inset: 8px var(--table-gutter) auto auto; margin: 0;
+  }
+  html:not(.table-landscape) .arena.three-v-three {
+    --three-seat-width: min(var(--rival-width),
+      calc((100vw - var(--field-log-space) - var(--three-seat-start) - var(--three-seat-end) - 4 * var(--three-seat-gap) - 12px) / 5));
+  }
+  html:not(.table-landscape) .arena.three-v-three .seats {
+    padding-inline-start: calc(var(--three-seat-start) + var(--three-seat-width) + var(--three-seat-gap));
+  }
+  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-1 {
+    position: absolute; grid-area: auto; inset: clamp(82px, 22svh, 210px) auto auto var(--three-seat-start); margin: 0;
+  }
+  html:not(.table-landscape) .arena.three-v-three .grace-pool {
+    --grace-width-budget: calc(100cqw - 2 * (var(--three-seat-width) + var(--three-seat-start) + 8px));
+  }
+}
+@media (min-width: 1101px) {
+  html:not(.table-landscape) .arena.hulao.log-open .seats { padding-inline-end: var(--log-space); }
+  html:not(.table-landscape) .arena.two-v-two .turn-actions {
+    width: min(720px, calc(100% - 2 * (var(--log-space) + var(--rival-width))));
+  }
+  html:not(.table-landscape) .arena.two-v-two .seats :is(.seat-pos-1, .seat-pos-3) {
+    position: absolute; grid-area: auto; top: clamp(112px, 24svh, 228px);
+  }
+  html:not(.table-landscape) .arena.two-v-two .seats .seat-pos-1 { left: var(--table-gutter); }
+  html:not(.table-landscape) .arena.two-v-two .seats .seat-pos-3 { right: var(--log-space); }
+  html:not(.table-landscape) .arena.two-v-two .played-cards.spread {
+    max-width: min(68%, 1080px, max(var(--shown-card-width), calc(100% - 2 * (var(--log-space) + var(--rival-width) + 8px))));
+  }
+  html:not(.table-landscape) .arena.two-v-two .grace-pool {
+    --grace-width-budget: calc(100cqw - 2 * (var(--log-space) + var(--rival-width) + 8px));
+  }
+}
+@media (max-width: 1100px) {
+  html:not(.table-landscape) .arena.log-open { --field-log-space: var(--log-space); }
+  html:not(.table-landscape) .arena-field { padding-inline-end: var(--field-log-space); }
+  html:not(.table-landscape) .arena.three-v-three { --three-seat-end: var(--table-gutter); }
+  html:not(.table-landscape) .arena.two-v-two .arena-field { grid-template-rows: auto auto minmax(0, 1fr); }
+  html:not(.table-landscape) .arena.two-v-two .round-badge {
+    position: relative; inset: auto; grid-area: 1 / 1; justify-self: end;
+    margin: 5px var(--table-gutter) 0; padding: 3px 6px;
+  }
+  html:not(.table-landscape) .arena.two-v-two .round-badge-card { width: 15px; height: 20px; }
+  html:not(.table-landscape) .arena.two-v-two .round-badge-copy { display: flex; align-items: baseline; gap: 8px; }
+  html:not(.table-landscape) .arena.two-v-two .seats { grid-area: 2 / 1; }
+  html:not(.table-landscape) .arena.two-v-two .center-stage { grid-row: 3; }
+}
+@media (max-width: 900px) {
+  html:not(.table-landscape) .arena.three-v-three {
+    --three-seat-start: var(--table-gutter);
+    --three-seat-width: min(var(--rival-width), calc((100vw - var(--field-log-space) - 2 * var(--table-gutter) - 4 * var(--three-seat-gap)) / 5));
+  }
+  html:not(.table-landscape) .arena.three-v-three .arena-field { grid-template-rows: auto minmax(0, 1fr); }
+  html:not(.table-landscape) .arena.three-v-three .round-badge {
+    position: absolute; grid-area: auto; inset: 8px var(--table-gutter) auto auto; margin: 0;
+  }
+  html:not(.table-landscape) .arena.three-v-three .seats {
+    grid-area: 1 / 1; grid-template: auto / repeat(3, var(--three-seat-width));
+    justify-content: center; gap: var(--three-seat-gap);
+    padding: 12px calc(var(--three-seat-start) + var(--three-seat-width) + var(--three-seat-gap)) 0;
+  }
+  html:not(.table-landscape) .arena.three-v-three .seats :is(.seat-pos-1, .seat-pos-5) {
+    position: absolute; grid-area: auto; top: clamp(62px, 15svh, 126px); margin: 0;
+  }
+  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-1 { left: var(--three-seat-start); }
+  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-5 { right: var(--three-seat-start); }
+  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-3 { grid-area: 1 / 2; }
+  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-4 { grid-area: 1 / 3; }
+  html:not(.table-landscape) .arena.three-v-three .center-stage {
+    grid-row: 2; margin-inline: calc(var(--three-seat-start) + var(--three-seat-width) + var(--three-seat-gap));
+  }
+  html:not(.table-landscape) .played-cards { max-width: calc(100% - 2 * var(--table-gutter)); }
+}
+@media (max-height: 700px) {
+  html:not(.table-landscape) .arena {
+    --rival-width: clamp(66px, min(12vw, 17svh), 130px);
+    --your-width: clamp(64px, min(11vw, 15svh), 116px);
+  }
+  html:not(.table-landscape) .center-stage { padding-block: 3px; }
+  html:not(.table-landscape) .arena:is(.three-v-three, .hulao) .log-panel { inset-block-start: 74px; }
+}
+@media (max-width: 760px) {
+  html:not(.table-landscape) .played-cards.spread { --shown-card-width: min(var(--responsive-card-width), clamp(39px, 11vw, 64px)); }
+  html:not(.table-landscape) .arena.two-v-two .seats { gap: 4px; padding-block-start: 8px; }
+}
+@media (max-width: 760px), (max-height: 560px) {
+  html:not(.table-landscape) .seat-card:has(.seat-gear) .seat-strip {
+    inset: 4px auto auto calc(var(--seal-size) + 7px);
+    width: auto; max-width: calc(100% - 2 * var(--seal-size) - 12px);
+    display: block; overflow: hidden; text-overflow: ellipsis;
+    padding: 2px; writing-mode: horizontal-tb; font-size: 11px;
+  }
+  html:not(.table-landscape) .seat-card:has(.seat-gear, .pile-chip) .seat-hp { flex-direction: row; gap: 1px; right: 3px; }
+  html:not(.table-landscape) .seat-card:has(.seat-gear, .pile-chip) .hp-pip { width: 7px; }
+  html:not(.table-landscape) .seat-card:has(.seat-gear, .pile-chip) .seat-hp:has(.hp-pip:nth-child(5)) .hp-pip { display: none; }
+  html:not(.table-landscape) .seat-card .seat-gear { display: none; }
+  html:not(.table-landscape) .seats .seat-gear-button {
+    position: absolute; z-index: 3; inset: auto 4px 23px; display: grid; min-height: 22px;
+  }
+}
+@media (max-width: 480px) and (min-height: 760px) {
+  html:not(.table-landscape) .arena.two-v-two .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; }
+  html:not(.table-landscape) .arena.two-v-two .seat-pos-2 { grid-area: 1 / 1 / 2 / -1; }
+  html:not(.table-landscape) .arena.two-v-two .seat-pos-1 { grid-area: 2 / 1; }
+  html:not(.table-landscape) .arena.two-v-two .seat-pos-3 { grid-area: 2 / 2; }
+}

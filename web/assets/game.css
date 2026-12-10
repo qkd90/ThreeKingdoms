@@ -19,13 +19,21 @@
   --jade: #86c9a4;
   --crimson: #e08a76;
   --table: #5d4734;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   --topbar-height: 56px;
   --font-display: "STKaiti", "KaiTi", "Kaiti SC", "Songti SC", "Noto Serif SC", SimSun, serif;
   --font-body: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
 }
 
 html { background: var(--night); }
-body { background: radial-gradient(1200px 700px at 50% -10%, #221a10 0%, var(--night) 62%); color: var(--ink); min-height: 100svh; }
+body {
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: radial-gradient(1200px 700px at 50% -10%, #221a10 0%, var(--night) 62%);
+  color: var(--ink); min-height: 100svh;
+}
 h1, h2, h3 { font-family: var(--font-display); letter-spacing: .02em; }
 .muted { color: var(--ink-faint); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -522,11 +530,11 @@ button.pre-seat-card:disabled { cursor: wait; }
 .portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
 
 /* ---------- 牌桌 ---------- */
-body:has(#match:not([hidden])) { background: var(--table); }
-body:has(#match:not([hidden])) .topbar { background: #35271d; box-shadow: none; }
-body:has(#match:not([hidden])) .stage { padding: 0; width: 100%; }
-body:has(#match:not([hidden])) .turn-chip { display: none; }
-body:has(#match:not([hidden])) .notice {
+body.in-match { background: var(--table); }
+.in-match .topbar { background: #35271d; box-shadow: none; }
+.stage.in-match { padding: 0; width: 100%; }
+.in-match .turn-chip { display: none; }
+.in-match .notice {
   position: fixed; z-index: 70; top: calc(var(--topbar-height) + 8px); left: 50%; translate: -50%;
   width: max-content; max-width: min(720px, calc(100% - 24px));
 }
@@ -880,11 +888,6 @@ button.gear-row:not(:disabled):is(:hover, :focus-visible, .selected) {
 .grace-pool > .played-card:not(:disabled):is(:hover, :focus-visible) {
   outline: 2px solid var(--gold-bright); outline-offset: 2px;
 }
-/* 给操作区预留一行按钮，换到下一席时牌列保持原位。 */
-html:not(.table-landscape) .arena:has(#grace-pool:not(:empty), .grace-flight) .turn-actions {
-  display: flex; min-block-size: 68px; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center;
-}
-html:not(.table-landscape) .arena:has(#grace-pool:not(:empty), .grace-flight) .action-head { flex-basis: 100%; }
 .played-card.skill-card { display: grid; place-items: center; align-content: center; gap: 6px; background: radial-gradient(circle at 50% 28%, #3a2716, #120d08 74%); }
 .skill-mark { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 1px solid #c9a35c; color: #f2d795; font-family: var(--font-display); font-size: 25px; background: #1c130b; box-shadow: 0 0 18px #d8b46a33, inset 0 0 0 3px #0e0a06; }
 .skill-name { color: #f0dbaa; font-size: 12px; text-align: center; padding: 0 6px; line-height: 1.3; }
@@ -897,7 +900,6 @@ html:not(.table-landscape) .arena:has(#grace-pool:not(:empty), .grace-flight) .a
 .combat-callout:empty { display: none; }
 .combat-callout.show { opacity: 1; }
 .combat-callout-detail { display: block; max-width: 54ch; margin-inline: auto; color: #f0d1a2; font-size: .86em; }
-.response-prompt { display: none; }
 
 /* 战报 */
 .log-panel {
@@ -1188,7 +1190,7 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
   .admin-hero .portrait { width: 60px; }
   .admin-user { align-items: flex-start; }
   .admin-input { min-width: 0; width: 100%; }
-  body:has(#match:not([hidden])) .brand-seal { display: none; }
+  .in-match .brand-seal { display: none; }
   .room-chip { padding-inline: 6px; overflow: hidden; text-overflow: ellipsis; }
   .arena {
     --table-gutter: 8px;
@@ -1267,10 +1269,6 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
     justify-self: start; align-self: start; margin: 7px 0 0 var(--table-gutter);
   }
   .center-stage { grid-row: 3; }
-}
-@media (max-height: 700px) {
-  html:not(.table-landscape) .center-stage { padding-block: 3px; }
-  html:not(.table-landscape) .arena:is(.three-v-three, .hulao) .log-panel { inset-block-start: 74px; }
 }
 .three-round { font-size: 11px; color: #f2d795; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .seat-tag.warm { background: #693b2e; color: #fff0dd; }
@@ -1355,152 +1353,6 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
 .arena.hulao .seats { grid-row: 2; gap: 8px; }
 .arena.hulao .hulao-boss .seat-card { border-color: #d4a272; }
 .arena.hulao-finale .hulao-boss .seat-card { border-color: #e08a76; }
-
-@media (min-width: 901px) {
-  html:not(.table-landscape) .arena {
-    --table-gutter: clamp(12px, 2vw, 36px);
-    --rival-width: clamp(126px, min(15vw, 24svh), 240px);
-    --your-width: clamp(116px, min(14vw, 22svh), 224px);
-    --actions-width: clamp(140px, 9vw, 172px);
-    --hand-card-width: clamp(86px, min(10.8vw, 18svh), 180px);
-    --played-width: clamp(84px, min(11vw, 22svh), 200px);
-  }
-  html:not(.table-landscape) .hand-dock {
-    grid-template-columns: var(--equipment-width) minmax(0, 1fr) var(--actions-width) var(--self-width);
-    grid-template-areas: "equipment hand actions self";
-    align-items: end;
-    gap: 4px clamp(8px, 1vw, 18px);
-  }
-  html:not(.table-landscape) .player-row { display: contents; }
-  html:not(.table-landscape) .equipment-bar { grid-area: equipment; }
-  html:not(.table-landscape) .hand-area { grid-area: hand; }
-  html:not(.table-landscape) .turn-actions {
-    grid-area: actions;
-    align-self: end;
-    max-height: calc(max(var(--your-width), var(--hand-card-width)) * 1.5 + 56px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  html:not(.table-landscape) .self-zone { grid-area: self; }
-  html:not(.table-landscape) .hand { justify-content: safe center; }
-  html:not(.table-landscape) .center-stage { flex-direction: row; gap: 12px; }
-  html:not(.table-landscape) .combat-callout { max-width: min(28%, 320px); }
-  html:not(.table-landscape) .combat-callout:not(:empty) + .played-cards { --callout-space: 0px; }
-  html:not(.table-landscape) .arena:is(.three-v-three, .hulao) .round-badge { position: absolute; inset: 8px var(--table-gutter) auto auto; margin: 0; }
-  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-1 { position: absolute; inset: 8px auto auto 0; margin: 0; }
-  html:not(.table-landscape) .arena.three-v-three .hand-area { padding-inline-start: calc(var(--three-seat-start) + var(--three-seat-width) - var(--table-gutter) + 12px); }
-  html:not(.table-landscape) .arena.three-v-three .grace-pool {
-    --grace-width-budget: calc(100cqw - 2 * (var(--three-seat-width) + var(--three-seat-start) + 8px));
-  }
-}
-@media (min-width: 901px) and (max-height: 900px) {
-  html:not(.table-landscape) .arena {
-    --rival-width: clamp(124px, min(14.5vw, 22.5svh), 200px);
-    --your-width: clamp(110px, min(13vw, 20svh), 180px);
-    --hand-card-width: clamp(82px, min(10.5vw, 17svh), 150px);
-    --played-width: clamp(84px, min(10.5vw, 22svh), 180px);
-  }
-  html:not(.table-landscape) .seats { padding-block-start: 12px; }
-}
-@media (min-width: 901px) {
-  html:not(.table-landscape) .center-stage { position: relative; }
-  html:not(.table-landscape) .response-prompt:not([hidden]) {
-    position: absolute; z-index: 5; left: 50%; bottom: clamp(2px, 1.2svh, 12px); transform: translateX(-50%);
-    display: grid; gap: 5px; width: max-content; max-width: min(620px, calc(100% - 24px));
-    padding: 10px 18px; border: 1px solid #ae814aa3; border-radius: 6px;
-    background: #1c130ef5; box-shadow: 0 4px 16px #110a0777; text-align: center; pointer-events: none;
-  }
-  html:not(.table-landscape) .response-prompt-title { color: #ffe8bd; font-family: var(--font-display); font-size: clamp(17px, 1.35vw, 22px); }
-  html:not(.table-landscape) .response-prompt-note { color: #f0d1a2; font-size: clamp(12px, .9vw, 14px); line-height: 1.45; overflow-wrap: anywhere; }
-  html:not(.table-landscape) .arena:has(.response-prompt:not([hidden])) .turn-actions .action-head { visibility: hidden; }
-}
-@media (min-width: 1101px) {
-  .arena.hulao:has(.log-panel:not([hidden])) .seats { padding-inline-end: var(--log-space); }
-  .arena.two-v-two .seats :is(.seat-pos-1, .seat-pos-3) { position: absolute; grid-area: auto; top: clamp(128px, 25svh, 228px); }
-  .arena.two-v-two .seats .seat-pos-1 { left: var(--table-gutter); }
-  .arena.two-v-two .seats .seat-pos-3 { right: var(--log-space); }
-  .arena.two-v-two .played-cards.spread {
-    max-width: min(68%, 1080px, max(var(--shown-card-width), calc(100% - 2 * (var(--log-space) + var(--rival-width) + 8px))));
-  }
-  html:not(.table-landscape) .arena.two-v-two .grace-pool {
-    --grace-width-budget: calc(100cqw - 2 * (var(--log-space) + var(--rival-width) + 8px));
-  }
-}
-@media (max-width: 1100px) {
-  .arena:has(.log-panel:not([hidden])) { --field-log-space: var(--log-space); }
-  html:not(.table-landscape) .arena-field { padding-inline-end: var(--field-log-space); }
-  html:not(.table-landscape) .arena.three-v-three { --three-seat-end: var(--table-gutter); }
-  html:not(.table-landscape) .arena.two-v-two .arena-field { grid-template-rows: auto auto minmax(0, 1fr); }
-  html:not(.table-landscape) .arena.two-v-two .round-badge {
-    position: relative; inset: auto; grid-area: 1 / 1; justify-self: end;
-    margin: 5px var(--table-gutter) 0; padding: 3px 6px;
-  }
-  html:not(.table-landscape) .arena.two-v-two .round-badge-card { width: 15px; height: 20px; }
-  html:not(.table-landscape) .arena.two-v-two .round-badge-copy { display: flex; align-items: baseline; gap: 8px; }
-  html:not(.table-landscape) .arena.two-v-two .seats { grid-area: 2 / 1; }
-  html:not(.table-landscape) .arena.two-v-two .center-stage { grid-row: 3; }
-}
-@media (max-width: 900px) {
-  html:not(.table-landscape) .arena.three-v-three {
-    --three-seat-start: var(--table-gutter);
-    --three-seat-end: var(--table-gutter);
-    --three-seat-width: min(var(--rival-width), calc((100vw - var(--field-log-space) - 2 * var(--table-gutter) - 2 * var(--three-seat-gap)) / 3));
-  }
-  html:not(.table-landscape) .arena.three-v-three .arena-field { grid-template-rows: auto auto auto minmax(0, 1fr); }
-  html:not(.table-landscape) .arena.three-v-three .seats {
-    grid-template-columns: repeat(3, var(--three-seat-width));
-    justify-content: space-between;
-  }
-  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-3 { grid-area: 1 / 2; }
-  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-4 { grid-area: 1 / 3; }
-  html:not(.table-landscape) .arena.three-v-three .seats .seat-pos-5 { grid-area: 2 / 3; margin-block: 8px; }
-  html:not(.table-landscape) .arena.three-v-three .center-stage { grid-row: 4; }
-  html:not(.table-landscape) .played-cards { max-width: calc(100% - 2 * var(--table-gutter)); }
-}
-@media (max-width: 760px) {
-  .played-cards.spread, .played-cards.spread:has(.played-card:nth-child(6)) {
-    --shown-card-width: min(var(--responsive-card-width), clamp(39px, 11vw, 64px));
-  }
-  html:not(.table-landscape) .arena.two-v-two .seats { gap: 4px; padding-block-start: 8px; }
-  html:not(.table-landscape) .arena.two-v-two .seats .seat {
-    width: min(100%, var(--rival-width)); grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 640px) {
-  .arena.hulao .turn-order { grid-template-columns: 1fr; gap: 2px; }
-  .arena.hulao .turn-order h2 { text-align: start; }
-  .arena.hulao .table-piles { align-self: start; }
-  .arena.three-v-three .turn-order { grid-template-columns: 1fr; gap: 2px; }
-  .arena.three-v-three .turn-order h2 { text-align: start; }
-  .arena.three-v-three .turn-order ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .arena.three-v-three {
-    --three-seat-gap: 4px;
-  }
-  .arena.three-v-three .seats { padding: 10px var(--table-gutter) 0; }
-  .arena.three-v-three .seat-name .seat-relation { display: none; }
-  .arena.three-v-three .table-piles { align-self: start; }
-}
-@media (max-width: 760px), (max-height: 560px) {
-  html:not(.table-landscape) .seat-card:has(.seat-gear) .seat-strip {
-    inset: 4px auto auto calc(var(--seal-size) + 7px);
-    width: auto; max-width: calc(100% - 2 * var(--seal-size) - 12px);
-    display: block; overflow: hidden; text-overflow: ellipsis;
-    padding: 2px; writing-mode: horizontal-tb; font-size: 11px;
-  }
-  html:not(.table-landscape) .seat-card:has(.seat-gear, .pile-chip) .seat-hp { flex-direction: row; gap: 1px; right: 3px; }
-  html:not(.table-landscape) .seat-card:has(.seat-gear, .pile-chip) .hp-pip { width: 7px; }
-  html:not(.table-landscape) .seat-card:has(.seat-gear, .pile-chip) .seat-hp:has(.hp-pip:nth-child(5)) .hp-pip { display: none; }
-  html:not(.table-landscape) .seat-card .seat-gear { display: none; }
-  html:not(.table-landscape) .seats .seat-gear-button {
-    position: absolute; z-index: 3; inset: auto 4px 23px; display: grid; min-height: 22px;
-  }
-}
-@media (max-width: 480px) and (min-height: 760px) {
-  html:not(.table-landscape) .arena.two-v-two .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; }
-  html:not(.table-landscape) .arena.two-v-two .seat-pos-2 { grid-area: 1 / 1 / 2 / -1; }
-  html:not(.table-landscape) .arena.two-v-two .seat-pos-1 { grid-area: 2 / 1; }
-  html:not(.table-landscape) .arena.two-v-two .seat-pos-3 { grid-area: 2 / 2; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .seat.responding .seat-card, .arena.targeting .seat.can-target .seat-card { animation: none; }

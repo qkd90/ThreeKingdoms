@@ -1,3 +1,5 @@
+import { bindMobileTable, isMobileTable, tableRect } from "./table-mobile.js";
+
 const $ = (id) => document.getElementById(id);
 
 const roomsPath = "/api/room";
@@ -50,9 +52,6 @@ let targeting = null;
 const skillCards = new Set();
 const combatQueue = [];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const shortLandscape = matchMedia("(orientation: landscape) and (max-width: 1100px) and (max-height: 500px)");
-const phonePortrait = matchMedia("(orientation: portrait) and (max-width: 600px)");
-let rotatedCardTouch = null;
 const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包", yijiang: "一将成名" };
 const kingdomNames = { wei: "魏", shu: "蜀", wu: "吴", qun: "群" };
 const suitNames = { spade: "♠", heart: "♥", club: "♣", diamond: "♦" };
@@ -226,7 +225,7 @@ function setRoom(next, tag = "", handOrigin = null) {
   const hasBoard = next?.phase === "playing" || next?.phase === "finished";
   const hadBoard = previous?.phase === "playing" || previous?.phase === "finished";
   const enteringBoard = hasBoard && (!hadBoard || previous.code !== next.code);
-  if (enteringBoard) setLogOpen(!(phonePortrait.matches || shortLandscape.matches));
+  if (enteringBoard) setLogOpen(!isMobileTable());
   if (room?.code !== next?.code || room?.phase !== next?.phase) selectedRole = "";
   if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = null;
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
@@ -1054,7 +1053,10 @@ function buildSeat(info) {
   meta.append(name);
 
   // 座位号沿逆时针（行动顺序）递增，开局掷骰胜出的一方坐一号位，先出牌。
-  meta.append(element("div", "seat-order", `${info.seat + 1} 号位${info.seat === 0 ? " · 先手" : ""}${info.distance ? ` · 距离 ${info.distance}` : ""}`));
+  const order = element("div", "seat-order", `${info.seat + 1} 号位`);
+  if (info.seat === 0) order.append(element("span", "seat-first", " · 先手"));
+  if (info.distance) order.append(` · 距离 ${info.distance}`);
+  meta.append(order);
   const status = element("div", "seat-status");
   if (info.zaoxian) {
     const awakened = info.zaoxian === "awakened";
@@ -1426,7 +1428,7 @@ function cardKindName(info) {
   return typeNames[info.type] ?? "锦囊牌";
 }
 
-function buildCardFace(info, { suit, rank, badge, showCorner = false } = {}) {
+function buildCardFace(info, { suit, rank, badge, showCorner = false, tableFace = false } = {}) {
   const parts = [cardArt(info)];
   if (suit !== undefined || showCorner) {
     const corner = element("span", "card-corner");
@@ -1434,20 +1436,14 @@ function buildCardFace(info, { suit, rank, badge, showCorner = false } = {}) {
     const red = suit === "heart" || suit === "diamond" || suit === "red";
     corner.append(element("span", red ? "card-suit red" : "card-suit", symbol || (showCorner ? "—" : "")),
       element("span", "card-rank", rankNames[rank] || (showCorner ? "—" : "")));
+    if (tableFace) {
+      corner.classList.add("table-card-heading");
+      corner.append(element("span", "table-card-name", info.name));
+    }
     parts.push(corner);
   }
   if (badge) parts.push(element("span", "card-badge", badge));
   return parts;
-}
-
-function tableRect(node) {
-  const rect = node.getBoundingClientRect();
-  if (!document.documentElement.classList.contains("table-rotated")) return rect;
-  // 固定定位的牌桌浮层随页面一起旋转，先把屏幕坐标换回牌桌坐标。
-  const body = document.body.getBoundingClientRect();
-  const left = rect.top - body.top;
-  const top = body.right - rect.right;
-  return { left, top, right: left + rect.height, width: rect.height, height: rect.width };
 }
 
 function showHeroTip(info, anchor) {
@@ -1622,7 +1618,7 @@ function renderPlayedCards(event, { flip = false, quiet = false } = {}) {
       played.classList.add(typeClass(card), card.id);
       const suit = suitNames[face.suit] ?? (face.suit === "red" ? "红色" : face.suit === "black" ? "黑色" : "无花色");
       faceLabel = `${card.name} · ${suit}${rankNames[face.rank] ?? ""}`;
-      played.append(...buildCardFace(card, { suit: face.suit, rank: face.rank, showCorner: true }));
+      played.append(...buildCardFace(card, { suit: face.suit, rank: face.rank, showCorner: true, tableFace: true }));
       if (flip && animate) played.append(element("span", "judge-back"));
     } else if (event.type === "discard") {
       played.classList.add("declared-card");
@@ -1654,7 +1650,7 @@ function renderGracePool(faces, canPick = false) {
       button.style.gridColumn = String(i + 1);
       button.title = `${info.name} · ${suitNames[face.suit] ?? ""}${rankNames[face.rank] ?? ""}`;
       button.setAttribute("aria-label", button.title);
-      button.append(...buildCardFace(info, { suit: face.suit, rank: face.rank, showCorner: true }));
+      button.append(...buildCardFace(info, { suit: face.suit, rank: face.rank, showCorner: true, tableFace: true }));
       button.addEventListener("click", () => action("grace", { cardId: face.id }));
       row.append(button);
     }
@@ -2127,25 +2123,22 @@ function renderTable(discardPrompt) {
     title = `${areaMove.name} · 选择结算方向`;
     note = "逆时针从下家开始，顺时针从上家开始。";
   } else if (discardPrompt && selectedSkill) {
-    title = `${room.promptName} · 还需弃 ${selectedSkill.max} 张`;
-    const instruction = selectedSkill.equipment ? "可选手牌或装备" : "请选择手牌";
-    note = skillCards.size ? `${instruction}，本次已选 ${skillCards.size} 张。` : `${instruction}，可分次确认。`;
+    title = `还需弃 ${selectedSkill.max} 张`;
+    if (room.pendingDeclared === "yongsi") title = `庸肆 · ${title}`;
+    if (selectedSkill.equipment) note = "可选手牌或装备";
   } else if (responding) {
     title = responseTitle ?? "完成响应";
-    if (["strike", "archery"].includes(room.pendingKind)) title = "需要打出【闪】";
-    else if (["savage", "duel"].includes(room.pendingKind)) title = "需要打出【杀】";
+    const asksForJink = ["strike", "archery"].includes(room.pendingKind);
+    const asksForSlash = ["savage", "duel"].includes(room.pendingKind);
+    if (asksForJink) title = "请打出【闪】";
+    else if (asksForSlash) title = "请打出【杀】";
     const hasResponse = room.hand.some((card) => card.playable) || room.responseEquipment?.length || room.skills?.length;
     const longdan = room.skills?.find((skill) => ["longdan", "longdan_jie"].includes(skill.id));
     if (room.canQuestion) note = "选择质疑翻牌，或让声明生效。";
     else {
       note = hasResponse ? "选择可用的响应牌或技能，也可以直接结算。" : "没有可用响应，请直接结算。";
-      if (["strike", "archery"].includes(room.pendingKind)) {
-        note = longdan?.choice === "jink"
-          ? "打出【闪】，或发动「龙胆」将一张【杀】当【闪】；也可以承受伤害。"
-          : hasResponse ? "请选择可用的响应，或承受伤害。" : "没有可用响应，请承受伤害。";
-      } else if (["savage", "duel"].includes(room.pendingKind) && longdan?.choice === "slash") {
-        note = "打出【杀】，或发动「龙胆」将一张【闪】当【杀】；也可以直接结算。";
-      }
+      if (asksForJink) note = longdan?.choice === "jink" ? "龙胆可将【杀】当【闪】。" : "";
+      else if (asksForSlash) note = longdan?.choice === "slash" ? "龙胆可将【闪】当【杀】。" : "";
       if (room.pendingKind === "prompt") note = room.promptText ?? "请完成选择。";
       if (room.pendingKind === "nullify") {
         const trick = cards.get(room.pendingDeclared)?.name ?? "锦囊";
@@ -2202,8 +2195,10 @@ function renderTable(discardPrompt) {
     note = room.hulao && !room.hulao.rallyUsed ? "队友仍可用本局的共享救援让你返回。" : "观战中，队友仍在作战。";
   } else if (active) {
     const menuName = skillMenu && room.you.skills?.find((skill) => skill.id === skillMenu)?.name;
-    title = selectedSkill ? `发动${selectedSkill.name}` : menuName ? `${menuName} · 请选择` : room.canDraw ? "摸牌阶段" : room.skipPlay ? "跳过出牌阶段" : "出牌阶段";
-    note = skillMenu ? "选择本次发动的方式。" : room.canDraw ? "正常摸牌，或选择一项阶段技能。" : room.skipPlay ? "本回合不能出牌，请结束回合。" : "可以使用手牌，或发动技能。";
+    if (selectedSkill) title = `发动${selectedSkill.name}`;
+    else if (menuName) title = `${menuName} · 请选择`;
+    else if (room.canDraw) title = "摸牌阶段";
+    else if (!room.skipPlay || room.earlyPlay) title = "出牌阶段";
   } else if (current) {
     title = `${seatName(current.seat)} 的回合`;
     note = current.bot ? "电脑正在行动。" : "等待其行动。";
@@ -2215,15 +2210,9 @@ function renderTable(discardPrompt) {
       ? `${selectedSkill.text} 已选 ${skillCards.size} 张牌、${targeting?.selectedTargets?.length ?? 0}/${selectedSkill.targets} 名角色`
       : `${selectedSkill.text} 已选择 ${skillCards.size}/${selectedSkill.max || selectedSkill.cards} 张`;
   }
-  $("turn-title").textContent = title;
-  const showResponsePrompt = responding && !playingEffects() && !room.autoPass && !activeAutoPass;
-  const responsePrompt = $("response-prompt");
-  responsePrompt.hidden = !showResponsePrompt;
-  responsePrompt.replaceChildren();
-  if (showResponsePrompt) {
-    responsePrompt.append(element("strong", "response-prompt-title", title));
-    if (note) responsePrompt.append(element("span", "response-prompt-note", note));
-  }
+  const turnTitle = $("turn-title");
+  turnTitle.textContent = title;
+  turnTitle.hidden = !title;
   const automaticRescue = activeAutoPass?.against === "dying";
   const dyingSeat = automaticRescue ? seatOf(activeAutoPass.target)
     : !done && room.pendingKind === "dying" && room.pending ? room.pendingAimSeat : -1;
@@ -2232,9 +2221,10 @@ function renderTable(discardPrompt) {
   const rescue = $("dying-peaches");
   rescue.hidden = peachesNeeded === 0;
   rescue.textContent = peachesNeeded > 0 ? `${dying.isYou ? "你" : seatName(dying.seat)} 还需 ${peachesNeeded} 张桃` : "";
-  $("turn-note").textContent = note;
-  $("turn-note").hidden = Boolean(targeting) && !activeAutoPass;
-  $("turn-title").parentElement.classList.toggle("active", active || responding || done || Boolean(activeAutoPass));
+  const turnNote = $("turn-note");
+  turnNote.textContent = note;
+  turnNote.hidden = !note || (Boolean(targeting) && !activeAutoPass);
+  turnTitle.parentElement.classList.toggle("active", active || responding || done || Boolean(activeAutoPass));
   $("hand-count").textContent = `手牌 ${room.hand.length}${discardPrompt ? "" : `/${room.handLimit}`}`;
   renderRoundBadge();
 }
@@ -2290,7 +2280,7 @@ function renderHand() {
     const selectable = handSkill ? allowed : c.playable || c.canRecast;
     button.disabled = busy || playingEffects() || Boolean(areaMove) || room.you.dead || !selectable ||
       c.id === selectedSkill?.excludedCard || (selectedSkill?.id === "hulao-recast" && info.type !== "weapon");
-    let badge = typeShort[info.type] ?? "";
+    let badge = "";
     const wineReason = !selectedSkill && c.kind === "analeptic" ? c.blockedReason : "";
     if (!selectedSkill && !room.responding && c.kind === "analeptic") {
       if (c.playable) badge = "饮酒";
@@ -2300,7 +2290,7 @@ function renderHand() {
     if (room.responding && c.playable) badge = room.pendingKind === "dying" ? (room.pendingAimSeat === mySeat() ? "自救" : "救援") : room.pendingKind === "nullify" ? "无懈" : "应对";
     if (pindianPrompt && handSkill) badge = "拼点";
     if (fireChoice && allowed) badge = `可${fireChoice}`;
-    button.append(...buildCardFace(info, { suit: c.suit, rank: c.rank, badge }));
+    button.append(...buildCardFace(info, { suit: c.suit, rank: c.rank, badge, tableFace: true }));
     button.title = `${info.name}：${info.text}${wineReason ? `\n${wineReason}` : ""}`;
     button.setAttribute("aria-label", `${info.name} ${suitNames[c.suit] ?? ""}${rankNames[c.rank] ?? ""}${wineReason ? `，${wineReason}` : ""}`);
     const selected = selectedSkill ? skillCards.has(c.id) : targeting?.canRecast && targeting.cardId === c.id;
@@ -2548,8 +2538,8 @@ function renderMatch() {
   $("normal-draw").disabled = actionsLocked;
   $("end-turn").hidden = !active || room.canDraw || Boolean(skillMenu) || Boolean(selectedSkill) || Boolean(targeting) || choosingDirection;
   $("end-turn").disabled = actionsLocked;
-  $("end-turn").textContent = room.earlyPlay ? "结束当先" : "结束";
-  $("end-turn").setAttribute("aria-label", room.earlyPlay ? "结束当先，进入准备阶段" : "结束回合");
+  $("end-turn").textContent = room.earlyPlay ? "结束当先" : room.skipPlay ? "进入弃牌" : "结束";
+  $("end-turn").setAttribute("aria-label", room.earlyPlay ? "结束当先，进入准备阶段" : room.skipPlay ? "进入弃牌阶段" : "结束回合");
   $("accept-hit").hidden = !responding ||
     (["yijue", "liyu-duel", "quhu-damage", "benghuai", "jushou-pick", "area-pick"].includes(room.pendingKind) && room.pendingDeclared !== "pojun") ||
     (room.pendingKind === "prompt" && !room.promptSkip);
@@ -2596,6 +2586,7 @@ function renderMatch() {
 
 function setLogOpen(open) {
   $("log-panel").hidden = !open;
+  $("arena").classList.toggle("log-open", open);
   $("toggle-log").setAttribute("aria-expanded", String(open));
   if (open) $("battle-log").scrollTop = 0;
 }
@@ -3132,22 +3123,6 @@ function renderAdmin() {
   else renderAdminMatches();
 }
 
-function renderTableViewport() {
-  const root = document.documentElement;
-  const onTable = !$("match").hidden;
-  // 手机上牌桌一律横屏：浏览器锁在竖屏时在页内旋转，不留竖屏牌桌。
-  const compact = onTable && (phonePortrait.matches || shortLandscape.matches);
-  const turned = compact && phonePortrait.matches;
-  if (compact && !root.classList.contains("table-landscape")) setLogOpen(false);
-  root.classList.toggle("table-mobile", compact);
-  root.classList.toggle("table-landscape", compact);
-  root.classList.toggle("table-rotated", turned);
-  const toggle = $("landscape-toggle");
-  toggle.hidden = !compact;
-  toggle.textContent = document.fullscreenElement ? "退出全屏" : "全屏对战";
-  if (!onTable && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-}
-
 function render() {
   if (!profile) {
     settingsOpen = false;
@@ -3161,7 +3136,10 @@ function render() {
   $("auth").hidden = Boolean(profile);
   $("lobby").hidden = !profile;
   $("pre-game").hidden = !preGame || overlay;
-  $("match").hidden = !room || preGame || overlay;
+  const showMatch = Boolean(room) && !preGame && !overlay;
+  $("match").hidden = !showMatch;
+  document.body.classList.toggle("in-match", showMatch);
+  $("stage").classList.toggle("in-match", showMatch);
   $("choose-stage").hidden = !choosing;
   $("arena").classList.toggle("choosing", choosing);
   renderTableViewport();
@@ -3646,43 +3624,7 @@ $("join-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void submit(`${roomsPath}/join`, { code: $("join-code").value }, (data) => setRoom(data.room));
 });
-shortLandscape.addEventListener("change", renderTableViewport);
-phonePortrait.addEventListener("change", renderTableViewport);
-$("landscape-toggle").addEventListener("click", async () => {
-  hideHeroTip();
-  if (document.fullscreenElement) {
-    await document.exitFullscreen().catch(() => {});
-    return;
-  }
-  try {
-    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-  } catch {
-    notify("当前浏览器不支持全屏。");
-    return;
-  }
-  const lock = screen.orientation?.lock?.("landscape");
-  if (lock) await lock.catch(() => {});
-});
-document.addEventListener("fullscreenchange", renderTableViewport);
-for (const id of ["hand", "grace-pick"]) {
-  const strip = $(id);
-  strip.addEventListener("touchstart", (event) => {
-    rotatedCardTouch = null;
-    if (!document.documentElement.classList.contains("table-rotated") ||
-        event.touches.length !== 1 || strip.scrollWidth <= strip.clientWidth) return;
-    const touch = event.touches[0];
-    rotatedCardTouch = { x: touch.clientX, y: touch.clientY, left: strip.scrollLeft };
-  }, { passive: true });
-  strip.addEventListener("touchmove", (event) => {
-    if (!rotatedCardTouch || event.touches.length !== 1 || !event.cancelable) return;
-    const touch = event.touches[0];
-    // 页内横屏时，沿屏幕纵轴的手势对应牌桌上的横向滑动。
-    const dx = rotatedCardTouch.y - touch.clientY;
-    if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(touch.clientX - rotatedCardTouch.x)) return;
-    event.preventDefault();
-    strip.scrollLeft = rotatedCardTouch.left + dx;
-  }, { passive: false });
-}
+const renderTableViewport = bindMobileTable({ setLogOpen, hideHeroTip, notify });
 $("copy-code").addEventListener("click", () => void copyInvite(room.code, "已复制房间号。"));
 $("copy-link").addEventListener("click", () => {
   const url = new URL("/", location.origin);

@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="assets/game.css">
   <link rel="stylesheet" href="assets/style-v2.css">
   <link rel="stylesheet" href="assets/style-v3.css">
-  <link rel="stylesheet" href="assets/landscape.css">
+  <link rel="stylesheet" href="assets/table-desktop.css">
+  <link rel="stylesheet" href="assets/table-mobile.css">
   <script type="module" src="assets/game.js"></script>
 </head>
 <body>
@@ -40,7 +41,7 @@
     </div>
   </header>
 
-  <main class="stage">
+  <main id="stage" class="stage">
     <div id="notice" class="notice" role="status" hidden></div>
 
     <section id="entry" class="entry" aria-label="大厅">
@@ -309,7 +310,6 @@
           <div id="seats" class="seats" role="group" aria-label="其他武将"></div>
           <div class="center-stage">
             <p id="combat-callout" class="combat-callout" aria-live="polite"></p>
-            <div id="response-prompt" class="response-prompt" aria-live="polite" hidden></div>
             <div id="played-cards" class="played-cards" role="group" aria-label="桌面牌面"></div>
             <div id="grace-pool" class="grace-pool" role="group" aria-label="五谷丰登亮牌"></div>
           </div>

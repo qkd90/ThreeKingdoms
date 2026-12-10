@@ -77,6 +77,7 @@ span.pile-chip { cursor: default; }
 .turn-skill-options .skill-btn { flex: 0 0 auto; min-height: 34px; white-space: nowrap; }
 .turn-skill-options .skill-card-count { margin-inline-start: 5px; font-size: 11px; }
 .action-head { display: flex; align-items: baseline; gap: 2px 9px; flex-wrap: wrap; justify-content: center; text-align: center; }
+.action-head:not(:has(> :not([hidden]))) { display: none; }
 .action-title { font-family: var(--font-display); font-size: 18px; color: #ffedca; letter-spacing: .04em; }
 .action-head.active .action-title { color: #ffe0a6; }
 .action-note { color: #f2dabc; font-size: 12px; }
@@ -112,6 +113,34 @@ span.pile-chip { cursor: default; }
   color: #f3dc9e; background: #3a150ed9; border: 1px solid #c9a35c; box-shadow: 0 2px 6px #000a;
 }
 .played-card .card-art img { filter: none; }
+.hand .hand-card { --table-face-width: var(--hand-card-width); }
+.played-card { --table-face-width: var(--shown-card-width); }
+.card-corner.table-card-heading {
+  inset: 1px 1px auto;
+  grid-template: "rank name" 1fr "suit name" 1fr / minmax(12px, 19%) minmax(0, 1fr);
+  gap: 0 2px; min-height: clamp(20px, calc(var(--table-face-width) * .28), 27px); padding: 2px;
+  border: 0; border-bottom: 1px solid #9f8056; border-radius: 2px 2px 0 0;
+  background: #f6ecd2; color: #221910; box-shadow: 0 1px 2px #23180d44;
+}
+.table-card-heading .card-rank { grid-area: rank; font-size: clamp(9px, calc(var(--table-face-width) * .12), 12px); }
+.table-card-heading .card-suit { grid-area: suit; font-size: clamp(10px, calc(var(--table-face-width) * .14), 14px); }
+.table-card-name {
+  grid-area: name; align-self: center; justify-self: stretch;
+  font: 700 clamp(11px, calc(var(--table-face-width) * .17), 16px) / 1.02 var(--font-body);
+  text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+}
+.played-card:has(.table-card-heading) { container: table-card / inline-size; }
+@container table-card (max-width: 42px) {
+  .card-corner.table-card-heading {
+    grid-template: "rank suit" auto "name name" auto / 1fr 1fr;
+    gap: 0; padding: 1px;
+  }
+  .table-card-name { font-size: 10px; }
+}
+.hand .hand-card:disabled { filter: none; }
+.hand .hand-card:disabled .card-art img { filter: saturate(.55) brightness(.86); }
+.hand .hand-card:disabled .table-card-heading { background: #d9cbb0; }
+.hand .card-badge { max-width: calc(100% - 4px); padding-inline: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 战斗特效 */
 .arena-field.flash-hit::after {

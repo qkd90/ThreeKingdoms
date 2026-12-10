@@ -1,14 +1,3 @@
-:root {
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-}
-
-body {
-  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
-}
-
 .table-landscape {
   --table-width: 100vw;
   --table-height: 100dvh;
@@ -27,20 +16,18 @@ body {
   --safe-left: env(safe-area-inset-top, 0px);
 }
 
-.table-mobile body {
-  --topbar-line-height: 50px;
-  --topbar-height: var(--topbar-line-height);
-}
-.table-mobile body:has(.debug-actions:not([hidden])) {
-  --topbar-height: calc(var(--topbar-line-height) + 36px);
-}
 .table-landscape body {
-  --topbar-line-height: 38px;
+  --topbar-line-height: 34px;
+  --topbar-height: var(--topbar-line-height);
   display: grid;
   grid-template-rows: var(--topbar-height) minmax(0, 1fr);
   height: var(--table-height);
   min-height: 0;
   overflow: hidden;
+}
+.table-landscape body:has(.arena.choosing) { --topbar-line-height: 38px; }
+.table-landscape body:has(.debug-actions:not([hidden])) {
+  --topbar-height: calc(var(--topbar-line-height) + 36px);
 }
 .table-rotated body {
   position: fixed;
@@ -50,14 +37,15 @@ body {
   transform: translateX(var(--table-height)) rotate(90deg);
 }
 .table-landscape .topbar { gap: 6px; padding-inline: 8px; }
-.table-mobile .topbar:has(.debug-actions:not([hidden])) {
+.table-landscape .topbar:has(.debug-actions:not([hidden])) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: var(--topbar-line-height) 35px;
   row-gap: 0;
 }
-.table-mobile .topbar-actions { grid-area: 1 / 3; flex-shrink: 0; }
-.table-mobile .debug-actions {
+.table-landscape .topbar-actions { flex-shrink: 0; }
+.table-landscape .topbar:has(.debug-actions:not([hidden])) .topbar-actions { grid-area: 1 / 3; }
+.table-landscape .debug-actions {
   grid-area: 2 / 1 / 3 / -1;
   gap: 5px; padding-block: 1px;
   border-top: 1px solid #5f4936;
@@ -66,7 +54,7 @@ body {
 .table-landscape :is(.brand-seal, .account-name) { display: none; }
 .table-landscape .brand-name { font-size: 16px; white-space: nowrap; }
 .table-landscape .room-chip { min-width: 0; padding-inline: 6px; overflow: hidden; text-overflow: ellipsis; }
-.table-landscape .topbar .pill { min-height: 32px; padding: 2px 10px; white-space: nowrap; }
+.table-landscape .topbar .pill { min-height: 28px; padding: 2px 10px; white-space: nowrap; }
 .table-landscape .stage { width: 100%; min-height: 0; padding: 0; }
 
 .table-landscape .match {
@@ -76,64 +64,81 @@ body {
 }
 .table-landscape .arena {
   --table-gutter: 6px;
+  --log-gutter: var(--table-gutter);
   --table-space-height: calc(var(--usable-table-height) - var(--topbar-height));
   --table-content-width: calc(var(--table-width) - var(--safe-left) - var(--safe-right));
-  --badge-width: clamp(84px, calc(var(--table-content-width) * .13), 120px);
-  --seat-art-height: clamp(60px, calc(var(--table-space-height) * .34), 150px);
-  --rival-width: clamp(70px, min(calc(var(--table-content-width) * .17), calc(var(--seat-art-height) * .8)), 150px);
-  --your-width: clamp(74px, min(calc(var(--table-content-width) * .15), calc(var(--seat-art-height) * .8)), 132px);
-  --actions-width: clamp(96px, calc(var(--table-content-width) * .15), 132px);
-  --hand-card-width: clamp(40px, calc(var(--table-space-height) * .19), 78px);
-  --played-width: clamp(36px, calc(var(--table-space-height) * .18), 82px);
-  --log-width: clamp(108px, calc(var(--table-content-width) * .18), 166px);
-  --dock-height: calc(var(--hand-card-width) * 130 / 93 + 25px);
-  --self-height: calc(var(--seat-art-height) + 34px);
-  --table-sidebar: max(var(--self-width), var(--field-log-space));
+  --badge-width: clamp(76px, calc(var(--table-content-width) * .12), 108px);
+  --seat-art-height: clamp(58px, min(calc(var(--table-space-height) * .3), calc((var(--table-content-width) - var(--field-log-space)) * .2)), 134px);
+  --side-seat-top: clamp(44px, calc(var(--seat-art-height) * .43), 60px);
+  --rival-width: calc(var(--seat-art-height) * .8);
+  --your-width: var(--rival-width);
+  --actions-width: clamp(108px, calc(var(--table-content-width) * .18), 164px);
+  --hand-card-width: clamp(50px, calc(var(--table-space-height) * .205), 84px);
+  --played-width: clamp(44px, calc(var(--table-space-height) * .2), 86px);
+  --log-width: clamp(112px, calc(var(--table-content-width) * .2), 176px);
+  --dock-height: calc(var(--seat-art-height) + 28px);
   min-width: 0;
 }
-.table-landscape .arena:has(.self-skills:not(:empty)) { --skill-rail-width: clamp(64px, calc(var(--table-content-width) * .12), 96px); }
+.table-landscape .arena:has(.self-skills:not(:empty)) { --skill-rail-width: clamp(52px, calc(var(--table-content-width) * .095), 88px); }
+.table-landscape .arena.log-open { --field-log-space: var(--log-space); }
+.table-landscape .arena:not(.choosing) {
+  background: linear-gradient(180deg, #17181357, #17181330 55%, #17130cca), url("./table-bg-2.jpg") center / cover no-repeat;
+}
+.table-landscape .arena:not(.choosing)::before { box-shadow: inset 0 0 38px #18140f66; }
 
-/* 牌桌：对手排在上排，中央出牌，回合信息压在左上角。 */
+/* 四席和六席围绕中央牌面排布，上家居左，下家居右。 */
 .table-landscape .arena .arena-field {
   container: table-field / size;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 2px;
-  padding: 6px calc(var(--table-gutter) + var(--field-log-space)) 2px var(--table-gutter);
+  padding: 8px calc(var(--table-gutter) + var(--field-log-space)) 2px var(--table-gutter);
   align-items: start;
 }
 .table-landscape .arena .seats {
   grid-area: 1 / 1 / 2 / -1;
-  display: flex; align-items: flex-start; justify-content: space-evenly;
-  gap: clamp(3px, .7vw, 8px);
-  padding: 0 0 0 calc(var(--badge-width) + 6px);
+  display: flex; align-items: flex-start; justify-content: center;
+  gap: clamp(4px, calc(var(--table-content-width) * .009), 10px);
+  padding: 0 calc(max(var(--badge-width), var(--rival-width)) + 5px);
 }
 .table-landscape .arena .seats .seat {
   position: relative; inset: auto;
-  flex: 1 1 0; min-width: 0; max-width: var(--rival-width);
+  flex: 0 1 var(--rival-width); width: var(--rival-width); min-width: 0;
   gap: 2px;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "avatar" "meta";
 }
+.table-landscape .arena:not(.duel) .seats .seat-pos-1,
+.table-landscape .arena:is(.two-v-two, .hulao) .seats .seat-pos-3,
+.table-landscape .arena.three-v-three .seats .seat-pos-5 {
+  position: absolute; inset-block-start: var(--side-seat-top); margin: 0;
+}
+.table-landscape .arena:not(.duel) .seats .seat-pos-1 { inset-inline-start: 0; }
+.table-landscape .arena:is(.two-v-two, .hulao) .seats .seat-pos-3,
+.table-landscape .arena.three-v-three .seats .seat-pos-5 { inset-block-start: calc(var(--side-seat-top) - 14px); inset-inline-end: 0; }
 .table-landscape .arena .seats .seat :is(.seat-avatar, .seat-meta) { width: 100%; }
-.table-landscape .seat-card { --seal-size: 18px; height: var(--seat-art-height); aspect-ratio: auto; }
+.table-landscape .seat-card { --seal-size: 18px; aspect-ratio: 4 / 5; }
 .table-landscape .seat-card .portrait img {
   inset: 0; width: 100%; height: 100%; object-position: center 18%;
 }
 /* 卡面：势力印左上，身份或敌友标记右上，竖排将名贴左缘，手牌数左下，体力珠沿右缘。 */
-.table-landscape .seat-strip { left: 3px; top: calc(var(--seal-size) + 7px); font-size: clamp(12px, calc(var(--table-content-width) * .017), 15px); }
+.table-landscape .seat-strip {
+  left: 2px; top: calc(var(--seal-size) + 4px); padding-block: 2px;
+  font: 700 clamp(11px, calc(var(--seat-art-height) * .13), 15px) / 1 var(--font-body);
+}
 .table-landscape .seat-kingdom { left: 3px; top: 3px; }
 .table-landscape .arena.three-v-three .seat-kingdom { left: 3px; right: auto; }
 .table-landscape .seat-badge { left: auto; right: 3px; top: 3px; }
 .table-landscape .seat-tag { right: 3px; top: 3px; }
 .table-landscape .seat-hand { left: 3px; bottom: 3px; }
 .table-landscape .seat-hp { right: 3px; bottom: 3px; gap: 2px; }
-.table-landscape .hp-pip { width: 10px; }
-.table-landscape .hp-num { font-size: 10px; line-height: 1.1; }
+.table-landscape .hp-pip { width: 9px; }
+.table-landscape .seat-hp:has(.hp-pip:nth-child(6)) .hp-pip { display: none; }
+.table-landscape .hp-num { font-size: 11px; line-height: 1.1; }
 .table-landscape .seat-card .seat-gear { display: none; }
 .table-landscape .seat-gear-button {
-  position: absolute; z-index: 3; inset: auto 26px 3px 24px; display: grid; width: auto; min-height: 18px; margin: 0;
-  padding: 1px 2px; gap: 1px; font-size: 9px;
+  position: absolute; z-index: 3; inset: auto 20px 3px 20px; display: grid; width: auto; min-height: 16px; margin: 0;
+  padding: 1px; gap: 1px; font-size: 8px;
 }
 .table-landscape .seat.in-turn .seat-avatar::before { top: -6px; font-size: 9px; padding: 0 5px; }
 .table-landscape .combat-marker {
@@ -145,49 +150,58 @@ body {
 .table-landscape .arena.targeting .seat.selected-target .seat-avatar::after { top: 44%; bottom: auto; }
 .table-landscape .seat.selected-target .seat-face-down { top: 28%; }
 .table-landscape .seat-meta {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 4px; line-height: 1.1;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1px 4px; line-height: 1.12;
+  color: #fff4d9; text-shadow: 0 1px 2px #150d07, 0 0 4px #150d07;
 }
-.table-landscape .seat-name { flex: 1 0 100%; gap: 2px; padding: 0 1px; border: 0; background: none; font-size: 10px; }
+.table-landscape .seat-name { flex: 1 0 100%; gap: 3px; padding: 1px 3px; border: 0; background: #251b13de; font-size: 11px; }
 .table-landscape :is(.seat-order, .seat-sub) { font-size: 9px; }
-.table-landscape .seat-order { white-space: nowrap; }
+.table-landscape .seat-order { min-width: 0; }
+.table-landscape .seat-order .seat-first { display: none; }
 .table-landscape .seat-status .seat-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table-landscape .seat-status .seat-wake { min-width: 0; padding-inline: 2px; overflow: hidden; text-overflow: ellipsis; }
 .table-landscape .seat-status .seat-delayed { order: -1; display: flex; flex: none; gap: 2px; }
 .table-landscape .seat-status .delayed-chip { padding: 0 2px; font-size: 9px; }
 .table-landscape .arena .round-badge {
-  position: absolute; inset: 6px auto auto var(--table-gutter);
-  width: var(--badge-width); max-width: var(--badge-width); margin: 0; padding: 4px 6px; gap: 5px;
+  position: absolute; grid-area: auto; inset: 3px auto auto var(--table-gutter);
+  width: max-content; max-width: var(--badge-width); margin: 0; padding: 2px 4px; gap: 4px;
 }
-.table-landscape .round-badge-card { width: 16px; height: 22px; }
+.table-landscape .arena.hulao .round-badge { max-width: 145px; }
+.table-landscape .round-badge-card { width: 12px; height: 18px; }
 .table-landscape .round-badge-copy { line-height: 1.15; }
-.table-landscape .round-badge-round { font-size: 13px; }
-.table-landscape .round-badge :is(.round-badge-deck, .three-round, .hulao-status) { font-size: 10px; white-space: normal; }
+.table-landscape .round-badge-round { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+.table-landscape .round-badge :is(.round-badge-deck, .three-round, .hulao-status) { font-size: 10px; white-space: nowrap; }
 .table-landscape .arena .center-stage {
   grid-area: 2 / 1; align-self: stretch; flex-direction: row; padding: 0; gap: 6px;
+  margin-block-end: calc(-1 * clamp(16px, calc(var(--table-space-height) * .073), 28px));
 }
+.table-landscape .arena:not(.duel) .center-stage { margin-inline: calc(var(--rival-width) + 5px); }
 .table-landscape .arena .center-stage:has(> #grace-pool:not(:empty)) {
-  --grace-header-height: clamp(24px, calc(var(--table-space-height) * .092), 48px);
+  --grace-header-height: clamp(18px, calc(var(--table-space-height) * .075), 38px);
   gap: 4px 0;
 }
 .table-landscape .arena .center-stage .played-cards {
   --responsive-card-width: min(var(--played-width), max(28px, calc(100cqh * 93 / 130)));
   min-width: 0; max-width: 100%; max-height: 100%; gap: 5px;
 }
+.table-landscape .played-cards.spread:has(.played-card:nth-child(5)) {
+  --shown-card-width: min(var(--responsive-card-width), max(28px, calc((100cqw - 25px) / 6)));
+}
 .table-landscape .arena .combat-callout {
-  min-height: 20px; max-width: min(44%, 230px); padding: 2px 7px; font-size: 12px;
+  min-height: 22px; max-width: min(44%, 230px); padding: 3px 7px; font-size: 13px;
 }
 .table-landscape .arena .combat-callout:not(:empty) + .played-cards { max-width: 54%; }
 
-/* 底栏：左侧工具，中间手牌，右侧操作按钮紧贴自己的武将牌。 */
+/* 底栏：工具靠左，手牌向右展开，询问和技能靠近自己的武将。 */
 .table-landscape .hand-dock {
-  grid-template-columns: auto minmax(0, 1fr) var(--actions-width);
-  grid-template-areas: "tools hand actions";
+  grid-template-columns: auto minmax(0, 1fr) var(--actions-width) var(--self-width);
+  grid-template-areas: "tools hand actions self";
   align-items: end;
   gap: 3px 6px;
-  padding: 0 calc(var(--table-gutter) + var(--self-width) + 6px) 4px var(--table-gutter);
+  padding: 0 var(--table-gutter) 4px;
+  background: linear-gradient(180deg, transparent, #170f09d9 70%);
 }
 .table-landscape .hand-dock:has(#grace-pick:not([hidden])) {
-  grid-template-columns: auto minmax(0, 1fr) calc(var(--actions-width) * 1.8);
+  grid-template-columns: auto minmax(0, 1fr) calc(var(--actions-width) * 1.4) var(--self-width);
 }
 .table-landscape :is(.player-row, .hand-area) { display: contents; }
 .table-landscape .equipment-bar { display: none; }
@@ -196,6 +210,7 @@ body {
 .table-landscape .dock-tools .pill { min-height: 26px; padding: 2px 6px; font-size: 12px; }
 .table-landscape .hand-count { padding-inline: 2px; font-size: 11px; text-align: center; }
 .table-landscape .hand { min-height: 0; justify-content: safe start; padding: 13px 4px 4px; }
+.table-landscape .hand .hand-card + .hand-card { margin-inline-start: 2px; }
 .table-landscape .arena:has(#grace-pool:not(:empty), .grace-flight) .hand {
   min-block-size: calc(var(--hand-card-width) * 130 / 93 + 17px);
 }
@@ -204,33 +219,35 @@ body {
   grid-area: actions;
   display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: safe flex-end;
   gap: 3px; padding: 0 0 4px; min-width: 0;
-  max-height: calc(var(--hand-card-width) * 130 / 93 + 22px);
+  max-height: var(--dock-height);
   overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
 }
 .table-landscape .turn-actions:has(#grace-pick:not([hidden])) { max-height: none; }
-.table-landscape .action-head { flex-direction: column; align-items: center; gap: 1px; text-align: center; }
-.table-landscape .action-title { font-size: 13px; line-height: 1.2; }
-.table-landscape .action-note { font-size: 10px; line-height: 1.2; }
-.table-landscape .turn-skill-options { flex-direction: column; align-items: stretch; gap: 3px; max-width: none; padding: 0; }
-.table-landscape .turn-skill-options .skill-btn { min-height: 34px; touch-action: manipulation; white-space: normal; }
-.table-landscape .turn-actions :is(.turn-actions-row, .turn-actions-sub) { flex-direction: column; align-items: stretch; gap: 3px; }
-.table-landscape .turn-actions :is(.action-btn, .pill) {
-  min-width: 0; min-height: 36px; padding: 2px 6px; font-size: 14px;
+.table-landscape .action-head {
+  flex-direction: column; flex-wrap: nowrap; align-items: center; gap: 2px; min-height: 0; overflow: hidden;
+  padding: 3px 4px; border-radius: 4px; background: #241810ed; text-align: center;
 }
-.table-landscape .target-hint { font-size: 11px; line-height: 1.2; padding: 2px 4px; }
+.table-landscape .action-title { flex: none; font: 700 14px / 1.2 var(--font-body); }
+.table-landscape .action-note { min-height: 0; overflow-y: auto; scrollbar-width: thin; font-size: 12px; line-height: 1.24; }
+.table-landscape .dying-peaches { flex: none; padding: 1px 3px; font-size: 12px; }
+.table-landscape .turn-skill-options { flex: none; justify-content: safe start; gap: 3px; padding: 0; }
+.table-landscape .turn-skill-options .skill-btn { min-height: 32px; touch-action: manipulation; }
+.table-landscape .turn-actions :is(.turn-actions-row, .turn-actions-sub) { flex: none; align-items: stretch; gap: 3px; }
+.table-landscape .turn-actions :is(.action-btn, .pill) {
+  flex: 1 0 min(47%, 64px); min-width: 0; min-height: 34px; padding: 2px 3px;
+  font: 700 13px / 1.2 var(--font-body); letter-spacing: 0;
+}
+.table-landscape .target-hint { flex: none; font-size: 12px; line-height: 1.2; padding: 2px 4px; }
 .table-landscape .turn-actions :is(.action-btn, .pill),
 .table-landscape .dock-tools .pill { touch-action: manipulation; }
 .table-landscape .grace-pick { width: auto; min-width: 0; }
 .table-landscape .grace-cards { justify-content: flex-start; gap: 4px; min-width: 0; padding: 2px; }
 .table-landscape .grace-cards .hand-card { width: clamp(34px, calc(var(--actions-width) / 3), 48px); }
-.table-landscape .self-zone {
-  position: absolute; inset: auto var(--table-gutter) 4px auto; width: var(--self-width);
-}
-.table-landscape .self-skills { max-height: max(122px, calc(var(--seat-art-height) + 26px)); }
-.table-landscape .self-skills .skill-btn { min-height: 34px; }
+.table-landscape .self-zone { grid-area: self; width: var(--self-width); }
+.table-landscape .self-skills { max-height: var(--dock-height); }
+.table-landscape .self-skills .skill-btn { min-height: 32px; padding-inline: 3px; }
 .table-landscape .arena .log-panel {
-  inset-block: 6px calc(var(--self-height) - var(--dock-height) + 12px);
-  max-height: none;
+  inset-block: 6px;
 }
 
 /* 选将：其他席位排在上排，自己的席位在右下，面板占满剩余高度并可内部滚动。 */
