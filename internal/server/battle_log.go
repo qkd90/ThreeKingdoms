@@ -19,6 +19,9 @@ func (g *room) battleLogName(seat int) string {
 }
 
 func (p *player) battleLogName() string {
+	if p.Concealed {
+		return kingdomWarRoleName(p)
+	}
 	if role := roleByID(p.Role); role != nil {
 		return role.Name
 	}

@@ -631,6 +631,12 @@ func (g *room) endTurn(seat int, discardIDs []int) error {
 		}
 	}
 	g.setTablePhase("discard")
+	if g.KingdomWar != nil && p.YinYangFish && !slices.Contains(p.UsedSkills, "kw-fish-discard-offer") {
+		p.UsedSkills = append(p.UsedSkills, "kw-fish-discard-offer")
+		g.ResumeEnd, g.ResumeDiscard = true, discardIDs
+		g.askPrompt(promptSpec{Key: "kw-fish-discard", Name: "阴阳鱼", Text: "可弃置「阴阳鱼」，令本回合手牌上限+2", Seat: seat, Source: seat, Options: []string{"本回合手牌上限+2"}, Skip: true})
+		return nil
+	}
 	if !p.SkipDiscard && g.offerFenli(seat, "discard") {
 		g.ResumeEnd, g.ResumeDiscard = true, discardIDs
 		return nil
@@ -954,6 +960,7 @@ func (g *room) startTurn(seat int) {
 			g.LastRegularSeat = seat + 1
 		}
 		g.Turn, g.TurnNumber = seat, g.TurnNumber+1
+		g.updateKingdomWarBattlefield()
 		turnName := g.battleLogName(seat)
 		g.record(fmt.Sprintf("第 %d 回合，轮到 %s", g.TurnNumber, turnName))
 		g.setTablePhase("round")
@@ -1076,11 +1083,26 @@ func (g *room) afterRoundStart(seat int) {
 
 func (g *room) beginPreparation(seat int) {
 	g.setTablePhase("prepare")
+	p := &g.Players[seat]
+	if g.KingdomWar != nil && !slices.Contains(p.UsedSkills, "kw-prepare-reveal") {
+		p.UsedSkills = append(p.UsedSkills, "kw-prepare-reveal")
+		var offers []promptSpec
+		if !p.MainRevealed {
+			offers = append(offers, promptSpec{Key: "kw-reveal-start", Tag: "main", Name: "明置主将", Text: "可在准备阶段开始时明置主将，或保持暗置", Seat: seat, Source: seat, Options: []string{"明置"}, Skip: true})
+		}
+		if !p.SubRevealed {
+			offers = append(offers, promptSpec{Key: "kw-reveal-start", Tag: "sub", Name: "明置副将", Text: "可在准备阶段开始时明置副将，或保持暗置", Seat: seat, Source: seat, Options: []string{"明置"}, Skip: true})
+		}
+		if len(offers) > 0 {
+			g.PendingQueue = append(g.PendingQueue, pendingState{Kind: "resume-begin-prepare", Target: seat})
+			g.startPromptChain(offers)
+			return
+		}
+	}
 	g.awaken(seat)
 	if g.Phase != playing || !g.alive(seat) {
 		return
 	}
-	p := &g.Players[seat]
 	id, hp := "tishen", min(p.TishenHP, p.MaxHP)
 	if g.hasSkill(seat, "tishen_jie") {
 		id, hp = "tishen_jie", p.MaxHP
@@ -1728,6 +1750,12 @@ func (g *room) chooseAI() error {
 		if len(pool) == 0 {
 			break
 		}
+		if g.KingdomWar != nil {
+			if err := g.chooseKingdomWarAI(seat); err != nil {
+				return err
+			}
+			continue
+		}
 		role := pool[rand.IntN(len(pool))]
 		versions := g.choiceVariants(seat)[role]
 		if index := rand.IntN(len(versions) + 1); index < len(versions) {
@@ -1746,14 +1774,25 @@ func (g *room) stepAI(seat, difficulty int) error {
 
 func (g *room) stepAIView(seat, difficulty int) error {
 	self := &g.Players[seat]
+	if g.KingdomWar != nil {
+		if action, ok := g.aiKingdomWarAction(seat); ok {
+			return g.apply(seat, action)
+		}
+	}
 	if g.Pending && g.PendingKind == promptKind {
 		if answer, ok := g.aiPromptAnswer(seat); ok {
 			return g.apply(seat, answer)
 		}
 		return g.apply(seat, move{Action: "accept"})
 	}
-	if g.Pending && g.PendingKind == "nullify" && !g.aiWantsNullify(seat) {
-		return g.apply(seat, move{Action: "accept"})
+	if g.Pending && g.PendingKind == "nullify" {
+		wantNullify := g.aiWantsNullify(seat)
+		if kingdomWarWant, handled := g.kingdomWarAIWantsNullify(seat); handled {
+			wantNullify = kingdomWarWant
+		}
+		if !wantNullify {
+			return g.apply(seat, move{Action: "accept"})
+		}
 	}
 	if g.Pending {
 		if g.PendingKind == "qingjian" {
@@ -2124,7 +2163,10 @@ func (g *room) stepAIView(seat, difficulty int) error {
 			}
 		}
 	}
-	priority := []string{"peach", "crossbow", "double_sword", "qinggang_sword", "ice_sword", "guding_blade", "blade", "spear", "axe", "halberd", "fan", "kylin_bow", "eight_diagram", "renwang_shield", "vine", "silver_lion", "jueying", "dilu", "zhuahuangfeidian", "hualiu", "chitu", "dayuan", "zixing", "ex_nihilo", "amazing_grace", "god_salvation", "snatch", "dismantlement", "duel", "savage_assault", "archery_attack", "slash", "fire_slash", "thunder_slash", "analeptic", "indulgence", "collateral", "iron_chain", "lightning", "fire_attack"}
+	if action, ok := g.kingdomWarAICardAction(seat); ok {
+		return g.apply(seat, action)
+	}
+	priority := []string{"peach", "crossbow", "double_sword", "qinggang_sword", "ice_sword", "guding_blade", "blade", "spear", "axe", "sanjian_blade", "wu_liu_sword", "halberd", "fan", "kylin_bow", "eight_diagram", "renwang_shield", "vine", "silver_lion", "jueying", "dilu", "zhuahuangfeidian", "hualiu", "chitu", "dayuan", "zixing", "ex_nihilo", "amazing_grace", "god_salvation", "snatch", "dismantlement", "duel", "savage_assault", "archery_attack", "slash", "fire_slash", "thunder_slash", "analeptic", "indulgence", "collateral", "iron_chain", "lightning", "fire_attack"}
 	if enemySeat >= 0 && self.HP <= 1 {
 		first, slash := 0, slices.Index(priority, "slash")
 		priority[first], priority[slash] = priority[slash], priority[first]

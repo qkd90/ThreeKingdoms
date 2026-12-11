@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="江关对弈，三国题材回合制卡牌对战。支持 1v1、2v2、3v3 和虎牢关联军挑战。">
+  <meta name="description" content="江关对弈，三国题材回合制卡牌对战。支持 1v1、2v2、3v3、8 人国战和虎牢关联军挑战。">
   <title>江关对弈</title>
   <link rel="icon" href="assets/fort.webp">
   <link rel="stylesheet" href="assets/game.css">
@@ -46,7 +46,7 @@
 
     <section id="entry" class="entry" aria-label="大厅">
       <div class="entry-hero">
-        <p class="hero-kicker">标准 · 界限突破 · SP · 风 · 林 · 火 · 山</p>
+        <p class="hero-kicker">标准 · 界限突破 · SP · 风林火山 · 国战</p>
         <h1 class="hero-title">江关对弈</h1>
         <p class="hero-lead">单挑电脑、以房间号邀友对弈，或三人结队挑战虎牢关。</p>
         <ul class="hero-points">
@@ -54,6 +54,7 @@
           <li><b>对坐</b> 1v1 好友房间，各选一将</li>
           <li><b>并肩</b> 2v2 与好友同席，共战两台电脑</li>
           <li><b>布阵</b> 3v3 六席组队，全灭对手</li>
+          <li><b>国战</b> 八人双将暗置，同势力协作争雄</li>
         </ul>
       </div>
       <div class="entry-panel">
@@ -97,6 +98,11 @@
               <span class="mode-seal" aria-hidden="true">阵</span>
               <strong>3v3 组队</strong>
               <small>六席房间 · 三人对三人</small>
+            </button>
+            <button id="create-kingdom-war" type="button" class="mode-card">
+              <span class="mode-seal" aria-hidden="true">国</span>
+              <strong>8 人国战</strong>
+              <small>双将暗置 · 势力争雄</small>
             </button>
             <button id="create-hulao" type="button" class="mode-card">
               <span class="mode-seal" aria-hidden="true">关</span>

@@ -15,6 +15,7 @@ import (
 )
 
 const roomAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+const lobbyAvatarCount = 6
 
 var validRoomCode = regexp.MustCompile(`^[` + roomAlphabet + `]{6}$`)
 
@@ -35,7 +36,7 @@ func (g *room) assignLobbyAvatars() {
 			continue
 		}
 		avatar := p.LobbyAvatar
-		if avatar < 1 || avatar > seatLimit || used[avatar] {
+		if avatar < 1 || avatar > lobbyAvatarCount || used[avatar] {
 			p.LobbyAvatar = 0
 			continue
 		}
@@ -47,8 +48,11 @@ func (g *room) assignLobbyAvatars() {
 		if p.ID == 0 || p.LobbyAvatar != 0 {
 			continue
 		}
-		for used[next] {
+		for next <= lobbyAvatarCount && used[next] {
 			next++
+		}
+		if next > lobbyAvatarCount {
+			continue
 		}
 		p.LobbyAvatar = next
 		next++
@@ -125,6 +129,9 @@ func (g *room) startRoom(seat int) error {
 	if g.Hulao != nil {
 		needed--
 	}
+	if g.KingdomWar != nil {
+		needed = kingdomWarSeatCount * kingdomWarChoices
+	}
 	if len(g.draftPool()) < needed {
 		return requestError{http.StatusConflict, fmt.Sprintf("本模式选将至少需要启用 %d 组不同武将", needed)}
 	}
@@ -134,6 +141,13 @@ func (g *room) startRoom(seat int) error {
 	g.record("所有席位已就座")
 	g.seatMembers()
 	g.dealChoices()
+	if g.KingdomWar != nil {
+		for i := range g.seatCount() {
+			if len(g.Choices[i]) != kingdomWarChoices || !kingdomWarHasPair(g.Choices[i]) {
+				return requestError{http.StatusConflict, "当前国战将池无法为每席发放同势力双将候选，请调整启用武将"}
+			}
+		}
+	}
 	g.record("请各自选择武将")
 	return nil
 }
@@ -141,7 +155,14 @@ func (g *room) startRoom(seat int) error {
 func (g *room) returnToLobby(message string) {
 	lobby := room{Version: roomVersion, Code: g.Code, Revision: g.Revision, Phase: waiting, OwnerID: g.ownerID(),
 		Solo: g.Solo, TwoVTwo: g.TwoVTwo, Hulao: g.Hulao, DebugEnabled: g.DebugEnabled, DisabledHeroes: g.DisabledHeroes, matchTrace: g.matchTrace}
-	if g.Hulao != nil {
+	if g.KingdomWar != nil {
+		lobby.KingdomWar = &kingdomWar{}
+		for i := range g.seatCount() {
+			if p := g.Players[i]; p.ID != 0 {
+				lobby.Players[i] = player{ID: p.ID, Name: p.Name, LobbyAvatar: p.LobbyAvatar}
+			}
+		}
+	} else if g.Hulao != nil {
 		for i := range g.seatCount() {
 			if p := g.Players[i]; p.ID > 0 || i == g.Hulao.bossSeat() {
 				lobby.Players[i] = player{ID: p.ID, Name: p.Name, LobbyAvatar: p.LobbyAvatar}
@@ -200,14 +221,15 @@ func upgradeRoomRoster(ctx context.Context, db *sql.DB) error {
 		for seat := range game.seatCount() {
 			p := &game.Players[seat]
 			if game.Phase == choosing {
-				if missingRole(p.Role) {
-					p.Role, p.Skin, p.HP, p.MaxHP = "", "", 0, 0
+				if missingRole(p.Role) || missingRole(p.SubRole) {
+					p.Role, p.SubRole, p.Skin, p.HP, p.MaxHP = "", "", "", 0, 0
+					p.Concealed, p.MainRevealed, p.SubRevealed = false, false, false
 					changed = true
 				}
 				count := len(game.Choices[seat])
 				game.Choices[seat] = slices.DeleteFunc(game.Choices[seat], missingRole)
 				changed = changed || len(game.Choices[seat]) != count
-			} else if missingRole(p.Role) || missingRole(p.IncarnationRole) || slices.ContainsFunc(p.Incarnations, missingRole) ||
+			} else if missingRole(p.Role) || missingRole(p.SubRole) || missingRole(p.IncarnationRole) || slices.ContainsFunc(p.Incarnations, missingRole) ||
 				slices.ContainsFunc(p.IncarnationSkills, func(c incarnationSkillCard) bool { return missingRole(c.Role) }) ||
 				slices.ContainsFunc(p.AcquiredSkills, func(id string) bool { return skillCatalog[id].ID == "" }) {
 				changed = true
@@ -228,7 +250,7 @@ func upgradeRoomRoster(ctx context.Context, db *sql.DB) error {
 			game.fillChoices()
 			game.record("武将名册已更新，请从当前候选中选将")
 			for seat := range game.seatCount() {
-				if p := &game.Players[seat]; p.ID != 0 && p.Role == "" && len(game.Choices[seat]) == 0 {
+				if p := &game.Players[seat]; p.ID != 0 && p.Role == "" && (len(game.Choices[seat]) == 0 || game.KingdomWar != nil && !kingdomWarHasPair(game.Choices[seat])) {
 					game.returnToLobby("武将名册已更新，可用武将不足，请房主重新开始")
 					break
 				}
@@ -402,7 +424,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 			return err
 		}
 	}
-	if input.Mode != "" && input.Mode != "friend" && input.Mode != "solo" && input.Mode != "team" && input.Mode != "3v3" && input.Mode != "hulao" {
+	if input.Mode != "" && input.Mode != "friend" && input.Mode != "solo" && input.Mode != "team" && input.Mode != "3v3" && input.Mode != "hulao" && input.Mode != "kingdom-war" {
 		return requestError{http.StatusBadRequest, "未知的对战模式"}
 	}
 	ctx := r.Context()
@@ -446,6 +468,10 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request, account user
 	if input.Mode == "hulao" {
 		game.resetHulaoLobby()
 		game.Log = []string{"虎牢关房间已创建，等待联军入席"}
+	}
+	if input.Mode == "kingdom-war" {
+		game.KingdomWar = &kingdomWar{}
+		game.Log = []string{"8 人国战房间已创建，等待玩家加入或添加电脑"}
 	}
 	game.matchTrace = new([]matchEvent)
 	if game.DebugEnabled {
@@ -527,7 +553,14 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request, account user) 
 		return requestError{http.StatusConflict, "该房间已满或已结束"}
 	}
 	joinSeat := -1
-	if game.ThreeVThree != nil {
+	if game.KingdomWar != nil {
+		for candidate := range kingdomWarSeatCount {
+			if game.Players[candidate].ID == 0 {
+				joinSeat = candidate
+				break
+			}
+		}
+	} else if game.ThreeVThree != nil {
 		for _, candidate := range [...]int{3, 1, 4, 2, 5, 0} {
 			if game.Players[candidate].ID == 0 {
 				joinSeat = candidate

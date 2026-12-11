@@ -21,14 +21,15 @@ type threeVThreeView struct {
 
 // threeVThreeOrder 从 start 出发沿所选方向的座位顺序。沿用官方规则集的用语，逆时针即行动顺序，
 // 座位号递增；顺时针为座位号递减。3v3 的群体锦囊可以选方向，濒死救援、改判和连环传导沿逆时针询问。
-func threeVThreeOrder(start int, clockwise bool) [seatLimit]int {
-	var order [seatLimit]int
+func threeVThreeOrder(start int, clockwise bool) []int {
+	const count = 2 * threeVThreeTeamSize
+	order := make([]int, count)
 	step := 1
 	if clockwise {
 		step = -1
 	}
 	for i := range order {
-		order[i] = ((start+i*step)%seatLimit + seatLimit) % seatLimit
+		order[i] = ((start+i*step)%count + count) % count
 	}
 	return order
 }

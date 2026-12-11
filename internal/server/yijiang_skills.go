@@ -222,6 +222,17 @@ func (g *room) kingdomCount() int {
 		if !g.alive(i) {
 			continue
 		}
+		if g.KingdomWar != nil {
+			p := &g.Players[i]
+			if p.Faction != "" {
+				key := p.Faction
+				if p.Ambitious {
+					key = fmt.Sprintf("ambitious:%d", i)
+				}
+				seen[key] = true
+			}
+			continue
+		}
 		if role := g.effectiveRole(i); role != nil {
 			seen[role.Kingdom] = true
 		}

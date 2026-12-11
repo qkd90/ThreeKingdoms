@@ -232,7 +232,7 @@ func (g *room) longdanResponseActions(seat int) []skillAction {
 	return []skillAction{action}
 }
 
-func (g *room) skillActions(seat int) []skillAction {
+func (g *room) modeSkillActions(seat int) []skillAction {
 	actions := make([]skillAction, 0)
 	if g.Phase != playing {
 		return actions
@@ -1148,6 +1148,9 @@ func (g *room) useSkill(seat int, action move) error {
 		return requestError{http.StatusConflict, "当前不能发动此技能"}
 	}
 	id, choice := selectedAction.ID, selectedAction.Choice
+	if handled, err := g.useKingdomWarAction(seat, action, *selectedAction); handled {
+		return err
+	}
 	if g.Pending && (id == "longdan" || id == "longdan_jie") {
 		selected, valid := g.validSkillCards(seat, *selectedAction, action.CardIDs)
 		if !valid {

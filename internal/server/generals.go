@@ -24,12 +24,14 @@ type roleInfo struct {
 	Kingdom      string              `json:"kingdom"`
 	Gender       string              `json:"gender"`
 	HP           int                 `json:"hp"`
+	HPFish       int                 `json:"hpFish,omitempty"`
 	Skills       []skillInfo         `json:"skills"`
 	FutureSkills []skillGrantPreview `json:"futureSkills,omitempty"`
 	Skins        []skinInfo          `json:"skins,omitempty"`
 	PortraitRole string              `json:"portraitRole,omitempty"`
 	ArtRole      string              `json:"artRole,omitempty"`
 	MediaPending bool                `json:"mediaPending,omitempty"`
+	RulesPending bool                `json:"-"`
 }
 
 var skillCatalog = map[string]skillInfo{
@@ -564,8 +566,15 @@ func (g *room) hasSkill(seat int, id string) bool {
 	if on, off := g.jieHillOnHasSkill(seat, id); on || off {
 		return on
 	}
-	role := roleByID(p.Role)
-	if role != nil && slices.ContainsFunc(role.Skills, func(skill skillInfo) bool { return skill.ID == id }) {
+	if g.KingdomWar != nil {
+		if slices.ContainsFunc(g.kingdomWarSkills(seat), func(skill skillInfo) bool {
+			return skill.ID == id || kingdomWarSkillAliases[skill.ID] == id
+		}) {
+			return true
+		}
+	} else if role := roleByID(p.Role); role != nil && slices.ContainsFunc(role.Skills, func(skill skillInfo) bool {
+		return skill.ID == id || officialSkillAliases[skill.ID] == id
+	}) {
 		return true
 	}
 	return slices.Contains(p.AcquiredSkills, id) || p.IncarnationSkill == id
@@ -587,7 +596,11 @@ func (g *room) currentHeroSkills(seat int) []skillInfo {
 		}
 		skills = append(skills, skill)
 	}
-	if role := roleByID(p.Role); role != nil {
+	if g.KingdomWar != nil {
+		for _, skill := range g.kingdomWarSkills(seat) {
+			add(skill.ID)
+		}
+	} else if role := roleByID(p.Role); role != nil {
 		for _, skill := range role.Skills {
 			add(skill.ID)
 		}
@@ -618,6 +631,15 @@ var incarnationExcluded = map[string]bool{
 
 func (g *room) effectiveRole(seat int) *roleInfo {
 	p := &g.Players[seat]
+	if g.KingdomWar != nil {
+		if p.MainRevealed {
+			return roleByID(p.Role)
+		}
+		if p.SubRevealed {
+			return roleByID(p.SubRole)
+		}
+		return nil
+	}
 	if p.IncarnationRole != "" && !p.Broken {
 		if r := roleByID(p.IncarnationRole); r != nil {
 			return r

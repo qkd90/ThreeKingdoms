@@ -73,6 +73,7 @@ func (g *room) setPending(p pendingState) {
 	g.PendingPropagated = p.Propagated
 	g.PendingArmorTried = p.ArmorTried
 	g.PendingShifeiUsed = p.ShifeiUsed
+	g.PendingEquipmentPrompted = p.EquipmentPrompted
 	g.PendingNature = p.Nature
 	g.PendingDeclared = p.Declared
 	g.PendingAreaSeed = p.AreaSeed
@@ -91,7 +92,7 @@ func (g *room) currentSpec() pendingState {
 	return pendingState{Kind: g.PendingKind, Source: g.PendingSource, Target: g.PendingTarget,
 		Aim: g.PendingAim, Damage: g.PendingDamage, Guard: g.PendingGuard, Declared: g.PendingDeclared,
 		Propagated: g.PendingPropagated, ArmorTried: g.PendingArmorTried, ShifeiUsed: g.PendingShifeiUsed,
-		Nature: g.PendingNature, AreaSeed: g.PendingAreaSeed}
+		Nature: g.PendingNature, AreaSeed: g.PendingAreaSeed, EquipmentPrompted: g.PendingEquipmentPrompted}
 }
 
 func (g *room) advancePending() {
@@ -271,6 +272,12 @@ func (g *room) advancePending() {
 			}
 			continue
 		}
+		if handled, stop := g.advanceKingdomWarCardStep(next); handled {
+			if stop {
+				return
+			}
+			continue
+		}
 		if next.Kind == "trick-start" {
 			g.Pending = false
 			g.LastDamageCard = next.DamageCard
@@ -389,6 +396,14 @@ func (g *room) advancePending() {
 			}
 			continue
 		}
+		if next.Kind == "resume-begin-prepare" {
+			g.Pending = false
+			g.beginPreparation(next.Target)
+			if g.Pending {
+				return
+			}
+			continue
+		}
 		if next.Kind == "resume-prepare" {
 			g.Pending = false
 			g.preparePhase(next.Target)
@@ -475,6 +490,7 @@ func (g *room) resetPending() {
 	g.PendingPropagated = false
 	g.PendingArmorTried = false
 	g.PendingShifeiUsed = false
+	g.PendingEquipmentPrompted = false
 	g.PendingNature = ""
 	g.PendingAreaSeed = 0
 	g.PendingCard = nil
@@ -898,6 +914,9 @@ func (g *room) applyTrickEffect(source, target int, kind string, resumed ...bool
 		return
 	}
 	if len(resumed) == 0 && g.offerJieQianxun(source, target, kind, nil) {
+		return
+	}
+	if g.applyKingdomWarTrickEffect(source, target, kind) {
 		return
 	}
 	switch kind {
@@ -1468,7 +1487,7 @@ func (g *room) dealDamage(source, target, amount int, kind string, allowTransfer
 	}
 	step := pendingState{Kind: "damage-apply", Source: source, Target: target, Damage: amount, Declared: kind,
 		DamageCard: damageCard, Card: slashCard, SlashDrunk: slashDrunk, Propagated: len(chained) > 0 && chained[0],
-		AllowTransfer: allowTransfer}
+		AllowTransfer: allowTransfer, Transferred: !allowTransfer}
 	if g.alive(source) && !step.Propagated && g.hasSkill(source, "anjian") && slashCard != nil &&
 		g.distance(target, source) > g.attackRange(target) {
 		step.Damage++
@@ -1643,7 +1662,7 @@ func (g *room) applyDamage(step pendingState) {
 		}
 	}
 	step = pendingState{Kind: afterDamageStep, Source: source, Target: target, Damage: amount, Declared: kind,
-		Card: slashCard, DamageCard: damageCard, Propagated: propagated, SlashDrunk: slashDrunk,
+		Card: slashCard, DamageCard: damageCard, Propagated: propagated, SlashDrunk: slashDrunk, AllowTransfer: step.AllowTransfer, Transferred: step.Transferred,
 		Adjacent: source != target && g.alive(source) && g.distance(source, target) <= 1}
 	if !g.checkDeath(source, target, step) {
 		g.finishDamage(step)
@@ -1658,6 +1677,14 @@ func (g *room) finishDamage(step pendingState) {
 	p := &g.Players[target]
 	damageCard, slashCard := step.DamageCard, step.Card
 	resuming := step.Kind == afterRetaliationStep
+	if !resuming && !step.EquipmentPrompted {
+		step.EquipmentPrompted = true
+		if spec, ok := g.kingdomWarTripleOffer(step); ok {
+			g.PendingQueue = append([]pendingState{step}, g.PendingQueue...)
+			g.askPrompt(spec)
+			return
+		}
+	}
 	if !resuming {
 		if damageCard != nil && damageCard.ConvertedBy == "zhanjue" && g.alive(damageCard.Caster-1) {
 			caster := damageCard.Caster - 1
@@ -1966,6 +1993,9 @@ func (g *room) finishHPLoss(seat, count int) {
 // canSave 判断该角色是否有可用救援。酒只供濒死者自救。
 func (g *room) canSave(seat, dying int) bool {
 	p := &g.Players[seat]
+	if g.KingdomWar != nil && p.Pearl && seat == dying {
+		return true
+	}
 	if p.YijueTurn == g.TurnNumber+1 {
 		return false
 	}
@@ -1977,7 +2007,7 @@ func (g *room) canSave(seat, dying int) bool {
 		if seat != dying && g.hasSkill(seat, "jiaozhao") && p.JiaozhaoKind == "peach" && p.JiaozhaoCard == c.ID {
 			return true
 		}
-		if c.Kind == "peach" || seat == dying && g.effectiveCard(seat, c).Kind == "analeptic" {
+		if c.Kind == "peach" && (g.KingdomWar == nil || !g.KingdomWar.Battlefield) || seat == dying && g.effectiveCard(seat, c).Kind == "analeptic" {
 			return true
 		}
 		if jijiu && g.isRed(seat, c) {
@@ -2114,6 +2144,9 @@ func (g *room) eliminate(source, target int) {
 	p.Hand, p.Weapon, p.Armor, p.HorsePlus, p.HorseMinus, p.Delayed = nil, nil, nil, nil, nil, nil
 	p.Shield = 0
 	p.Dead = true
+	if g.KingdomWar != nil {
+		g.revealKingdomWarOnDeath(target)
+	}
 	g.discardPublic(p.Fields...)
 	g.discardPublic(p.Buqu...)
 	g.discardPublic(p.Chun...)
@@ -2191,6 +2224,10 @@ func (g *room) finishElimination(killer, target int) {
 		victor.IncarnationRole = ""
 		g.record(victor.battleLogName() + " 因「断肠」失去全部武将技能")
 	}
+	if g.KingdomWar != nil {
+		g.finishKingdomWarElimination(killer, target)
+		return
+	}
 	if g.ThreeVThree != nil && killer >= 0 {
 		g.draw(killer, 3)
 		g.record(fmt.Sprintf("%s 击杀 %s，摸三张牌", g.battleLogName(killer), p.battleLogName()))
@@ -2219,6 +2256,13 @@ func (g *room) finish(winner, loser int) {
 	g.Phase, g.Winner, g.DebugPausedAt = finished, winner, 0
 	if winner < 0 {
 		g.record("双方平局")
+	} else if g.KingdomWar != nil {
+		p := &g.Players[winner]
+		if p.Ambitious {
+			g.record(p.Name + " 以野心家身份获胜")
+		} else {
+			g.record(kingdomName(p.Faction) + "势力获胜")
+		}
 	} else if g.Hulao != nil {
 		if winner == g.Hulao.bossSeat() {
 			g.record("吕布守住虎牢关")

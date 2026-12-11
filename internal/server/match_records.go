@@ -39,6 +39,8 @@ type matchStep struct {
 func (g *room) beginMatchRecord(ctx context.Context, tx *sql.Tx, at int64, partial bool) error {
 	mode := "friend"
 	switch {
+	case g.KingdomWar != nil:
+		mode = "kingdom-war"
 	case g.Hulao != nil:
 		mode = "hulao"
 	case g.ThreeVThree != nil:
@@ -154,6 +156,11 @@ func (g *room) matchSnapshot(ctx context.Context, tx *sql.Tx, at int64, command 
 			outcome = "联军补给耗尽"
 		case g.Winner < 0:
 			outcome = "平局"
+		case g.KingdomWar != nil:
+			outcome = kingdomName(g.Players[g.Winner].Faction) + "势力获胜"
+			if g.Players[g.Winner].Ambitious {
+				outcome = "野心家 " + g.Players[g.Winner].Name + " 获胜"
+			}
 		case g.ThreeVThree != nil:
 			outcome = threeVThreeTeamNames[g.teamIndex(g.Winner)] + "获胜"
 		case g.TwoVTwo:

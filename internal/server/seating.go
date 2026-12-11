@@ -34,6 +34,10 @@ func (g *room) seatOf(id int64) int {
 // 两方各掷一次骰子，点数大的一方坐单号位并先出，平点重掷；先出牌有优势，
 // 由掷骰决定归属。各方成员在己方席位内随机排列。虎牢关由联军先手，吕布坐二号位。
 func (g *room) seatMembers() {
+	if g.KingdomWar != nil {
+		g.seatKingdomWarMembers()
+		return
+	}
 	var teams [2][]player
 	for i := range g.seatCount() {
 		p := g.Players[i]

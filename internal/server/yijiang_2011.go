@@ -26,6 +26,22 @@ func (g *room) xianzhenExtraTrick(kind string) bool {
 
 func (g *room) effectiveCard(seat int, c card) card {
 	g.jieYj1OnEffectiveCard(seat, &c)
+	if g.KingdomWar != nil && g.KingdomWar.Battlefield && c.Kind == "peach" && c.ConvertedBy == "" && c.OriginalKind == "" {
+		kind := ""
+		if !g.Pending && g.Turn == seat {
+			kind = "slash"
+		} else if g.Pending {
+			switch g.PendingKind {
+			case "strike", "archery":
+				kind = "jink"
+			case "savage", "duel", "luanwu", "tiaoxin", "collateral", "blade":
+				kind = "slash"
+			}
+		}
+		if kind != "" {
+			c.OriginalKind, c.Kind, c.ConvertedBy = c.Kind, kind, "kw-battlefield"
+		}
+	}
 	if c.Kind == "analeptic" && g.hasSkill(seat, "jinjiu") {
 		c.OriginalKind, c.Kind = c.Kind, "slash"
 	}

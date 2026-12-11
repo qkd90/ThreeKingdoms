@@ -105,7 +105,7 @@ func (g *room) end2017(seat int) []promptSpec {
 			p.HuiminTargets = short
 		}
 	}
-	if role := roleByID(p.Role); role != nil && role.Gender == "male" && slices.ContainsFunc(g.Deck, func(c card) bool { return isSlashKind(c.Kind) }) {
+	if role := g.effectiveRole(seat); role != nil && role.Gender == "male" && slices.ContainsFunc(g.Deck, func(c card) bool { return isSlashKind(c.Kind) }) {
 		for _, i := range other {
 			if g.hasSkill(i, "fuzhu") && len(g.Deck) <= g.Players[i].HP*10 {
 				specs = append(specs, promptSpec{Key: "fuzhu", Name: "伏诛", Text: "可依次向当前角色使用牌堆内的杀，随后洗牌",

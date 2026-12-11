@@ -261,7 +261,8 @@ func (g *room) yijiang2015Active(seat, target int, id string, selected []card) {
 func (g *room) playEnd2015(seat int) {
 	if g.Players[seat].Counters["yanyu"] >= 2 && g.hasSkill(seat, "yanyu") {
 		targets := g.livingTargets(func(i int) bool {
-			return roleByID(g.Players[i].Role) != nil && roleByID(g.Players[i].Role).Gender == "male"
+			role := g.effectiveRole(i)
+			return role != nil && role.Gender == "male"
 		})
 		if len(targets) > 0 {
 			g.startPromptChain([]promptSpec{{Key: "choose-draw", Tag: "yanyu", Name: "燕语", Text: "可令一名男性角色摸两张牌",

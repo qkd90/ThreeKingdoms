@@ -57,7 +57,7 @@ func (s *server) executeRoomAction(ctx context.Context, account user, action mov
 		}
 	}
 	if action.Action == "end-game" {
-		if (game.ThreeVThree != nil || game.Hulao != nil) && account.ID != game.ownerID() {
+		if (game.ThreeVThree != nil || game.Hulao != nil || game.KingdomWar != nil) && account.ID != game.ownerID() {
 			return requestError{http.StatusConflict, "只有房主可以解散房间"}
 		}
 		if err := game.archiveDisband(ctx, tx, command, "房间已解散"); err != nil {

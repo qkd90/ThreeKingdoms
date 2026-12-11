@@ -496,6 +496,8 @@ button.pre-seat-card:disabled { cursor: wait; }
 .role-choice.kingdom-shu .role-kingdom { background: #743a2d; }
 .role-choice.kingdom-wu .role-kingdom { background: #285447; }
 .role-choice.kingdom-qun .role-kingdom { background: #59446a; }
+.role-choice.kingdom-jin .role-kingdom { background: #38556b; }
+.role-choice.kingdom-god .role-kingdom { background: #765e20; }
 .role-hp { inset-inline: auto 4px; color: #d9f4ce; }
 .role-name {
   position: absolute; inset: auto 0 0; padding: 10px 4px 4px; text-align: center; overflow-wrap: anywhere;
@@ -591,6 +593,8 @@ body.in-match { background: var(--table); }
 .seat-card.kingdom-shu { --seat-banner: #68392c; }
 .seat-card.kingdom-wu { --seat-banner: #364d3b; }
 .seat-card.kingdom-qun { --seat-banner: #554758; }
+.seat-card.kingdom-jin { --seat-banner: #38556b; }
+.seat-card.kingdom-god { --seat-banner: #765e20; }
 .seat-card .portrait { position: absolute; inset: 0; }
 .seat-card img { object-position: center 24%; }
 .seat-card img[src$=".jpg"] { inset: -5% auto auto -10%; width: 120%; height: 130%; max-width: none; object-position: center top; }
@@ -1353,6 +1357,56 @@ dialog h3 { margin: 18px 0 8px; color: var(--gold); font-size: 16px; letter-spac
 .arena.hulao .seats { grid-row: 2; gap: 8px; }
 .arena.hulao .hulao-boss .seat-card { border-color: #d4a272; }
 .arena.hulao-finale .hulao-boss .seat-card { border-color: #e08a76; }
+
+/* 八人国战：五席顶排，两侧各一席；双将共用原席位宽度。 */
+.arena.kingdom-war {
+  --kw-gap: clamp(4px, .65vw, 10px);
+  --kw-side-width: clamp(62px, min(8vw, 17svh), 128px);
+  --kw-seat-width: min(var(--rival-width), calc((100vw - var(--field-log-space) - 2 * var(--kw-side-width) - 2 * var(--table-gutter) - 4 * var(--kw-gap) - 16px) / 5));
+}
+.arena.kingdom-war .seats {
+  grid-template-columns: repeat(5, var(--kw-seat-width)); justify-content: center;
+  gap: var(--kw-gap); padding: clamp(12px, 2svh, 22px) calc(var(--kw-side-width) + var(--table-gutter)) 0;
+}
+.arena.kingdom-war .seats .seat { width: var(--kw-seat-width); }
+.arena.kingdom-war .seats :is(.seat-pos-1, .seat-pos-7) { position: absolute; top: clamp(165px, 34svh, 290px); width: var(--kw-side-width); }
+.arena.kingdom-war .seats .seat-pos-1 { left: var(--table-gutter); }
+.arena.kingdom-war .seats .seat-pos-7 { right: var(--log-space); }
+.arena.kingdom-war .center-stage { margin-inline: calc(var(--kw-side-width) + var(--table-gutter)); }
+.arena.kingdom-war .played-cards.spread { max-width: min(72%, 1080px); }
+.seat-card.dual-general { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.general-slot { position: relative; min-width: 0; height: 100%; overflow: hidden; background: #17130f; }
+.general-slot + .general-slot { border-left: 1px solid #b68d5e88; }
+.general-slot .portrait { position: absolute; inset: 0; }
+.general-slot .portrait img { object-position: center 18%; }
+.general-slot.concealed .portrait { filter: brightness(.42) saturate(.6); }
+.general-slot.concealed::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(45deg, transparent 0 5px, #d2ad6912 5px 6px); }
+.general-back { position: absolute; inset: 0; display: grid; place-items: center; color: #c9a66a; font: 700 clamp(22px, 3vw, 38px) / 1 var(--font-display); background: radial-gradient(ellipse, #493423, #17130f 72%); }
+.general-slot-position { position: absolute; z-index: 2; top: 3px; left: 3px; padding: 1px 2px; border-radius: 2px; background: #1a130dcc; color: #e7c78e; font-size: 9px; }
+.general-slot-name { position: absolute; z-index: 2; inset: auto 0 0; padding: 5px 1px 3px; background: linear-gradient(transparent, #120e0bea 55%); color: #ffe5ae; font-size: clamp(9px, .75vw, 12px); text-align: center; white-space: nowrap; }
+.seat-tag.unknown { background: #34302b; color: #d1c4ae; }
+.kingdom-war-markers { position: absolute; z-index: 4; inset: auto 50% 24px auto; translate: 50% 0; display: flex; gap: 2px; }
+.kingdom-war-markers span { padding: 1px 3px; border: 1px solid #d6b46e; border-radius: 3px; background: #3d2c18e8; color: #ffe2a1; font-size: 9px; white-space: nowrap; }
+.role-choice:is(.selected-main, .selected-sub) { border-color: #ffe5a0; }
+.role-slot { position: absolute; z-index: 3; inset: 4px auto auto 50%; translate: -50% 0; padding: 1px 4px; border-radius: 3px; background: #d3a95e; color: #251707; font-size: 11px; font-weight: 700; }
+.role-choice.selected-sub .role-slot { background: #9c7ac2; color: #fff4dd; }
+.arena.kingdom-war .choose-stage { grid-template-columns: minmax(var(--draft-width), 1fr) repeat(5, minmax(0, 150px)) minmax(var(--draft-width), 1fr); }
+.arena.kingdom-war .choose-pick { grid-area: 2 / 2 / 3 / 7; width: min(100%, 760px); }
+.arena.kingdom-war .choose-self { grid-area: 3 / 4; }
+.arena.kingdom-war .draft-seat.left { grid-area: 2 / 1; }
+.arena.kingdom-war .draft-seat.upper-left { grid-area: 1 / 2; }
+.arena.kingdom-war .draft-seat.upper-mid-left { grid-area: 1 / 3; }
+.arena.kingdom-war .draft-seat.upper { grid-area: 1 / 4; }
+.arena.kingdom-war .draft-seat.upper-mid-right { grid-area: 1 / 5; }
+.arena.kingdom-war .draft-seat.upper-right { grid-area: 1 / 6; }
+.arena.kingdom-war .draft-seat.right { grid-area: 2 / 7; }
+.arena.kingdom-war .role-grid { grid-template-columns: repeat(7, minmax(0, clamp(54px, 11svh, 94px))); }
+.arena.kingdom-war .choose-details { max-height: clamp(62px, 13svh, 130px); }
+@media (max-width: 1100px) {
+  .arena.kingdom-war { --kw-side-width: clamp(56px, min(9vw, 16svh), 100px); }
+  .arena.kingdom-war .seats { padding-inline: calc(var(--kw-side-width) + var(--table-gutter)); }
+  .arena.kingdom-war .seats .seat-pos-7 { right: var(--table-gutter); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .seat.responding .seat-card, .arena.targeting .seat.can-target .seat-card { animation: none; }

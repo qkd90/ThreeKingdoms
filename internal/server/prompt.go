@@ -52,6 +52,7 @@ type promptAnswer struct {
 	CardKind string
 	Declined bool
 	Pool     []card
+	spec     promptSpec
 }
 
 type promptHandler struct {
@@ -68,6 +69,7 @@ func registerPrompt(key string, handler promptHandler) {
 }
 
 func (a promptAnswer) base(spec promptSpec) promptAnswer {
+	a.spec = spec
 	a.Key, a.Tag, a.Seat = spec.Key, spec.Tag, spec.Seat
 	a.Source, a.Aim, a.Amount = spec.Source, spec.Aim, spec.Amount
 	a.CardID, a.CardKind = spec.CardID, spec.CardKind

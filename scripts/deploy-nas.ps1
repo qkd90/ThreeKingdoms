@@ -32,12 +32,38 @@ if (-not (Test-Path -LiteralPath $zspaceMcp -PathType Leaf)) {
 }
 
 function Invoke-Zspace {
-    $output = & $ZspaceCli @args --json
-    if ($LASTEXITCODE -ne 0) {
-        throw "极空间命令失败（退出码 $LASTEXITCODE） $($args[0..1] -join ' ')"
+    # 极空间 CLI 输出 UTF-8 JSON，原生调用会按控制台代码页（GBK）解码，中文文件名乱码并破坏 JSON。
+    $argumentLine = (@($args) + '--json' | ForEach-Object {
+        if ($_ -match '[\s"]') { '"{0}"' -f ($_ -replace '"', '\"') } else { $_ }
+    }) -join ' '
+    $startInfo = [Diagnostics.ProcessStartInfo]::new($ZspaceCli, $argumentLine)
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
+    # 与原生调用一致，按 PowerShell 当前目录解析相对路径（上传时依赖文件名）。
+    $startInfo.WorkingDirectory = (Get-Location).ProviderPath
+    $process = [Diagnostics.Process]::Start($startInfo)
+    try {
+        $read = $process.StandardOutput.ReadToEndAsync()
+        $readError = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(600000)) {
+            $process.Kill()
+            throw "极空间命令超时 $($args[0..1] -join ' ')"
+        }
+        $output = $read.GetAwaiter().GetResult()
+        $errorOutput = $readError.GetAwaiter().GetResult().Trim()
+        if ($process.ExitCode -ne 0) {
+            $detail = if ($errorOutput) { " $errorOutput" } else { '' }
+            throw "极空间命令失败（退出码 $($process.ExitCode)） $($args[0..1] -join ' ')$detail"
+        }
+    } finally {
+        $process.Dispose()
     }
     if ($output) {
-        foreach ($item in (ConvertFrom-Json -InputObject ($output -join "`n"))) { $item }
+        foreach ($item in (ConvertFrom-Json -InputObject $output)) { $item }
     }
 }
 

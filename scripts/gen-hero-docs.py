@@ -13,9 +13,16 @@
   wiki/武将技能/一将成名.md   一将成名
   wiki/武将技能/界限突破.md   界限突破，含界一将成名
   wiki/武将技能/SP.md         SP 包，官网图鉴归入「其他」
+  wiki/武将技能/国战.md       国战，体力按阴阳鱼标注
+  wiki/武将技能/神将.md       神将
+  wiki/武将技能/门阀士族.md   门阀士族
+  wiki/武将技能/谋.md         谋
+  wiki/武将技能/魔.md         魔
+  wiki/武将技能/其他.md       官网图鉴「其他」，以及 Go 名册归入 other 的阴/雷版本
 
 输入：
-  scripts/roster.json         当前名册：武将、包、势力、体力与技能顺序
+  scripts/roster.json         当前名册：武将、包、势力、体力与技能顺序；ol_/guo_ 条目另存
+                              与 official_roster.go、kingdom_war_roster.go 一致的官网技能文本
   scripts/heroes.json         三国杀 OL 官网武将库，按中文名精确匹配
   scripts/hero-notes/*.json   该目录下的全部 JSON：人工差异表按文件名顺序合并；其中 format 为
                               "official-text" 的文件是官网文本表。两种写法见下
@@ -80,6 +87,12 @@ PACK_FILES = [
     ("一将成名.md", "一将成名", [("yijiang", "一将成名")]),
     ("界限突破.md", "界限突破", [("jie", "界限突破")]),
     ("SP.md", "SP 包", [("sp", "SP 包")]),
+    ("国战.md", "国战", [("kingdom", "国战")]),
+    ("神将.md", "神将", [("god", "神将")]),
+    ("门阀士族.md", "门阀士族", [("clan", "门阀士族")]),
+    ("谋.md", "谋", [("mou", "谋")]),
+    ("魔.md", "魔", [("mo", "魔")]),
+    ("其他.md", "其他", [("other", "其他")]),
 ]
 
 OFFICIAL = "official"
@@ -87,7 +100,8 @@ OLWIKI = "olwiki"
 LABELS = {OFFICIAL: "官网", OLWIKI: "OL Wiki"}
 OFFICIAL_URL = "https://www.sanguosha.com/hero/{}"
 OLWIKI_URL = "https://wiki.xiaochao.org/generals/{}/"
-KINGDOMS = {"wei": "魏", "shu": "蜀", "wu": "吴", "qun": "群"}
+KINGDOMS = {"wei": "魏", "shu": "蜀", "wu": "吴", "qun": "群", "jin": "晋", "god": "神"}
+OFFICIAL_ROLE_ID = re.compile(r"(?:ol|guo)_(\d+)")
 # 官网用字与名册不同的武将：名册名 → 官网名。
 OFFICIAL_ALIASES = {"张昭张纮": "张昭张弘"}
 PACKS = [item for _, _, packs in PACK_FILES for item in packs]
@@ -104,7 +118,8 @@ FETCH_DELAY = 1.3
 
 # 各包开头统一说明的一句：系统自动结算是全工程共性，不在逐个武将条目里重复。
 AUTO_NOTE = "可以发动的技能由系统自动结算，无需玩家选择时不弹出询问；与官方文本有出入的结算写在对应武将表格下方的「本作结算」一行。"
-SOURCE_NOTE = "技能描述采用条目所链接页面的官方文本；沿用其他版本的武将链接到三国杀 OL Wiki 上与实际结算一致的版本。"
+SOURCE_NOTE = ("技能描述采用条目所链接页面的官方文本；ol_/guo_ 条目按服务端名册保存的官网文本生成，"
+               "沿用其他版本的武将链接到三国杀 OL Wiki 上与实际结算一致的版本。")
 FILE_NAV = ("[武将技能总览](总览.md) · [总规则](../总规则.md) · [卡牌说明](../卡牌说明.md) · "
             "[界与 SP 武将实现核对](../界与SP武将实现核对.md)")
 ACQUIRED_NOTE = "觉醒后才获得的技能在表中标注「觉醒后」，描述取自 OL Wiki 收录的官方文本。"
@@ -121,8 +136,8 @@ OFFICIAL_TEXT_NOTE = ("官网武将详情页的技能原文，保留官网的分
                       "用 python scripts/gen-hero-docs.py --fetch-official-text 重新抓取。")
 
 # 总览的文首说明与导航行；通用结算规则写在总规则里，不再在这里重复。
-OVERVIEW_NAV = ("[总规则](../总规则.md) · [卡牌说明](../卡牌说明.md) · [界与 SP 武将实现核对](../界与SP武将实现核对.md) · "
-                "[武将包目录](#武将包目录)")
+OVERVIEW_NAV = ("[总规则](../总规则.md) · [卡牌说明](../卡牌说明.md) · [武将技能详细说明](../武将技能详细说明.md) · "
+                "[界与 SP 武将实现核对](../界与SP武将实现核对.md) · [武将包目录](#武将包目录)")
 OVERVIEW_INTRO = ("按武将包整理初始技能、觉醒后新增的技能和可继承技能。武将名下方给出规则参照；"
                   "表头为「官方描述」时引用对应版本的资料，表头为「本作技能说明」时按当前代码说明结算。"
                   "将包及势力沿用本项目名册。同名技能有多个版本时，优先按技能组合与现有机制确定参照。")
@@ -467,7 +482,7 @@ def link_url(source, hero):
 
 
 def meta_line(role, note, source, hero):
-    """元信息行：势力 · 体力　｜　出处 · 链接。"""
+    """元信息行：势力 · 体力／阴阳鱼　｜　出处 · 链接。"""
     parts = ["[%s](%s)" % (note.get("link") or hero["name"], link_url(source, hero["id"]))]
     label = LABELS[source]
     for extra in note.get("extra_links", []):
@@ -477,7 +492,11 @@ def meta_line(role, note, source, hero):
             label = extra_label
         url = extra["url"] if extra.get("url") else link_url(extra.get("source", source), extra["hero"])
         parts.append("[%s](%s)" % (extra["link"], url))
-    return "%s · %d 体力　｜　%s · %s" % (KINGDOMS[role["kingdom"]], role["hp"], LABELS[source], " · ".join(parts))
+    if role["pack"] == "kingdom":
+        hp = "%s 阴阳鱼" % format(role["hp"], "g")
+    else:
+        hp = "%d 体力" % role["hp"]
+    return "%s · %s　｜　%s · %s" % (KINGDOMS[role["kingdom"]], hp, LABELS[source], " · ".join(parts))
 
 
 def build():
@@ -520,9 +539,15 @@ def build():
     for role in roster:
         note = notes.get(role["id"], {})
         label = "「%s」（%s）" % (role["id"], role["name"])
-        if role.get("kingdom") not in KINGDOMS or not isinstance(role.get("hp"), int):
-            problems.append("名册武将%s的势力「%s」或体力「%s」不符合预期" % (label, role.get("kingdom"), role.get("hp")))
+        hp = role.get("hp")
+        if role.get("pack") == "kingdom":
+            valid_hp = isinstance(hp, (int, float)) and not isinstance(hp, bool) and hp in (1.5, 2, 2.5)
+        else:
+            valid_hp = isinstance(hp, int) and not isinstance(hp, bool)
+        if role.get("kingdom") not in KINGDOMS or not valid_hp:
+            problems.append("名册武将%s的势力「%s」或体力／阴阳鱼「%s」不符合预期" % (label, role.get("kingdom"), hp))
             continue
+        catalog = OFFICIAL_ROLE_ID.fullmatch(role["id"])
         source = note.get("source", OFFICIAL)
         if source not in LABELS:
             problems.append("%s的 source 应为 %s 或 %s" % (label, OFFICIAL, OLWIKI))
@@ -536,6 +561,11 @@ def build():
             hero = by_id.get(int(note["hero"]))
             if not hero:
                 problems.append("%s用 hero 指定的官网武将编号「%s」在 heroes.json 里不存在" % (label, note["hero"]))
+                continue
+        elif catalog:
+            hero = by_id.get(int(catalog.group(1)))
+            if not hero:
+                problems.append("%s按武将 ID 确定的官网编号「%s」在 heroes.json 里不存在" % (label, catalog.group(1)))
                 continue
         else:
             found = by_name.get(OFFICIAL_ALIASES.get(role["name"], role["name"]))
@@ -553,6 +583,11 @@ def build():
                 override = skill.get("text")
                 if not override:
                     problems.append("名册武将%s的「%s」缺少本作技能说明" % (label, skill["name"]))
+                    continue
+            if source == OFFICIAL and catalog and override is None:
+                override = skill.get("text")
+                if not override:
+                    problems.append("名册武将%s的「%s」缺少服务端名册保存的官网技能文本" % (label, skill["name"]))
                     continue
             if override is not None:
                 rows.append((skill["name"], cell(override)))

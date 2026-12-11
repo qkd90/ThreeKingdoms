@@ -25,8 +25,18 @@ func (g *room) aiDecisionRoom(seat int) *room {
 	}
 	view.aiOrigin = g
 	view.aiKnowledge = g.aiKnowledge
-	view.PrivateLog = nil
+	view.PrivateLog = slices.DeleteFunc(view.PrivateLog, func(entry privateLogEntry) bool { return entry.Seat != seat })
 	for i := range view.Players {
+		if view.KingdomWar != nil && i != seat {
+			view.Choices[i] = nil
+			view.Players[i].PrelightSkills = nil
+			if !view.Players[i].MainRevealed {
+				view.Players[i].Role, view.Players[i].Skin = "", ""
+			}
+			if !view.Players[i].SubRevealed {
+				view.Players[i].SubRole = ""
+			}
+		}
 		// 攻心已经明确展示了目标手牌，其余席位只保留张数。
 		if i == seat || g.PendingKind == "gongxin" && g.PendingAim == i {
 			continue

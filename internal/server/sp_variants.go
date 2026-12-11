@@ -186,7 +186,7 @@ func init() {
 				return nil
 			}
 			targets := g.livingTargets(func(other int) bool {
-				role := roleByID(g.Players[other].Role)
+				role := g.effectiveRole(other)
 				return other != seat && role != nil && role.Gender == "male" && len(g.Players[other].Hand) > 0
 			})
 			if len(targets) == 0 {

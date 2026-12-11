@@ -270,7 +270,7 @@ func (t aiTactics) slashValueFrom(seat int, used *card, target, damage int) floa
 	if g.hasSkill(seat, "wushuang") {
 		guards = 2
 	}
-	if from, to := roleByID(self.Role), roleByID(foe.Role); from != nil && to != nil &&
+	if from, to := g.effectiveRole(seat), g.effectiveRole(target); from != nil && to != nil &&
 		(g.hasSkill(seat, "roulin") && to.Gender == "female" || g.hasSkill(target, "roulin") && from.Gender == "female") {
 		guards = 2
 	}
@@ -718,7 +718,7 @@ func (t aiTactics) play() move {
 				targets = g.allies(seat)
 			case "male":
 				for _, candidate := range append([]int{seat}, g.allies(seat)...) {
-					if role := roleByID(g.Players[candidate].Role); role != nil && role.Gender == "male" {
+					if role := g.effectiveRole(candidate); role != nil && role.Gender == "male" {
 						targets = append(targets, candidate)
 					}
 				}

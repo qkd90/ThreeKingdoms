@@ -22,9 +22,7 @@ PORTRAIT_URL = "https://web.sanguosha.com/220/miniGame/release/laya2/res/runtime
 OUT_JSON = ROOT / "scripts" / "heroes.json"
 GENERAL_DIR = ROOT / "web" / "assets" / "generals"
 SIZE = (600, 760)
-# 官网把 SP 武将归在「其他」包里，按名字前缀识别。
-GENRES = ("标准", "风林火山", "一将成名", "界限突破")
-KINGDOMS = {"魏": "wei", "蜀": "shu", "吴": "wu", "群": "qun"}
+KINGDOMS = {"魏": "wei", "蜀": "shu", "吴": "wu", "群": "qun", "晋": "jin", "神": "god"}
 
 
 def fetch(url):
@@ -33,20 +31,16 @@ def fetch(url):
         return response.read()
 
 
-def wanted(item):
-    return item["genre"] in GENRES or item["name"].startswith("SP")
-
-
 def library():
-    """官网武将库的 JSON-LD 名单，只保留本项目用得到的包。"""
+    """官网武将库的 JSON-LD 完整名单；同名和不同玩法的版本按 gid 分开保留。"""
     page = fetch(LIBRARY_URL).decode("utf-8", "replace")
     blocks = re.findall(r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', page, re.S)
     items = []
     for entry in json.loads(blocks[0])["itemListElement"]:
         item = entry["item"]
-        if wanted(item):
-            items.append({"id": int(entry["url"].rsplit("/", 1)[-1]), "name": item["name"], "genre": item["genre"],
-                          "kingdom": KINGDOMS.get(item["characterClass"], item["characterClass"]), "hp": item["strength"]})
+        items.append({"id": int(entry["url"].rsplit("/", 1)[-1]), "name": item["name"], "genre": item["genre"],
+                      "kingdom": KINGDOMS.get(item["characterClass"], item["characterClass"]), "hp": item["strength"],
+                      "image": item.get("image", "")})
     return sorted(items, key=lambda item: item["id"])
 
 
@@ -59,8 +53,8 @@ def skills(page):
     return [{"name": clean(n), "desc": re.sub(r"[ \t]+", " ", clean(d))} for n, d in zip(names, spans)]
 
 
-def load_portrait(hero_id):
-    image = Image.open(io.BytesIO(fetch(PORTRAIT_URL.format(hero_id)))).convert("RGB")
+def load_portrait(image_url):
+    image = Image.open(io.BytesIO(fetch(image_url))).convert("RGB")
     width, height = image.size
     if width / height > SIZE[0] / SIZE[1]:
         cropped = round(height * SIZE[0] / SIZE[1])
@@ -76,8 +70,13 @@ def heroes():
     """武将清单取自各名册里的 general("ID", "中文名"…)。"""
     found = {}
     for path in sorted(SERVER_DIR.glob("*.go")):
-        for role_id, name in re.findall(r'general\("([a-z_0-9]+)",\s*"([^"]+)"', path.read_text(encoding="utf-8")):
+        text = path.read_text(encoding="utf-8")
+        for role_id, name in re.findall(r'general\("([a-z_0-9]+)",\s*"([^"]+)"', text):
             found.setdefault(role_id, name)
+        prefix = {"kingdom_war_roster.go": "guo_", "official_roster.go": "ol_"}.get(path.name, "")
+        if prefix:
+            for gid, name in re.findall(r'\{gid:\s*(\d+),\s*name:\s*"([^"]+)"', text):
+                found.setdefault(f"{prefix}{gid}", name)
     return found
 
 
@@ -113,7 +112,7 @@ def main():
         print(f"立绘 {role_id} {name} ← 官网 {hero['id']}")
         if not dry_run:
             try:
-                load_portrait(hero["id"]).save(target, "JPEG", quality=85, optimize=True)
+                load_portrait(hero["image"] or PORTRAIT_URL.format(hero["id"])).save(target, "JPEG", quality=85, optimize=True)
             except Exception as error:
                 target.exists() and target.unlink()
                 missing.append(f"{role_id} {name}（下载失败：{error}）")

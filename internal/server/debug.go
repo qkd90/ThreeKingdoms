@@ -163,6 +163,9 @@ func (g *room) applyDebug(seat int, action move, now time.Time, difficulty int) 
 			g.startTurn(seat)
 			return nil
 		}
+		if g.KingdomWar != nil {
+			return requestError{http.StatusConflict, "国战使用双将，暂不支持单将调试更换"}
+		}
 		role := roleByID(action.Role)
 		if role == nil {
 			return requestError{http.StatusBadRequest, "请选择有效武将"}

@@ -45,6 +45,7 @@ const selectedMatchIDs = new Set();
 let adminReturnY = 0;
 let settingsReturnY = 0;
 let selectedRole = "";
+let selectedSubRole = "";
 let areaMove = null;
 let selectedSkill = null;
 let skillMenu = "";
@@ -52,8 +53,8 @@ let targeting = null;
 const skillCards = new Set();
 const combatQueue = [];
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包", yijiang: "一将成名" };
-const kingdomNames = { wei: "魏", shu: "蜀", wu: "吴", qun: "群" };
+const packNames = { standard: "标准包", jie: "界限突破", sp: "SP包", wind: "风包", woods: "林包", fire: "火包", mountain: "山包", yijiang: "一将成名", kingdom: "国战", god: "神将", clan: "门阀士族", mou: "谋包", mo: "魔包", other: "其他" };
+const kingdomNames = { wei: "魏", shu: "蜀", wu: "吴", qun: "群", jin: "晋", god: "神" };
 const suitNames = { spade: "♠", heart: "♥", club: "♣", diamond: "♦" };
 const rankNames = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 const slashKinds = new Set(["slash", "fire_slash", "thunder_slash"]);
@@ -182,12 +183,12 @@ function mySeat() {
 }
 
 function seatOf(rel) {
-  return (rel < 0 || room?.twoVTwo || room?.threeVThree || room?.hulao) ? rel : rel ^ mySeat();
+  return (rel < 0 || room?.twoVTwo || room?.threeVThree || room?.hulao || room?.kingdomWar) ? rel : rel ^ mySeat();
 }
 
 function seatName(seat) {
   const info = room?.seats?.find((item) => item.seat === seat);
-  return roles.get(info?.role)?.name ?? info?.name ?? "";
+  return roles.get(info?.role)?.name ?? roles.get(info?.subRole)?.name ?? info?.name ?? "";
 }
 
 function seatNode(seat) {
@@ -226,7 +227,10 @@ function setRoom(next, tag = "", handOrigin = null) {
   const hadBoard = previous?.phase === "playing" || previous?.phase === "finished";
   const enteringBoard = hasBoard && (!hadBoard || previous.code !== next.code);
   if (enteringBoard) setLogOpen(!isMobileTable());
-  if (room?.code !== next?.code || room?.phase !== next?.phase) selectedRole = "";
+  if (room?.code !== next?.code || room?.phase !== next?.phase) {
+    selectedRole = "";
+    selectedSubRole = "";
+  }
   if (!next || next.phase !== "choosing" || previous?.code !== next?.code) renderedChoices = null;
   if (room?.revision !== next?.revision || room?.code !== next?.code) {
     $("equipment-dialog").close();
@@ -552,15 +556,93 @@ function renderRoleChoices() {
     button.type = "button";
     button.value = id;
     button.addEventListener("click", () => {
-      selectedRole = button.dataset.role;
+      const id = button.dataset.role;
+      if (room.kingdomWar) {
+        if (!selectedRole || id === selectedRole || selectedSubRole) {
+          selectedRole = id === selectedRole ? "" : id;
+          selectedSubRole = "";
+        } else {
+          const main = roles.get(selectedRole);
+          const sub = roles.get(id);
+          if (main?.kingdom === sub?.kingdom) selectedSubRole = id;
+        }
+      } else {
+        selectedRole = id;
+      }
       renderRoleControls();
     });
     box.append(button);
   }
 }
 
+function kingdomWarRoleHP(role) {
+  return role.hpFish ? `${role.hpFish / 2} 阴阳鱼` : `${role.hp} 体力`;
+}
+
+function appendKingdomWarRoleDetails(box, role, position) {
+  const heading = element("p", "choose-role-title");
+  heading.append(element("strong", "", `${position} · ${role.name}`), element("span", "", `${kingdomNames[role.kingdom] ?? role.kingdom} · ${kingdomWarRoleHP(role)}`));
+  box.append(heading);
+  for (const group of [{ skills: role.skills }, ...(role.futureSkills ?? [])]) {
+    for (const skill of group.skills) {
+      const description = element("p", "choose-role-skill");
+      description.append(element("strong", "", `${skill.name} `), document.createTextNode(skill.text));
+      box.append(description);
+    }
+  }
+}
+
+function renderKingdomWarRoleControls() {
+  const choices = room.choices ?? [];
+  if (!choices.includes(selectedRole)) {
+    selectedRole = "";
+    selectedSubRole = "";
+  }
+  if (!choices.includes(selectedSubRole)) selectedSubRole = "";
+  const main = roles.get(selectedRole);
+  const sub = roles.get(selectedSubRole);
+  if (main && sub && main.kingdom !== sub.kingdom) selectedSubRole = "";
+  $("choose-variants").hidden = true;
+  for (const option of $("roles").querySelectorAll(".role-choice")) {
+    const id = option.value;
+    const shown = roles.get(id);
+    if (!shown) continue;
+    const isMain = id === selectedRole;
+    const isSub = id === selectedSubRole;
+    option.disabled = busy || room.you.ready || Boolean(main && id !== selectedRole && shown.kingdom !== main.kingdom);
+    option.className = `role-choice kingdom-${shown.kingdom}${isMain ? " selected-main" : ""}${isSub ? " selected-sub" : ""}`;
+    option.setAttribute("aria-pressed", String(isMain || isSub));
+    option.setAttribute("aria-label", `${shown.name}，${kingdomNames[shown.kingdom]}，${kingdomWarRoleHP(shown)}${isMain ? "，主将" : isSub ? "，副将" : ""}`);
+    if (option.dataset.role !== shown.id) {
+      option.dataset.role = shown.id;
+      option.replaceChildren(heroPortrait(shown, true), element("span", "role-kingdom", kingdomNames[shown.kingdom] ?? shown.kingdom),
+        element("span", "role-hp", shown.hpFish ? `◈ ${shown.hpFish / 2}` : `♥ ${shown.hp}`), element("span", "role-name", shown.name), element("span", "role-slot"));
+    }
+    const slot = option.querySelector(".role-slot");
+    slot.textContent = isMain ? "主将" : isSub ? "副将" : "";
+    slot.hidden = !isMain && !isSub;
+  }
+  $("lock-role").textContent = room.you.ready ? "已锁定" : main && sub ? `锁定 ${main.name} / ${sub.name}` : main ? "再选同势力副将" : "先选主将";
+  $("lock-role").disabled = busy || room.you.ready || !main || !sub;
+  if (!room.you.ready) $("choose-status").textContent = "先点主将，再点一张同势力副将；重复点击主将可重新选择。";
+  const details = $("choose-details");
+  details.hidden = !main;
+  const key = main && sub ? `${main.id}|${sub.id}` : main?.id ?? "";
+  if (details.dataset.role !== key) {
+    details.dataset.role = key;
+    details.replaceChildren();
+    if (main) appendKingdomWarRoleDetails(details, main, "主将");
+    if (sub) appendKingdomWarRoleDetails(details, sub, "副将");
+    details.scrollTop = 0;
+  }
+}
+
 function renderRoleControls() {
   if (room?.phase !== "choosing") return;
+  if (room.kingdomWar) {
+    renderKingdomWarRoleControls();
+    return;
+  }
   const variants = room.choiceVariants ?? {};
   const chosen = room.you.role || selectedRole;
   const choices = room.choices ?? [];
@@ -654,7 +736,7 @@ function renderTopbar() {
   const round = $("three-round");
   round.hidden = !room?.threeVThree || room.phase !== "playing";
   if (chip.hidden) return;
-  const mode = room.hulao ? "虎牢关 · " : room.threeVThree ? "3v3 · " : room.twoVTwo ? "2v2 · " : "";
+  const mode = room.kingdomWar ? "8 人国战 · " : room.hulao ? "虎牢关 · " : room.threeVThree ? "3v3 · " : room.twoVTwo ? "2v2 · " : "";
   chip.textContent = room.solo ? "单人对弈" : `${mode}房间 ${room.code}`;
   if (room.debugEnabled) chip.textContent += room.debugPausedAt ? " · 已暂停" : " · 调试";
   if (room.phase === "choosing") turn.textContent = "选将中";
@@ -664,10 +746,10 @@ function renderTopbar() {
 }
 
 function renderPreGame() {
-  const { hulao, threeVThree, twoVTwo, solo, seats, seatCount, isHost, seatSwap } = room;
+  const { hulao, threeVThree, twoVTwo, kingdomWar, solo, seats, seatCount, isHost, seatSwap } = room;
   const full = seats.length === seatCount;
   const bots = seats.filter((seat) => seat.bot && seat.seat !== hulao?.bossSeat);
-  $("pre-heading").textContent = hulao ? "虎牢关" : threeVThree ? "3v3 组队" : twoVTwo ? "2v2 组队" : solo ? "1v1 单人对弈" : "1v1 好友对战";
+  $("pre-heading").textContent = kingdomWar ? "8 人国战" : hulao ? "虎牢关" : threeVThree ? "3v3 组队" : twoVTwo ? "2v2 组队" : solo ? "1v1 单人对弈" : "1v1 好友对战";
   $("pre-status").textContent = hulao ? `联军 ${seats.length - 1} / ${seatCount - 1} 席已入座` : `${seats.length} / ${seatCount} 席已入座`;
   $("invite-strip").hidden = Boolean(solo);
   $("invite-code-text").textContent = room.code;
@@ -681,9 +763,11 @@ function renderPreGame() {
   $("start-room").hidden = !isHost;
   $("start-room").disabled = busy || !full;
   // 等待房间只按阵营入座，不指定位次。座位在开局时随机分配并由掷骰决定先手。
-  const seatingHint = hulao
-    ? "联军座位在开局时随机分配。吕布坐二号位，联军一号位先行动。"
-    : "座位在开局时随机分配，两方交叉入座，并掷骰决定哪一方坐一号位先出。";
+  const seatingHint = kingdomWar
+    ? "八席开局随机分座，一号位先行动。每人从七名候选中依次选择同势力的主将和副将，双将开局暗置。"
+    : hulao
+      ? "联军座位在开局时随机分配。吕布坐二号位，联军一号位先行动。"
+      : "座位在开局时随机分配，两方交叉入座，并掷骰决定哪一方坐一号位先出。";
   const moveHint = threeVThree ? "点击另一方的席位可以换队，与真人换队需对方同意。" : "";
   $("pre-hint").textContent = `${full && !isHost ? "等待房主开始。" : ""}${seatingHint}${moveHint}`;
 
@@ -707,8 +791,8 @@ function renderPreGame() {
   for (let index = 0; index < seatCount; index++) {
     const info = bySeat.get(index);
     const boss = index === hulao?.bossSeat;
-    const team = hulao ? (boss ? 1 : 0) : Math.floor(index / teamSize);
-    const side = hulao ? (boss ? "守将" : "联军") : teamNames[team];
+    const team = kingdomWar ? 0 : hulao ? (boss ? 1 : 0) : Math.floor(index / teamSize);
+    const side = kingdomWar ? "势力未定" : hulao ? (boss ? "守将" : "联军") : teamNames[team];
     // 只有 3v3 可以换到另一方的席位。同队不区分位置，其他模式没有可换的席位。
     const movable = !info?.isYou && !boss && Boolean(threeVThree) && team !== myTeam;
     container.append(buildLobbySeat(index, info, { side, team, boss, movable }));
@@ -719,7 +803,7 @@ function renderChoosing() {
   hideHeroTip();
   document.querySelector(".hand-dock").hidden = true;
   $("result").hidden = true;
-  const { seats, seatCount, hulao } = room;
+  const { seats, seatCount, hulao, kingdomWar } = room;
   const locked = seats.filter((seat) => seat.ready).length;
   $("choose-count").textContent = `已锁定 ${locked} / ${seatCount}`;
   $("choose-status").textContent = room.you.ready ? "等待其他玩家锁定武将。"
@@ -731,7 +815,7 @@ function renderChoosing() {
   others.replaceChildren();
   $("choose-self").replaceChildren();
   // 从上家所在的左侧向右排，自己的下家在右侧，座位号沿逆时针递增。
-  const positions = seatCount === 6 ? ["left", "upper-left", "upper", "upper-right", "right"] : seatCount === 4 ? ["left", "upper", "right"] : ["upper"];
+  const positions = seatCount === 8 ? ["left", "upper-left", "upper-mid-left", "upper", "upper-mid-right", "upper-right", "right"] : seatCount === 6 ? ["left", "upper-left", "upper", "upper-right", "right"] : seatCount === 4 ? ["left", "upper", "right"] : ["upper"];
   for (let offset = 1; offset <= seatCount; offset++) {
     const index = (own + seatCount - offset) % seatCount;
     const info = seats.find((seat) => seat.seat === index);
@@ -756,13 +840,14 @@ function renderChoosing() {
     portrait.append(status);
     const name = element("strong", "draft-seat-name", info.name);
     name.title = info.name;
-    const side = hulao ? (boss ? "守将" : "联军") : teamNames[info.team ?? 0];
+    const side = kingdomWar ? (info.faction ? kingdomNames[info.faction] ?? info.faction : "暗将") : hulao ? (boss ? "守将" : "联军") : teamNames[info.team ?? 0];
     node.append(portrait, name, element("span", "draft-seat-index", `${info.isYou ? "你" : side} · ${index + 1} 号位`));
     (info.isYou ? $("choose-self") : others).append(node);
   }
   // 开局掷骰定出的先手与座位号。
   const seating = $("choose-seating");
-  if (hulao) seating.textContent = `联军的座位已随机分配。吕布守在 ${hulao.bossSeat + 1} 号位，联军一号位先行动。`;
+  if (kingdomWar) seating.textContent = "八席已随机分座，一号位先行动。双将保持暗置，明置第一张武将后确定势力。";
+  else if (hulao) seating.textContent = `联军的座位已随机分配。吕布守在 ${hulao.bossSeat + 1} 号位，联军一号位先行动。`;
   else if (room.seating) {
     const { dice, first } = room.seating;
     seating.textContent = `掷骰定先手：${teamNames[0]} ${dice[0]} 点，${teamNames[1]} ${dice[1]} 点，${teamNames[first]}坐 1 号位先出。座位已随机分配，两方交叉入座。`;
@@ -911,6 +996,14 @@ function renderEquipment() {
   if (focusedCard) box.querySelector(`[data-card-id="${focusedCard}"]:enabled`)?.focus({ preventScroll: true });
 }
 
+function buildKingdomWarGeneralSlot(role, revealed, position, skin) {
+  const slot = element("div", `general-slot ${position}${revealed ? " revealed" : " concealed"}`);
+  if (role) slot.append(heroPortrait(role, true, skin));
+  else slot.append(element("span", "general-back", "国"));
+  slot.append(element("span", "general-slot-position", position), element("span", "general-slot-name", revealed && role ? role.name : "暗置"));
+  return slot;
+}
+
 function buildSeat(info) {
   const seat = element("div", "seat");
   seat.dataset.seat = info.seat;
@@ -925,7 +1018,17 @@ function buildSeat(info) {
 
   const role = roles.get(info.role);
   const card = element("div", "seat-card");
-  if (role) {
+  if (room.kingdomWar) {
+    card.classList.add("dual-general");
+    const mainRole = roles.get(info.role);
+    const subRole = roles.get(info.subRole);
+    const revealedAll = room.phase === "finished";
+    card.append(buildKingdomWarGeneralSlot(mainRole, revealedAll || info.mainRevealed, "主将", info.skin),
+      buildKingdomWarGeneralSlot(subRole, revealedAll || info.subRevealed, "副将", ""));
+    const kingdom = info.faction || mainRole?.kingdom || subRole?.kingdom;
+    if (kingdom) card.classList.add(`kingdom-${kingdom}`);
+    card.append(element("span", "seat-kingdom", info.ambitious ? "野" : info.faction ? kingdomNames[info.faction] ?? info.faction : "暗"));
+  } else if (role) {
     card.append(heroPortrait(role, true, info.skin));
     const incarnation = roles.get(info.incarnationRole);
     const kingdom = incarnation?.kingdom ?? role.kingdom;
@@ -943,7 +1046,11 @@ function buildSeat(info) {
   }
   const relation = info.isYou ? "you" : info.isAlly ? "ally" : "foe";
   const relationText = info.isYou ? "你" : info.isAlly ? "友" : "敌";
-  if (room.threeVThree) {
+  if (room.kingdomWar) {
+    const identity = info.isYou ? "你" : info.ambitious ? "野心家" : info.faction ? `${kingdomNames[info.faction] ?? info.faction}${info.isAlly ? " · 同势力" : " · 异势力"}` : "暗将";
+    const tagColor = info.isYou ? "you" : info.faction ? relation : "unknown";
+    card.append(element("span", `seat-tag ${tagColor}`, identity));
+  } else if (room.threeVThree) {
     card.append(element("span", `seat-badge ${relation}`, relationText));
   } else {
     const identity = room.hulao ? (boss ? "守将" : "联军") : info.isYou ? "你" : info.isAlly ? "队友" : "对手";
@@ -998,6 +1105,13 @@ function buildSeat(info) {
     piles.append(chip);
   }
   if (piles.childElementCount) card.append(piles);
+  if (room.kingdomWar && (info.pioneer || info.pearl || info.yinYangFish)) {
+    const markers = element("div", "kingdom-war-markers");
+    if (info.pioneer) markers.append(element("span", "", "先驱"));
+    if (info.pearl) markers.append(element("span", "", "珠联"));
+    if (info.yinYangFish) markers.append(element("span", "", "阴阳鱼"));
+    card.append(markers);
+  }
   const avatar = element("div", "seat-avatar");
   avatar.append(card);
   if (info.chained && !info.dead) {
@@ -1450,12 +1564,21 @@ function showHeroTip(info, anchor) {
   clearTimeout(heroTipHideTimer);
   const tip = $("hero-tip");
   const role = roles.get(info.role);
+  const subRole = roles.get(info.subRole);
   tip.replaceChildren();
-  tip.append(element("h4", "", role ? role.name : "武将未揭晓"));
-  if (role) {
-    tip.append(element("p", "tip-meta", `${kingdomNames[role.kingdom]} · ${role.hp} 点体力`));
+  const title = room.kingdomWar
+    ? `主将 ${role?.name ?? "暗置"} · 副将 ${subRole?.name ?? "暗置"}`
+    : role ? role.name : "武将未揭晓";
+  tip.append(element("h4", "", title));
+  if (role || subRole) {
+    if (room.kingdomWar) {
+      const fish = [role, subRole].filter(Boolean).map((item) => `${item.name} ${kingdomWarRoleHP(item)}`).join(" · ");
+      tip.append(element("p", "tip-meta", `${info.faction ? `势力 ${kingdomNames[info.faction] ?? info.faction}` : "势力未定"} · ${fish}`));
+    } else {
+      tip.append(element("p", "tip-meta", `${kingdomNames[role.kingdom]} · ${role.hp} 点体力`));
+    }
     if (info.maxHp) tip.append(element("p", "tip-meta", `${info.name} · 体力 ${info.hp}/${info.maxHp} · 手牌 ${info.handCount}`));
-    const skills = info.skills ?? role.skills;
+    const skills = info.skills ?? role?.skills ?? subRole?.skills ?? [];
     for (const skill of skills) {
       const box = element("div", "tip-skill");
       box.append(element("strong", "", skill.name), element("p", "", skill.text));
@@ -2569,7 +2692,7 @@ function renderMatch() {
   $("cancel-target").disabled = busy;
   $("surrender").hidden = done || (Boolean(room.hulao) && !room.isHost);
   $("surrender").disabled = busy || Boolean(room.debugPausedAt) || (room.you.dead && !room.hulao);
-  $("end-game").hidden = done || (Boolean(room.threeVThree || room.hulao) && !room.isHost);
+  $("end-game").hidden = done || (Boolean(room.threeVThree || room.hulao || room.kingdomWar) && !room.isHost);
   $("end-game").disabled = busy;
   $("toggle-log").hidden = false;
   $("toggle-log").disabled = false;
@@ -2638,11 +2761,12 @@ function renderResult(done) {
   const draw = room.threeVThree?.timedOut && !room.winner;
   const debugEnded = room.debugEnded;
   card.classList.toggle("defeat", !debugEnded && !room.won && !draw);
-  $("result-kicker").textContent = debugEnded ? "调试模式" : room.hulao ? (room.won ? "虎牢关攻克" : "虎牢关失利")
+  $("result-kicker").textContent = debugEnded ? "调试模式" : room.kingdomWar ? (room.won ? "势力获胜" : "势力落败") : room.hulao ? (room.won ? "虎牢关攻克" : "虎牢关失利")
     : draw ? "对局平分" : team ? (room.won ? "队伍获胜" : "队伍落败") : room.won ? "对局胜利" : "对局结束";
   $("result-title").textContent = debugEnded ? "已结束" : draw ? "平" : room.won ? "胜" : "败";
   let note = "";
   if (debugEnded) note = "房主已结束对局，可以在原房间再战。";
+  else if (room.kingdomWar) note = `${room.winner}。${room.won ? "你的势力完成了胜利目标。" : "你的势力未能完成胜利目标。"}`;
   else if (room.hulao) {
     if (room.hulao.supplyEnded) note = "第二次洗牌后的回合已结束，联军补给耗尽。";
     else if (room.surrendered) note = "联军已认输。";
@@ -2660,7 +2784,7 @@ function renderResult(done) {
   $("rematch").disabled = busy || room.you.rematch;
   let rematchStatus = "";
   if (room.closed) rematchStatus = "其他玩家已返回大厅。";
-  else if (room.you.rematch) rematchStatus = room.threeVThree ? "已发起再战，等待其他玩家确认。" : room.twoVTwo || room.hulao ? "已发起再战，等待队友确认。" : "已发起再战，等待对手确认。";
+  else if (room.you.rematch) rematchStatus = room.threeVThree || room.kingdomWar ? "已发起再战，等待其他玩家确认。" : room.twoVTwo || room.hulao ? "已发起再战，等待队友确认。" : "已发起再战，等待对手确认。";
   else if ((room.threeVThree || room.hulao) && room.seats.some((seat) => seat.rematch && !seat.isYou)) rematchStatus = "有玩家邀请你再战一局。";
   else if (room.twoVTwo && (room.seats ?? []).some((seat) => seat.rematch && !seat.isYou)) rematchStatus = "队友邀请你再战一局。";
   else if (room.rival?.rematch) rematchStatus = "对手邀请你再战一局。";
@@ -2696,7 +2820,7 @@ function chooseAreaDirection(type, fields, name, origin) {
 
 /* ---------------- 后台管理 ---------------- */
 
-const adminPackOrder = ["standard", "wind", "woods", "fire", "mountain", "yijiang", "jie", "sp"];
+const adminPackOrder = ["standard", "wind", "woods", "fire", "mountain", "yijiang", "jie", "sp", "kingdom", "god", "clan", "mou", "mo", "other"];
 const mythPacks = new Set(["wind", "woods", "fire", "mountain"]);
 
 async function adminRequest(path, method, body) {
@@ -3152,7 +3276,7 @@ function render() {
   $("logout").hidden = !profile;
   $("logout").disabled = busy;
   $("submit-auth").disabled = !loaded || busy;
-  for (const id of ["create-solo", "create-room", "create-team", "create-three", "create-hulao"]) $(id).disabled = busy;
+  for (const id of ["create-solo", "create-room", "create-team", "create-three", "create-kingdom-war", "create-hulao"]) $(id).disabled = busy;
   $("join-form").querySelector("button").disabled = busy;
   for (const tab of $("auth-mode").children) tab.disabled = !loaded || busy;
   renderTopbar();
@@ -3163,16 +3287,18 @@ function render() {
     renderAdmin();
   } else if (preGame) renderPreGame();
   else if (choosing) {
-    $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao);
+    $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao && !room.kingdomWar);
     $("arena").classList.toggle("three-v-three", Boolean(room.threeVThree));
+    $("arena").classList.toggle("kingdom-war", Boolean(room.kingdomWar));
     $("arena").classList.toggle("two-v-two", Boolean(room.twoVTwo));
     $("arena").classList.toggle("hulao", Boolean(room.hulao));
     $("arena").classList.toggle("hulao-finale", false);
     renderChoosing();
   }
   else if (room) {
-    $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao);
+    $("arena").classList.toggle("duel", !room.twoVTwo && !room.threeVThree && !room.hulao && !room.kingdomWar);
     $("arena").classList.toggle("three-v-three", Boolean(room.threeVThree));
+    $("arena").classList.toggle("kingdom-war", Boolean(room.kingdomWar));
     $("arena").classList.toggle("two-v-two", Boolean(room.twoVTwo));
     $("arena").classList.toggle("hulao", Boolean(room.hulao));
     $("arena").classList.toggle("hulao-finale", room.hulao?.stage === 2);
@@ -3617,7 +3743,7 @@ $("admin-match-delete-dialog").addEventListener("close", (event) => {
     await loadAdminMatches();
   });
 });
-for (const [id, mode] of Object.entries({ "create-solo": "solo", "create-room": "friend", "create-team": "team", "create-three": "3v3", "create-hulao": "hulao" })) {
+for (const [id, mode] of Object.entries({ "create-solo": "solo", "create-room": "friend", "create-team": "team", "create-three": "3v3", "create-kingdom-war": "kingdom-war", "create-hulao": "hulao" })) {
   $(id).addEventListener("click", () => void submit(roomsPath, { mode }, (data) => setRoom(data.room)));
 }
 $("join-form").addEventListener("submit", (event) => {
@@ -3631,7 +3757,7 @@ $("copy-link").addEventListener("click", () => {
   url.searchParams.set("room", room.code);
   void copyInvite(url.href, "已复制邀请链接。");
 });
-$("lock-role").addEventListener("click", () => action("choose", { role: selectedRole }));
+$("lock-role").addEventListener("click", () => action("choose", room?.kingdomWar ? { roles: [selectedRole, selectedSubRole] } : { role: selectedRole }));
 $("start-room").addEventListener("click", () => action("start-room"));
 for (const choice of ["accept", "decline", "cancel"]) {
   $(`${choice}-seat-swap`).addEventListener("click", () => action("move-seat", { choice }));
@@ -3672,7 +3798,8 @@ $("close-log").addEventListener("click", () => {
   $("toggle-log").focus();
 });
 $("surrender").addEventListener("click", () => {
-  $("surrender-copy").textContent = room?.twoVTwo || room?.threeVThree || room?.hulao
+  $("surrender-copy").textContent = room?.kingdomWar ? "认输后你会揭晓双将并阵亡，其余角色继续对局。"
+    : room?.twoVTwo || room?.threeVThree || room?.hulao
     ? "认输会让整支队伍告负。只需暂时离开时，可以关闭页面，回来后仍可继续。"
     : "对手将赢得这局。只需暂时离开时，可以关闭页面，回来后仍可继续。";
   $("surrender-dialog").returnValue = "cancel";

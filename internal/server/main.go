@@ -281,7 +281,7 @@ func upgradeRoomSeats(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 0 {
+	if version >= 2 {
 		return nil
 	}
 	var legacy bool
@@ -293,7 +293,7 @@ func upgradeRoomSeats(ctx context.Context, db *sql.DB) error {
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE room_seats_next (
 		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 		room_code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
-		seat INTEGER NOT NULL CHECK (seat BETWEEN 0 AND 5),
+		seat INTEGER NOT NULL CHECK (seat BETWEEN 0 AND 7),
 		UNIQUE(room_code, seat)
 	)`); err != nil {
 		return err
@@ -307,7 +307,7 @@ func upgradeRoomSeats(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `ALTER TABLE room_seats_next RENAME TO room_seats;
-		PRAGMA user_version = 1;`); err != nil {
+		PRAGMA user_version = 2;`); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -175,6 +175,33 @@
   margin-block-end: calc(-1 * clamp(16px, calc(var(--table-space-height) * .073), 28px));
 }
 .table-landscape .arena:not(.duel) .center-stage { margin-inline: calc(var(--rival-width) + 5px); }
+
+.table-landscape .arena.kingdom-war {
+  --seat-art-height: clamp(48px, min(calc(var(--table-space-height) * .25), calc((var(--table-content-width) - var(--field-log-space)) * .12)), 96px);
+  --kw-gap: 4px;
+  --kw-side-width: var(--rival-width);
+  --kw-seat-width: min(var(--rival-width), calc((var(--table-content-width) - var(--field-log-space) - 2 * var(--kw-side-width) - 4 * var(--kw-gap) - 8px) / 5));
+}
+.table-landscape .arena.kingdom-war .seats {
+  display: grid; grid-template-columns: repeat(5, var(--kw-seat-width)); justify-content: center;
+  gap: var(--kw-gap); padding: 0 calc(var(--kw-side-width) + 5px);
+}
+.table-landscape .arena.kingdom-war .seats .seat { flex: none; width: var(--kw-seat-width); }
+.table-landscape .arena.kingdom-war .seats .seat-pos-7 {
+  position: absolute; inset-block-start: var(--side-seat-top); inset-inline-end: 0; width: var(--kw-side-width); margin: 0;
+}
+.table-landscape .arena.kingdom-war .center-stage { margin-inline: calc(var(--kw-side-width) + 5px); }
+.table-landscape .arena.kingdom-war .general-slot-position { top: 1px; left: 1px; padding: 0 1px; font-size: 7px; }
+.table-landscape .arena.kingdom-war .general-slot-name { padding-bottom: 1px; font-size: 8px; }
+.table-landscape .arena.kingdom-war .kingdom-war-markers { bottom: 17px; }
+.table-landscape .arena.kingdom-war .kingdom-war-markers span { padding: 0 1px; font-size: 7px; }
+.table-landscape .arena.kingdom-war .choose-stage {
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+}
+.table-landscape .arena.kingdom-war .choose-pick { grid-area: 2 / 1; width: 100%; }
+.table-landscape .arena.kingdom-war .choose-self { grid-area: 2 / 2; }
+.table-landscape .arena.kingdom-war .role-grid { grid-template-columns: repeat(7, minmax(0, var(--role-card-width))); }
+.table-landscape .arena.kingdom-war .choose-details { max-height: 54px; }
 .table-landscape .arena .center-stage:has(> #grace-pool:not(:empty)) {
   --grace-header-height: clamp(18px, calc(var(--table-space-height) * .075), 38px);
   gap: 4px 0;

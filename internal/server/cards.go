@@ -39,6 +39,9 @@ var cards = []cardInfo{
 	{ID: "savage_assault", Name: "南蛮入侵", Type: typeTrick, Text: "出牌阶段，对所有其他角色使用，每名目标角色需打出一张【杀】，否则受到你造成的 1 点伤害。"},
 	{ID: "archery_attack", Name: "万箭齐发", Type: typeTrick, Text: "出牌阶段，对所有其他角色使用，每名目标角色需打出一张【闪】，否则受到你造成的 1 点伤害。"},
 	{ID: "iron_chain", Name: "铁索连环", Type: typeTrick, Text: "出牌阶段，令一至两名角色各自切换连环状态。连环中的角色受到火焰或雷电伤害后，会解除连环并将这次伤害传给其他连环角色。也可以重铸此牌，将其置入弃牌堆后摸一张牌。"},
+	{ID: "await_exhausted", Name: "以逸待劳", Type: typeTrick, Text: "出牌阶段，对你和与你势力相同的其他角色使用。所有目标先各摸两张牌，再依次各弃置两张牌。"},
+	{ID: "known_both", Name: "知己知彼", Type: typeTrick, Text: "出牌阶段，对一名其他角色使用，观看其手牌或随机观看其一张暗置的武将牌。出牌阶段，你可以重铸此牌。"},
+	{ID: "befriend_attacking", Name: "远交近攻", Type: typeTrick, Text: "出牌阶段，对有明置武将牌且与你势力不同的一名角色使用。该角色摸一张牌，然后你摸三张牌。你与目标均须已确定势力。"},
 	{ID: "indulgence", Name: "乐不思蜀", Type: typeDelayed, Text: "出牌阶段，对一名其他角色使用，将【乐不思蜀】置入该角色的判定区，若判定结果不为红桃，则其跳过出牌阶段。"},
 	{ID: "lightning", Name: "闪电", Type: typeDelayed, Text: "出牌阶段，对你使用；将【闪电】置入你的判定区，若判定结果为黑桃 2~9，则目标角色受到 3 点雷电伤害；若判定不为此结果，将之置入其下家的判定区。"},
 	{ID: "supply_shortage", Name: "兵粮寸断", Type: typeDelayed, Text: "出牌阶段，对距离为 1 的一名其他角色使用，将【兵粮寸断】置入该角色的判定区，若判定结果不为梅花，则其跳过摸牌阶段。"},
@@ -53,6 +56,8 @@ var cards = []cardInfo{
 	{ID: "kylin_bow", Name: "麒麟弓", Type: typeWeapon, Text: "攻击范围：5；当你使用【杀】对目标角色造成伤害时，你可以弃置其装备区里的一张坐骑牌。"},
 	{ID: "fan", Name: "朱雀羽扇", Type: typeWeapon, Text: "攻击范围：4；你可以将一张普通【杀】当火【杀】使用。"},
 	{ID: "guding_blade", Name: "古锭刀", Type: typeWeapon, Text: "攻击范围：2；锁定技，每当你使用【杀】对目标角色造成伤害时，若该角色没有手牌，此伤害 +1。"},
+	{ID: "sanjian_blade", Name: "三尖两刃刀", Type: typeWeapon, Text: "攻击范围：3；你使用【杀】对目标角色造成伤害后，可以弃置一张手牌，对距离该角色为 1 的另一名角色造成 1 点伤害。"},
+	{ID: "wu_liu_sword", Name: "吴六剑", Type: typeWeapon, Text: "攻击范围：2；锁定技，与你势力相同的其他角色攻击范围 +1。"},
 	{ID: "eight_diagram", Name: "八卦阵", Type: typeArmor, Text: "需要打出闪时，你可以判定。红色视为打出一张闪，其他结果可继续用手牌响应。"},
 	{ID: "renwang_shield", Name: "仁王盾", Type: typeArmor, Text: "锁定技，黑色的【杀】对你无效。"},
 	{ID: "vine", Name: "藤甲", Type: typeArmor, Text: "锁定技，【南蛮入侵】、【万箭齐发】和普通【杀】对你无效。每当你受到火焰伤害时，此伤害 +1。"},
@@ -149,8 +154,19 @@ var maneuveringDeck = []deckEntry{
 	{"jink", diamond, 10}, {"jink", diamond, 11}, {"fire_attack", diamond, 12}, {"hualiu", diamond, 13},
 }
 
-// fullDeck 是各模式统一使用的标准版 + 军争篇牌堆。
+// fullDeck 是非国战模式统一使用的标准版 + 军争篇牌堆。
 var fullDeck = append(slices.Clone(standardDeck), maneuveringDeck...)
+
+// kingdomWarExclusiveDeck 对应官网国战牌表中的五类基础专属牌，共七张。
+// 专属牌只追加到国战牌堆，不替换标准版或军争篇中的任何实体牌。
+var kingdomWarExclusiveDeck = []deckEntry{
+	{"await_exhausted", heart, 11}, {"await_exhausted", diamond, 4},
+	{"known_both", club, 3}, {"known_both", club, 4},
+	{"befriend_attacking", heart, 9},
+	{"sanjian_blade", diamond, 12}, {"wu_liu_sword", diamond, 6},
+}
+
+var kingdomWarDeck = append(slices.Clone(fullDeck), kingdomWarExclusiveDeck...)
 
 // isSlashKind 判断是否为【杀】，含火杀与雷杀。
 func isSlashKind(kind string) bool {
@@ -184,7 +200,8 @@ func isBasicKind(kind string) bool {
 func isTrickKind(kind string) bool {
 	switch kind {
 	case "duel", "ex_nihilo", "snatch", "dismantlement", "collateral", "nullification",
-		"amazing_grace", "god_salvation", "savage_assault", "archery_attack", "fire_attack", "iron_chain":
+		"amazing_grace", "god_salvation", "savage_assault", "archery_attack", "fire_attack", "iron_chain",
+		"await_exhausted", "known_both", "befriend_attacking":
 		return true
 	}
 	return false
@@ -192,7 +209,7 @@ func isTrickKind(kind string) bool {
 
 func isGroupTrick(kind string) bool {
 	switch kind {
-	case "savage_assault", "archery_attack", "god_salvation", "amazing_grace":
+	case "savage_assault", "archery_attack", "god_salvation", "amazing_grace", "await_exhausted":
 		return true
 	}
 	return false
@@ -222,9 +239,9 @@ func weaponRange(kind string) int {
 	switch kind {
 	case "crossbow":
 		return 1
-	case "double_sword", "qinggang_sword", "ice_sword", "guding_blade":
+	case "double_sword", "qinggang_sword", "ice_sword", "guding_blade", "wu_liu_sword":
 		return 2
-	case "blade", "spear", "axe":
+	case "blade", "spear", "axe", "sanjian_blade":
 		return 3
 	case "halberd", "fan":
 		return 4
